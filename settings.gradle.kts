@@ -192,3 +192,7 @@ if (want("smw")) include(":recomp-common", ":core-smw")
 // :core-zelda1 (NES, The Legend of Zelda): LegendOfZeldaNESRecomp (../zelda1-src, local branch nebulos-local, never pushed); its library holds code recompiled from the
 // user's ROM, so it is left out of public releases.
 if (want("zelda1")) include(":recomp-common", ":core-zelda1")
+
+// :core-smb1 (NES, Super Mario Bros.): SuperMarioBrosNESRecomp (../smb1-src, local branch nebulos-local, never pushed); like zelda1 its library holds code recompiled
+// from the user's ROM, so it is left out of public releases.
+if (want("smb1")) include(":recomp-common", ":core-smb1")
