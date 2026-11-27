@@ -103,3 +103,9 @@ from the user's own ROM: the library is never part of a public release. See `cor
 SDL2 2.32.10 renamed by `smb1-src/nebulos/rename_sdl.sh`. The code is generated from the user's own ROM: the library is never part of a public release.
 See `core-smb1/README-smb1.md`.
 
+## A Link Between Worlds native port (core-albw), added 2026-11-27
+
+Its own app (org.albw.port), built from `../albw-src`: wylew/albw-native-android 5598aa9 (fork of spacestate1/albw-native, MIT for the port's own code;
+the decompiled sources from albw-decomp-ai have no license), local branch `nebulos-local` (never pushed), adapted to the US game. Holds game code: never
+publish it. See `core-albw/README-albw.md`.
+

@@ -196,3 +196,6 @@ if (want("zelda1")) include(":recomp-common", ":core-zelda1")
 // :core-smb1 (NES, Super Mario Bros.): SuperMarioBrosNESRecomp (../smb1-src, local branch nebulos-local, never pushed); like zelda1 its library holds code recompiled
 // from the user's ROM, so it is left out of public releases.
 if (want("smb1")) include(":recomp-common", ":core-smb1")
+
+// :core-albw (3DS, A Link Between Worlds): starts the native port's own app (org.albw.port, built from ../albw-src); no game code here.
+if (want("albw")) include(":core-albw")
