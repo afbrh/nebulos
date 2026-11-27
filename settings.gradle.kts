@@ -202,3 +202,8 @@ if (want("albw")) include(":core-albw")
 
 // :core-msr (3DS, Metroid: Samus Returns): starts the native port's own app (io.github.gminustwo.msrnative, built from ../msr-src); no game code here.
 if (want("msr")) include(":core-msr")
+
+// :core-mzm / :core-mfusion (GBA, Metroid: Zero Mission / Fusion): native ports of the decompilations (../mzm-src, ../mf-src, local branch
+// nebulos-local, never pushed). No game data in them; read from the user's ROM at run time.
+if (want("mzm")) include(":recomp-common", ":core-mzm")
+if (want("mfusion")) include(":recomp-common", ":core-mfusion")

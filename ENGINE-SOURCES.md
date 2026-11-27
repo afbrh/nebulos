@@ -113,3 +113,9 @@ publish it. See `core-albw/README-albw.md`.
 
 Its own app (io.github.gminustwo.msrnative), built from `../msr-src`: gminustwo/msr2ds 2.3.0 (commit 7efa466, GPL-2.0), local branch `nebulos-local`
 (never pushed). The app holds no game code; the library recompiled from the user's own US dump is copied to the device. See `core-msr/README-msr.md`.
+
+## Metroid: Zero Mission and Fusion native ports (core-mzm, core-mfusion), added 2026-11-27
+
+`../mzm-src`: kalasyan/metroid-zm-recomp b33c9df; `../mf-src`: kalasyan/metroid-fs-recomp 62c52f4 (decompilations metroidret/mzm and metroidret/mf, MIT;
+port layers GPL-3.0). Local branches `nebulos-local`, never pushed. Libraries hold decompiled game code: leave them out of public releases. See
+`core-mzm/README-mzm.md` and `core-mfusion/README-mfusion.md`.
