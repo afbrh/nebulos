@@ -14,3 +14,13 @@ by the disc serial `SCUS-97111` (ARMSX2 stays selectable). Chronicle also reads 
 
 Build prerequisites: NDK 27.0.12077973, CMake 3.31.6, `~/android-dev/bin/glslangValidator`, and `../botwrecomp-src/android/deps/out-static/lib/libSDL3.a`.
 An existing install is signed with the release key: use `./gradlew :app:assembleRelease` to update in place.
+
+## char arrays and std::format (fixed 2026-11-26)
+
+The NDK's libc++ formats a `char[N]` argument as all N characters, NULs included (the port's authors expect it to stop at the first NUL). Paths built
+that way were cut off at the NUL: reaching Norune crashed in `LoadGroundData` (null sky frame), and event scripts, messages, scene, villager models and
+interiors were affected too. Wrap such arguments, string literals passed as values included, in `std::string_view(...)`. After merging upstream changes,
+rescan with clang-query: match `std::format` / `print` / `println` / `format_to` / `format_to_n` / `make_format_args` calls (and `Logf`,
+`AppendDebugText`, `FormatInto`, `dcdata::Fail` / `Log`) whose arguments have a constant char array type, over the build's `compile_commands.json`
+(the buffer passed to `FormatInto` as its destination is a false match).
+
