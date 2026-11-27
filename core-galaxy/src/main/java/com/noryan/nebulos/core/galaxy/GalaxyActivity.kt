@@ -131,7 +131,7 @@ class GalaxyActivity : GameActivity() {
 
     override fun onPause() {
         hooks?.onPause()
-        runCatching { GalaxyPad.nativeReleaseAll() }
+        if (::session.isInitialized) session.releaseAll()
         super.onPause()
     }
 

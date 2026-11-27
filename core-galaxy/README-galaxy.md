@@ -17,5 +17,7 @@ A native port, not an emulator. Claims the discs RMGE01 / RMGP01 / RMGJ01 (`Game
   `_Nebulos/galaxy-core/saves`, and on the first launch sets the game up from the user's disc image (`NebulosBridge` -> Nebula's importer, ~70 s, 3.9 GB `game.pak` in
   the app's files; ISO/RVZ/WIA/WBFS/CISO/GCZ).
 - Input: Nebulos's router -> `GalaxySession` -> SDL virtual gamepad (`GalaxyPad`, `nebulos_vpad.c`); real controllers are hidden from SDL. Touch still goes to Nebula's own handling.
+  Buttons (same as core-smg2): A jump/confirm, B jump (back in menus), X and R2 shoot Star Bits, Y and R1 spin, L1 center camera, L2 crouch. `GalaxySession`
+  picks the SDL button by Nebula's Xbox-layout default bindings (a custom binding made in the game's own settings changes what these do).
 - Verified on the Nova: 60 steps/s, title -> file select -> new file with saves in `_Nebulos`, Nebulos Back menu over the game.
 - Not tested: long play sessions, Nebula's touch HOME button next to the Nebulos menu, the optional Turnip driver, GC/Wii pointer feel with the right stick.

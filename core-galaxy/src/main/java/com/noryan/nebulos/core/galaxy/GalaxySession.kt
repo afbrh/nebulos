@@ -23,29 +23,52 @@ import com.noryan.nebulos.recomp.RecompInput
 class GalaxySession(
     private val activity: Activity,
     override val stateUnavailableReason: String,
-    /** Canonical pad button -> SDL gamepad button; the Nintendo-by-position layout unless a core overrides it. */
-    private val face: (Pad) -> Int? = RecompInput::button,
 ) : CoreSession, StateSlotProvider, StateSupport {
     override fun slotInfo(slot: Int) = SlotInfo(slot, false)
     private val main = Handler(Looper.getMainLooper())
     var onNotice: (String) -> Unit = {}
 
-    override fun pause() { call { GalaxyPad.nativeReleaseAll() } }
+    override fun pause() { releaseAll() }
     override fun resume() {}
     override fun saveState(slot: Int): Boolean { onNotice(stateUnavailableReason); return false }
     override fun loadState(slot: Int): Boolean { onNotice(stateUnavailableReason); return false }
 
     override fun close() {
-        call { GalaxyPad.nativeReleaseAll() }
+        releaseAll()
         main.postDelayed({ if (!activity.isFinishing) activity.finishAndRemoveTask() }, 250)
         main.postDelayed({ Process.killProcess(Process.myPid()) }, 500)
     }
 
+    fun releaseAll() {
+        shooting.clear()
+        call { GalaxyPad.nativeReleaseAll() }
+    }
+
     private val dirs = FloatArray(8) // LS up/down/left/right, RS up/down/left/right
+    private val shooting = mutableSetOf<Pad>() // X and R2 both press the one SDL button that is Wii B
 
     override fun injectButton(pad: Pad, pressed: Boolean) {
-        val b = face(pad) ?: return
+        if (pad == Pad.X) return shoot(pad, pressed)
+        val b = button(pad) ?: return
         call { GalaxyPad.nativeButton(b, pressed) }
+    }
+
+    /**
+     * Canonical pad button -> SDL gamepad button, chosen by what Nebula binds to it (its Xbox-layout defaults: South = Wii A, East = "jump in play, back in menus",
+     * West = spin, left shoulder = Wii B, left stick = camera). The same layout as the Super Mario Galaxy 2 core: A = jump / confirm, B = jump (back in menus),
+     * X and R2 = shoot Star Bits (Wii B), Y and R1 = spin, L1 = center the camera, L2 = crouch.
+     */
+    private fun button(pad: Pad): Int? = when (pad) {
+        Pad.A -> RecompInput.SOUTH
+        Pad.B -> RecompInput.EAST
+        Pad.Y -> RecompInput.WEST
+        Pad.L1 -> RecompInput.LEFT_STICK
+        else -> RecompInput.button(pad)
+    }
+
+    private fun shoot(source: Pad, pressed: Boolean) {
+        if (pressed) shooting.add(source) else shooting.remove(source)
+        call { GalaxyPad.nativeButton(RecompInput.LEFT_SHOULDER, shooting.isNotEmpty()) }
     }
 
     override fun injectAxis(pad: Pad, value: Float) {
@@ -53,7 +76,7 @@ class GalaxySession(
         call {
             when (pad) {
                 Pad.L2 -> GalaxyPad.nativeAxis(RecompInput.AXIS_LTRIG, RecompInput.trigger(v))
-                Pad.R2 -> GalaxyPad.nativeAxis(RecompInput.AXIS_RTRIG, RecompInput.trigger(v))
+                Pad.R2 -> shoot(Pad.R2, v > 0.4f) // Nebula binds the right trigger to spin
                 Pad.LS_UP -> { dirs[0] = v; ly(0) }
                 Pad.LS_DOWN -> { dirs[1] = v; ly(0) }
                 Pad.LS_LEFT -> { dirs[2] = v; lx(0) }
