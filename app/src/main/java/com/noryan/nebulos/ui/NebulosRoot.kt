@@ -286,6 +286,13 @@ private fun headingOf(g: com.noryan.nebulos.data.GameEntity): String? = if (g.sy
 
 private fun seriesOf(title: String): String? = SERIES.firstOrNull { title.startsWith(it.first, ignoreCase = true) }?.second
 
+/** One flat list ordered A-Z by series (a game outside a series counts by its own title); inside a series, by release ([ReleaseOrder]). */
+private val BY_SERIES_THEN_RELEASE = compareBy<com.noryan.nebulos.data.GameEntity>(
+    { (seriesOf(it.title) ?: it.title).lowercase() },
+    { g -> seriesOf(g.title)?.let { ReleaseOrder.rank(it, g.title) } ?: 0 },
+    { it.title.lowercase() },
+)
+
 /** Name of the tab that holds every game that is not part of a series. */
 private const val OTHER_TAB = "Other"
 
@@ -305,11 +312,11 @@ private fun categoriesOf(games: List<com.noryan.nebulos.data.GameEntity>, layout
             return System.entries.filter { it in bySystem }.sortedBy { it == System.OTHER }
                 .map { s -> Category(systemLabel(s), bySystem.getValue(s).sortedBy { it.title.lowercase() }.map { ListRow(it, false) }) }
         }
-        // Two lists: games on a native port / recomp core, and emulated games (a game with no core counts as emulated), each A-Z.
+        // Two lists: games on a native port / recomp core (A-Z by series, each series by release), and emulated games (a game with no core counts as emulated), A-Z.
         com.noryan.nebulos.data.ListLayout.NATIVE_EMULATED -> {
             val (nat, emu) = games.sortedBy { it.title.lowercase() }.partition(isNative)
             return listOfNotNull(
-                nat.takeIf { it.isNotEmpty() }?.let { Category("Recompiled", it.map { g -> ListRow(g, false) }) },
+                nat.takeIf { it.isNotEmpty() }?.let { Category("Recompiled", it.sortedWith(BY_SERIES_THEN_RELEASE).map { g -> ListRow(g, false) }) },
                 emu.takeIf { it.isNotEmpty() }?.let { Category("Emulated", it.map { g -> ListRow(g, false) }) },
             )
         }
