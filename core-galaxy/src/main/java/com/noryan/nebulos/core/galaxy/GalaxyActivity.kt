@@ -115,6 +115,7 @@ class GalaxyActivity : GameActivity() {
     private fun env(k: String, v: String) { runCatching { Os.setenv(k, v, true) }.onFailure { Log.e(TAG, "setenv $k failed: $it") } }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        controllerUsed(event.source) // Nebulos takes the event below, so Nebula would not learn that the on-screen buttons can go
         if (hooks?.dispatchKey(event) == true) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
         when (event.keyCode) {
@@ -124,6 +125,7 @@ class GalaxyActivity : GameActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        controllerUsed(ev.source)
         if (hooks?.dispatchMotion(ev) == true) return true
         if (ev.source and (InputDevice.SOURCE_JOYSTICK or InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_DPAD) != 0) return true
         return super.dispatchGenericMotionEvent(ev)

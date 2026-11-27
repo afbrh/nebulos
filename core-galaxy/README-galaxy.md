@@ -4,7 +4,7 @@ Nebula (GPL-3.0, keepvaibin/nebula: the SMGCommunity Petari decompilation compil
 A native port, not an emulator. Claims the discs RMGE01 / RMGP01 / RMGJ01 (`GameSpecificCores.isSuperMarioGalaxy`); Dolphin stays selectable per game.
 
 ## Build (this Mac)
-1. `../../smg-nebula` = clone of keepvaibin/nebula with two local commits (the SDL virtual pad `platform/sdl/nebulos_vpad.c`, and the SDL Java package renamed to
+1. `../../smg-nebula` = clone of keepvaibin/nebula with local commits (`GameActivity.controllerUsed`, the SDL virtual pad `platform/sdl/nebulos_vpad.c`, and the SDL Java package renamed to
    `dev.nebula.sdl` by `../../smg-nebula-hosttools/rename_sdl.sh` because the APK also carries other cores' `org.libsdl.app`). Never pushed.
 2. Deps in `../../smg-nebula-deps` (SDL3, glslang, Vulkan headers, volk, VMA, libadrenotools); host shader tools from `../../smg-nebula-hosttools` (CMake project, macOS).
 3. `../../smg-nebula-hosttools/build_android.sh` cross-builds libsmg_game(_plain).so, libnebula_main.so (Nebula's libmain.so renamed: Dusklight owns libmain.so),
