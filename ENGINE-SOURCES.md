@@ -109,3 +109,7 @@ Its own app (org.albw.port), built from `../albw-src`: wylew/albw-native-android
 the decompiled sources from albw-decomp-ai have no license), local branch `nebulos-local` (never pushed), adapted to the US game. Holds game code: never
 publish it. See `core-albw/README-albw.md`.
 
+## Samus Returns native port (core-msr), added 2026-11-27
+
+Its own app (io.github.gminustwo.msrnative), built from `../msr-src`: gminustwo/msr2ds 2.3.0 (commit 7efa466, GPL-2.0), local branch `nebulos-local`
+(never pushed). The app holds no game code; the library recompiled from the user's own US dump is copied to the device. See `core-msr/README-msr.md`.
