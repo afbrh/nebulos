@@ -153,6 +153,10 @@ if (want("sunshine")) include(":recomp-common", ":core-sunshine")
 // :core-sm64 (Nintendo 64, Super Mario 64 US/JP ROM): Ghostship (HarbourMasters, MIT; ../sm64-src, local branch nebulos-local, never pushed); native libs by ../sm64-src/nebulos/build_native.sh.
 if (want("sm64")) include(":recomp-common", ":core-sm64")
 
+// :core-smg2 (Wii, Super Mario Galaxy 2 USA SB4E01): Astral Italian (CC0 project code), work copy ../astral-src (local branch nebulos-android, never pushed); native libs by
+// ../smg2-research/build_lib.sh (after ../smg2-research/android_configure.sh). See core-smg2/README-smg2.md.
+if (want("smg2")) include(":recomp-common", ":core-smg2")
+
 // :core-echoes (GameCube, Metroid Prime 2 Echoes G2ME01 / G2MP01 + Trilogy R3ME01 / R3MP01): the Echoes native port, work copy ../prime-research/echoes-core-src (never published: personal use only);
 // native libs by ../prime-research/echoes-core-src/build_native.sh (after ./rename_sdl.sh).
 if (want("echoes")) include(":recomp-common", ":core-echoes")

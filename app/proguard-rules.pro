@@ -69,3 +69,7 @@
 -keep class com.noryan.nebulos.core.smw.** { *; }   # incl. the renamed SDL2 Java glue
 
 -keep class com.noryan.nebulos.core.darkchronicle.** { *; }
+
+# :core-smg2 (renamed SDL3 / Aurora Java glue: JNI looks these classes up by name)
+-keep class dev.smg2.** { *; }
+-keep class com.noryan.nebulos.core.smg2.** { *; }

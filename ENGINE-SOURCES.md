@@ -47,6 +47,7 @@ Not an engine: PPSSPP (`ppsspp-src`) has no Nebulos core module; it was not rebu
 
 Nothing here has been run on a device since the rebuild: test every engine on hardware before releasing.
 | celosia-src | HenryKun55/celosia (GPL-3.0) + local branch `nebulos-android` (never pushed; origin is upstream) | the branch itself (`git log nebulos-android`); `core-sotc/native/build.sh` builds it | Android arm64 port of the Shadow of the Colossus (PS2 USA) static recompilation: GLES 3.2 renderer via its own EGL context, host pause, Nebulos embed layer (`ps2_android_nebulos.cpp`). See `core-sotc/README-sotc.md`. |
+| astral-src | classicrob/Astral-Italian 7fdb1c38 (CC0 project code) + local branch `nebulos-android` (never pushed); Aurora 08122911 in `../smg2-research/aurora-pristine` | the branch itself; build scripts in `astral-src/nebulos/` | Super Mario Galaxy 2, `core-smg2`. Borrows Dawn, SDL, SQLite and libadrenotools from the Prime port trees. |
 
 ## TOTKDroid (core-totk), rebuilt 2026-11-19
 
