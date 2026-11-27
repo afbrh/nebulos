@@ -67,6 +67,7 @@
 -keep class com.noryan.nebulos.core.zelda3.** { *; }   # incl. the renamed SDL2 Java glue
 -keep class com.noryan.nebulos.core.supermetroid.** { *; }   # incl. the renamed SDL2 Java glue
 -keep class com.noryan.nebulos.core.smw.** { *; }   # incl. the renamed SDL2 Java glue
+-keep class com.noryan.nebulos.core.zelda1.** { *; }   # incl. the renamed SDL2 Java glue
 
 -keep class com.noryan.nebulos.core.darkchronicle.** { *; }
 

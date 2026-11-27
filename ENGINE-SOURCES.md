@@ -90,3 +90,9 @@ disabled. SDL2 2.32.10 renamed by `sm-snes-src/nebulos/rename_sdl.sh`. Built by 
 
 `../smw-src`: snesrev/smw commit eae20c6, local branch `nebulos-local` (push disabled). SDL2 2.32.10 renamed by `smw-src/nebulos/rename_sdl.sh`.
 Built by Gradle from `core-smw/src/main/cpp`. See `core-smw/README-smw.md`.
+
+## LegendOfZeldaNESRecomp (core-zelda1), added 2026-11-27
+
+`../zelda1-src`: mstan/LegendOfZeldaNESRecomp (PolyForm Noncommercial) commit e74111f with its nesrecomp and recomp-ui submodules, local branch
+`nebulos-local` (never pushed). SDL2 2.32.10 is copied from `../sm64-sdl2-orig` and renamed by `zelda1-src/nebulos/rename_sdl.sh`. The code is generated
+from the user's own ROM: the library is never part of a public release. See `core-zelda1/README-zelda1.md`.

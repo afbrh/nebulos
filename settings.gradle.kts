@@ -188,3 +188,7 @@ if (want("supermetroid")) include(":recomp-common", ":core-supermetroid")
 
 // :core-smw (Super Nintendo, Super Mario World US ROM): smw (snesrev, MIT; ../smw-src, local branch nebulos-local, never pushed), built by CMake from the module.
 if (want("smw")) include(":recomp-common", ":core-smw")
+
+// :core-zelda1 (NES, The Legend of Zelda): LegendOfZeldaNESRecomp (../zelda1-src, local branch nebulos-local, never pushed); its library holds code recompiled from the
+// user's ROM, so it is left out of public releases.
+if (want("zelda1")) include(":recomp-common", ":core-zelda1")
