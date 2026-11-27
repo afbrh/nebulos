@@ -23,14 +23,14 @@ import com.noryan.nebulos.recomp.RecompInput
 class Smg2Session(
     private val activity: Activity,
     override val stateUnavailableReason: String,
-    /** Canonical pad button -> SDL gamepad button. The port follows Xbox-style SDL names (bottom = A = jump, right = B): so the face buttons go BY LABEL
-     *  (Nebulos A -> the game A (jump), B -> B, X -> West (spin), Y -> North (Start)), not by position as the other recomp cores do. */
+    /** Canonical pad button -> SDL gamepad button, chosen by what the port binds to it (its defaults: South = Wii A, East = Wii B, West = spin; North is bound by
+     *  [Smg2Files.applySettings] to "jump in play, back in menus"). So: A = jump / confirm, B = jump (back in menus), X = shoot Star Bits (Wii B), Y = spin. */
     private val face: (Pad) -> Int? = { p ->
         when (p) {
             Pad.A -> RecompInput.SOUTH
-            Pad.B -> RecompInput.EAST
-            Pad.X -> RecompInput.WEST
-            Pad.Y -> RecompInput.NORTH
+            Pad.B -> RecompInput.NORTH
+            Pad.X -> RecompInput.EAST
+            Pad.Y -> RecompInput.WEST
             else -> RecompInput.button(p)
         }
     },

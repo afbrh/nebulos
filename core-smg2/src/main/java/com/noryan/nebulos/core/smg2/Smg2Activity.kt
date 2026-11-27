@@ -107,6 +107,8 @@ class Smg2Activity : SDLActivity() {
                     if (i > 0 && !l.trimStart().startsWith("#")) env(l.substring(0, i).trim(), l.substring(i + 1).trim())
                 }
             }
+            // 4:3 and the button layout, in whichever user folder the game will read
+            Smg2Files.applySettings(File(Os.getenv("ASTRAL_SUPPORT_DIR") ?: files.support.absolutePath))
             // The system Adreno driver rejects most of the game's pipelines ("Failed to link shaders"); Turnip takes them all. PETARI_TURNIP=0: the system driver.
             if (Os.getenv("PETARI_TURNIP") != "0" && loadTurnip()) {
                 env("PETARI_ANDROID_SKIP_SPECIALIZED", Os.getenv("PETARI_ANDROID_SKIP_SPECIALIZED") ?: "0")   // the port's own pipelines work on Turnip
