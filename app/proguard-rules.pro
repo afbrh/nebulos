@@ -73,6 +73,7 @@
 -keep class com.noryan.nebulos.core.msr.** { *; }
 -keep class com.noryan.nebulos.core.mzm.** { *; }
 -keep class com.noryan.nebulos.core.mfusion.** { *; }
+-keep class com.noryan.nebulos.core.nsmbu.** { *; }   # JNI names, and methods the host library calls
 -keep class com.noryan.nebulos.recomp.GbaPort** { *; }   # JNI names in the ports' libraries
 
 -keep class com.noryan.nebulos.core.darkchronicle.** { *; }

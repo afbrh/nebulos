@@ -119,3 +119,8 @@ Its own app (io.github.gminustwo.msrnative), built from `../msr-src`: gminustwo/
 `../mzm-src`: kalasyan/metroid-zm-recomp b33c9df; `../mf-src`: kalasyan/metroid-fs-recomp 62c52f4 (decompilations metroidret/mzm and metroidret/mf, MIT;
 port layers GPL-3.0). Local branches `nebulos-local`, never pushed. Libraries hold decompiled game code: leave them out of public releases. See
 `core-mzm/README-mzm.md` and `core-mfusion/README-mfusion.md`.
+
+## New Super Mario Bros. U Deluxe 32-bit port (core-nsmbu), added 2026-11-28
+
+`../nsmbud-research/trial32`: this project's own host for the game's AArch32 code, with an edited copy (rt/) of the shared Switch runtime from
+`../smorecomp-src` built for armv7. Local git, never pushed. No game code in the app. See `core-nsmbu/README-nsmbu.md`.

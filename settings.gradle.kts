@@ -207,3 +207,7 @@ if (want("msr")) include(":core-msr")
 // nebulos-local, never pushed). No game data in them; read from the user's ROM at run time.
 if (want("mzm")) include(":recomp-common", ":core-mzm")
 if (want("mfusion")) include(":recomp-common", ":core-mfusion")
+
+// :core-nsmbu (Switch, New Super Mario Bros. U Deluxe, 32-bit): the port in ../nsmbud-research/trial32 (local, never published: the shared Switch runtime
+// built for armv7); no game code in it. Its 32-bit program is built outside Gradle first (trial32/build.sh). See core-nsmbu/README-nsmbu.md.
+if (want("nsmbu")) include(":recomp-common", ":core-smo", ":core-nsmbu")
