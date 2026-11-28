@@ -17,8 +17,8 @@ import java.io.File
 
 /**
  * [CoreSession] of the port: the game stands still while the menu is open; save states are the port's own, one file per slot in [states]; input goes to the SDL
- * virtual gamepad. The port's controls (a Dolphin Wii Remote profile) are made for an Xbox-style pad by POSITION: bottom = jump, left = shoot, right = morph
- * ball, top = the remote's A; R2 aims, L2 tilts. The face buttons here go by label on an A-at-the-bottom handheld: A -> bottom, B -> right, X -> left, Y -> top.
+ * virtual gamepad. The port's controls (a Dolphin Wii Remote profile) are made for an Xbox-style pad by POSITION: bottom = jump, left = shoot, right = the
+ * remote's B, top = its A; R2 aims, L2 tilts. The face buttons here go by label on an A-at-the-bottom handheld: A -> bottom, B -> right, X -> left, Y -> top.
  */
 class OthermSession(private val activity: Activity) : CoreSession, StateSlotProvider, StateSupport, StateUndoSupport {
     private val main = Handler(Looper.getMainLooper())

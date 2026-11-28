@@ -20,8 +20,8 @@ The game library is built outside Gradle, from `../otherm-src` (local branch `ne
 ## Screen and controls
 - 4:3 view (Config.toml `[video] aspect_mode = 2` on a 4:3 screen): the 3D camera is 4:3 with a slightly taller view, the HUD sits at the top
   of the screen, menus and movies keep their shape in the middle.
-- The controls follow the port's Wii Remote profile (`Metroid.ini`): left stick / d-pad move, bottom button jump, left button fire, right button
-  morph ball, top button the remote's A, R2 aim (first person), L2 tilt, Select + Start the port's own Options. Back opens the Nebulos menu.
+- The controls follow the port's Wii Remote profile (`Metroid.ini`): left stick / d-pad move, bottom button jump (Wii 2), left button fire (Wii 1), right button
+  the Wii Remote's B, top button its A, R2 aim (first person), L2 tilt, Select + Start the port's own Options. Back opens the Nebulos menu.
 - Shaders: "skip" (a draw is left out while its shader compiles); the generic ubershader crashes the Nova's driver.
 
 ## Known limits and traps
