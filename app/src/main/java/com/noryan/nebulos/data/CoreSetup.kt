@@ -87,7 +87,7 @@ object GameSpecificCores {
     /** Cores that can only run particular discs, id -> predicate on the 6-char disc game ID (null = unknown ID). */
     private val JAK_SERIALS = setOf("SCUS-97124", "SCES-50361", "SCPS-15021", "SCPS-56003", "SCUS-97265", "SCES-51608", "SCPS-15057",
         "SCKA-20010", "SCUS-97330", "SCUS-97516", "SCKA-20040", "SCES-52460")
-    private val matchers: Map<String, (String?) -> Boolean> = mapOf("smg2" to ::isSuperMarioGalaxy2, "dusklight" to ::isTwilightPrincess, "jak" to ::isJakAndDaxter, "sotc" to ::isShadowOfTheColossus, "darkcloud" to ::isDarkCloud, "darkchronicle" to ::isDarkChronicle, "ico" to ::isIco, "galaxy" to ::isSuperMarioGalaxy, "sunshine" to ::isSuperMarioSunshine, "echoes" to ::isMetroidPrime2Echoes, "prime1" to ::isMetroidPrime1)
+    private val matchers: Map<String, (String?) -> Boolean> = mapOf("smg2" to ::isSuperMarioGalaxy2, "dusklight" to ::isTwilightPrincess, "jak" to ::isJakAndDaxter, "sotc" to ::isShadowOfTheColossus, "darkcloud" to ::isDarkCloud, "darkchronicle" to ::isDarkChronicle, "ico" to ::isIco, "galaxy" to ::isSuperMarioGalaxy, "sunshine" to ::isSuperMarioSunshine)
 
     /** Cores that can only run particular games recognised by name, id -> predicate on the game's title. */
     private val titleMatchers: Map<String, (String?) -> Boolean> = mapOf("wwhd" to ::isWindWakerHd, "shipwright" to ::isOcarinaOfTime, "twoship" to ::isMajorasMask, "botw" to ::isBotw, "totk" to ::isTotk, "smo" to ::isSmo, "dread" to ::isMetroidDread, "mp4" to ::isMetroidPrime4, "sm3dw" to ::isSuperMario3dWorld, "las" to ::isLinksAwakening, "sshd" to ::isSkywardSwordHd, "wonder" to ::isSuperMarioWonder, "eow" to ::isEchoesOfWisdom, "sm64" to ::isSuperMario64, "zelda3" to ::isLinkToThePast, "supermetroid" to ::isSuperMetroid, "smw" to ::isSuperMarioWorld, "zelda1" to ::isOriginalZelda, "smb1" to ::isOriginalMarioBros, "albw" to ::isLinkBetweenWorlds, "msr" to ::isSamusReturns, "mzm" to ::isZeroMission, "mfusion" to ::isMetroidFusion, "nsmbu" to ::isNsmbuDeluxe, "otherm" to ::isMetroidOtherM)
@@ -190,28 +190,6 @@ object GameSpecificCores {
         return r ?: (gameId.uppercase() == "GMSE01")
     }
 
-    /** Metroid Prime 2: Echoes (G2ME01 / G2MP01, and the Trilogy discs R3ME01 / R3MP01 the port plays as Echoes; PC port core), recognised by the disc's game ID. */
-    fun isMetroidPrime2Echoes(gameId: String?): Boolean {
-        if (gameId == null) return false
-        val r = runCatching {
-            Class.forName("com.noryan.nebulos.core.echoes.EchoesCore").let { c ->
-                c.getMethod("isEchoesGameId", String::class.java).invoke(c.getField("INSTANCE").get(null), gameId) as? Boolean
-            }
-        }.getOrNull()
-        return r ?: (gameId.uppercase() in setOf("G2ME01", "G2MP01"))
-    }
-
-    /** Metroid Prime (GM8E01 USA / GM8P01 PAL, and the Trilogy discs R3ME01 / R3MP01 whose Metroid Prime the port plays; PC port core), recognised by the disc's game ID. The Japanese disc (GM8J01) is not supported by the port. */
-    fun isMetroidPrime1(gameId: String?): Boolean {
-        if (gameId == null) return false
-        val r = runCatching {
-            Class.forName("com.noryan.nebulos.core.prime1.Prime1Core").let { c ->
-                c.getMethod("isPrime1GameId", String::class.java).invoke(c.getField("INSTANCE").get(null), gameId) as? Boolean
-            }
-        }.getOrNull()
-        return r ?: (gameId.uppercase() in setOf("GM8E01", "GM8P01"))
-    }
-
     /** Ship of Harkinian runs only the N64 Ocarina of Time ROMs (recognised by title: an N64 ROM has no disc ID the scanner stores). */
     fun isOcarinaOfTime(title: String?): Boolean {
         if (title == null) return false
@@ -295,7 +273,7 @@ object GameSpecificCores {
     fun isMetroidDread(title: String?): Boolean = title != null && Regex("metroid\\W*dread", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** Metroid Prime 4: Beyond (Switch; its own core, the Prime 4 runtime), recognised by title. */
-    /** The Legend of Zelda: Echoes of Wisdom (Switch; its own core, the Odyssey runtime), recognised by title (not Metroid Prime 2 Echoes: that core matches the GameCube disc ID). */
+    /** The Legend of Zelda: Echoes of Wisdom (Switch; its own core, the Odyssey runtime), recognised by title. */
     fun isEchoesOfWisdom(title: String?): Boolean = title != null && Regex("echoes\\W*of\\W*wisdom", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** The Legend of Zelda: Skyward Sword HD (Switch; its own core, the Odyssey runtime), recognised by title (the Wii game is another system). */
@@ -312,7 +290,7 @@ object GameSpecificCores {
     fun isTotk(title: String?): Boolean = title != null && Regex("tears\\s*of\\s*the\\s*kingdom", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** Cores that run a game as a native port / recompilation instead of emulating the console (their games are tinted cyan in the list). */
-    private val NATIVE_PORTS = setOf("smg2", "darkcloud", "darkchronicle", "ico", "smo", "jak", "sotc", "botw", "totk", "wwhd", "dusklight", "shipwright", "twoship", "galaxy", "sunshine", "dread", "mp4", "sshd", "echoes", "prime1", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm")
+    private val NATIVE_PORTS = setOf("smg2", "darkcloud", "darkchronicle", "ico", "smo", "jak", "sotc", "botw", "totk", "wwhd", "dusklight", "shipwright", "twoship", "galaxy", "sunshine", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm")
     fun isNativePort(coreId: String) = coreId in NATIVE_PORTS
 
     fun isGameSpecific(coreId: String) = coreId in matchers || coreId in titleMatchers
@@ -323,9 +301,5 @@ object GameSpecificCores {
 
     /** True when [coreId] is a one-game core and this IS its game: it then wins the automatic choice. */
     fun claims(coreId: String, gameId: String?, title: String?): Boolean =
-        // Echoes can also play the Metroid Prime Trilogy discs (R3ME01 / R3MP01, as Echoes), but only Echoes' own discs are claimed: the Trilogy stays with PrimeHack by default.
-        if (coreId == "echoes") gameId != null && gameId.uppercase() in setOf("G2ME01", "G2MP01")
-        // Same for the Metroid Prime port: only the GameCube discs are claimed, the Trilogy (R3ME01 / R3MP01) stays with PrimeHack by default and the port is a per-game choice for it.
-        else if (coreId == "prime1") gameId != null && gameId.uppercase() in setOf("GM8E01", "GM8P01")
-        else matchers[coreId]?.let { gameId != null && it(gameId) } ?: titleMatchers[coreId]?.invoke(title) ?: false
+        matchers[coreId]?.let { gameId != null && it(gameId) } ?: titleMatchers[coreId]?.invoke(title) ?: false
 }

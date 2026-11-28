@@ -9,8 +9,7 @@ import com.noryan.nebulos.api.System
 
 /**
  * The Legend of Zelda: Echoes of Wisdom (Nintendo Switch, version 1.0.0) on the Odyssey/TOTKDroid native runtime: the game's own ARM64 code runs on the CPU, NVN and the system services are
- * implemented by the runtime. NOT an emulator. A ONE-GAME core: [isEchoesOfWisdomTitle] claims only Echoes of Wisdom; Eden stays selectable per game in the core picker. (Not the Metroid
- * Prime 2 "Echoes" core: that is `core-echoes`.)
+ * implemented by the runtime. NOT an emulator. A ONE-GAME core: [isEchoesOfWisdomTitle] claims only Echoes of Wisdom; Eden stays selectable per game in the core picker.
  *
  * Own everything: its own process (`:eow`), its own game files (`<external files>/native-dumps/01008CF01BAAC000`: the ExeFS and the 8 GB RomFS), its own data root (`<files>/eow`) and its own
  * saves (`<_Nebulos>/eow-core/save`). Nothing is shared with Odyssey or any other game.

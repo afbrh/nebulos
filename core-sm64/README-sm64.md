@@ -20,7 +20,7 @@ first launch Torch converts it into `sm64.o2r` (on the device, as a child proces
 - libultraship `Context.cpp`: `GHOSTSHIP_DATA_DIR` overrides the Android app/bundle directory (`files/sm64`); `Saves.cpp` already honours `GHOSTSHIP_SAVES_DIR`.
 - `AndroidBridge.cpp`: JNI renamed to `Sm64Assets` (unused now, see Processes); the Mods-button hook is gone.
 - `Engine.cpp` / `GhostshipMenuSettings.cpp`: interpolation default 60 fps on Android (the game logic is 30 fps; the port interpolates), otherwise it is locked at 30.
-- `nebulos/nebulos_vpad.c`: the ONE SDL2 virtual game controller (vendor 0x5243 / product 1) Nebulos feeds (copy of core-echoes' SDL3 one). Real controllers are hidden from SDL (`SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT`).
+- `nebulos/nebulos_vpad.c`: the ONE SDL2 virtual game controller (vendor 0x5243 / product 1) Nebulos feeds. Real controllers are hidden from SDL (`SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT`).
 - `TouchControls.cpp`: the engine's own touch overlay is off by default on Android (Nebulos is controller-first).
 - Not used from Ghostship's Android app: LauncherActivity / document picker, Mods / Saves activities, ModStore, the update flow, armeabi-v7a.
 
