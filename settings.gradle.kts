@@ -172,3 +172,7 @@ if (want("nsmbu")) include(":recomp-common", ":core-smo", ":core-nsmbu")
 // :core-otherm (Wii, Metroid: Other M): gminustwo/otherm-recomp from ../otherm-src (local, never published: the library holds the game's recompiled code).
 // Build the library first: otherm-src/tools/build-nebulos.sh. See core-otherm/README-otherm.md.
 if (want("otherm")) include(":recomp-common", ":core-otherm")
+
+// :core-ph (Nintendo DS, The Legend of Zelda: Phantom Hourglass): phantom-hourglass-recomp (../ph-src, local branch nebulos-local, never pushed), built by CMake
+// from the module. No game code in the app: the game is built on the device from the user's ROM. See core-ph/README-ph.md.
+if (want("ph")) include(":recomp-common", ":core-ph")

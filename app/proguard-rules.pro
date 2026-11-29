@@ -29,6 +29,7 @@
 -keep class com.botwrecompandroid.** { *; }
 -keep class com.totkrecompandroid.** { *; }
 -keep class com.noryan.recompsdl.** { *; }
+-keep class com.phrecomp.ph.** { *; }   # :core-ph: its native code binds these by exact name
 # Looked up by name from native code (FindClass), with no Java reference R8 could see: a yuzu/Citra-lineage initJvm asks for kotlin/Pair.
 -keep class kotlin.Pair { *; }
 -keep class androidx.core.util.Pair { *; }
