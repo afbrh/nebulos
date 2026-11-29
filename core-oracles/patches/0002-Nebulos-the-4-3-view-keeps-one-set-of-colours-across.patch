@@ -1,0 +1,86 @@
+From 71c1186f8b6978cfa1be4f06459e003425bd2cda Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 15:07:17 -0600
+Subject: [PATCH] Nebulos: the 4:3 view keeps one set of colours across a
+ screen edge
+
+A neighbouring room from an area with its own colours (Yoll Graveyard beside the forest) was drawn in them, so trees
+and walls changed colour halfway. Its 16-pixel sliver now takes the colours on screen, matched by the tiles that touch
+along the edge.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/wide/wide.c | 36 +++++++++++++++++++++++++++++++++++-
+ 1 file changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/src/wide/wide.c b/src/wide/wide.c
+index 73939ea..a536b6f 100644
+--- a/src/wide/wide.c
++++ b/src/wide/wide.c
+@@ -302,6 +302,8 @@ typedef struct {
+   bool live;                    // same tileset gfx and palettes as the current room: draw with live VRAM
+   const uint8_t (*curve)[32];   // how the game turns stored colours into the ones on screen
+   const WideRoomSprites *sprites;   // its characters, from a copy of the game that went in
++  bool recolour;                // 4:3, another area's colours: drawn in the colours on screen instead,
++  uint8_t palette_as[8];        // with this screen's palette for each of its own
+ } Neighbour;
+ 
+ // On a GBA the game brightens every colour channel through this table (gbaModePaletteData,
+@@ -357,7 +359,8 @@ static int neighbour_pixel(const GBSample *s, const Neighbour *n, int nx, int ny
+   const uint8_t *td = (!n->live && w->vram_set[bank][addr / 16]) ? &w->vram[bank][addr + fy * 2] : &s->drawn_vram[d][bank][addr + fy * 2];
+   int bit = 7 - fx, ci = (((td[1] >> bit) & 1) << 1) | ((td[0] >> bit) & 1), p = attr & 7;
+   *cover = bg_cover(ci, attr);
+-  if (n->live || !w->pal_set[p]) return s->drawn_bg_pal[d][p * 8 + ci * 2] | (s->drawn_bg_pal[d][p * 8 + ci * 2 + 1] << 8);
++  if (n->recolour) p = n->palette_as[p];
++  if (n->live || n->recolour || !w->pal_set[p]) return s->drawn_bg_pal[d][p * 8 + ci * 2] | (s->drawn_bg_pal[d][p * 8 + ci * 2 + 1] << 8);
+   int stored = w->bg_pal[p * 8 + ci * 2] | (w->bg_pal[p * 8 + ci * 2 + 1] << 8);
+   return n->curve[0][stored & 31] | n->curve[1][stored >> 5 & 31] << 5 | n->curve[2][stored >> 10 & 31] << 10;
+ }
+@@ -375,6 +378,36 @@ typedef struct {
+   Neighbour cell[5][5];         // grid step -2..2 from the reference room
+ } Around;
+ 
++// 4:3 shows only a sliver of the next room, which the game itself never has on screen beside this one. Where that
++// room belongs to an area with colours of its own (Yoll Graveyard beside the forest), trees and walls that carry on
++// over the edge would change colour halfway. Its sliver then takes this screen's colours: each of its palettes that
++// differs becomes the one used most by the tiles it touches along the shared edge, tiles that continue (the same one,
++// or its other half) counting for more. While the screen scrolls, the numbers stay as they are, as the game draws them.
++static void borrow_colours(const WideRoom *here, const WideRoom *next, int tx, int ty, bool moving, Neighbour *n) {
++  bool differs[8] = {false};
++  for (int p = 0; p < 8; p++) {
++    differs[p] = next->pal_set[p] && here->pal_set[p] && memcmp(&next->bg_pal[p * 8], &here->bg_pal[p * 8], 8);
++    n->palette_as[p] = (uint8_t)p;
++    n->recolour = n->recolour || differs[p];
++  }
++  if (!n->recolour || moving || (tx && ty) || (!tx && !ty)) return;
++  int count[8][8] = {{0}};
++  int along = tx ? (here->height < next->height ? here->height : next->height)
++                 : (here->width < next->width ? here->width : next->width);
++  for (int i = 0; i < along; i++)
++    for (int deep = 0; deep < 2; deep++) {      // the two columns (or rows) each side of the edge
++      int hx = tx ? (tx > 0 ? here->width - 1 - deep : deep) : i, hy = tx ? i : (ty > 0 ? here->height - 1 - deep : deep);
++      int nx = tx ? (tx > 0 ? deep : next->width - 1 - deep) : i, ny = tx ? i : (ty > 0 ? deep : next->height - 1 - deep);
++      int h = hy * 32 + hx, k = ny * 32 + nx, step = here->tiles[h] - next->tiles[k];
++      count[next->attrs[k] & 7][here->attrs[h] & 7] += step >= -1 && step <= 1 ? 8 : 1;
++    }
++  for (int p = 0; p < 8; p++) {
++    if (!differs[p]) continue;
++    for (int q = 0, best = 0; q < 8; q++)
++      if (count[p][q] > best) { best = count[p][q]; n->palette_as[p] = (uint8_t)q; }
++  }
++}
++
+ static const Neighbour *around_cell(Around *a, int gx, int gy) {
+   if (gx < -2 || gx > 2 || gy < -2 || gy > 2) return NULL;
+   Neighbour *n = &a->cell[gy + 2][gx + 2];
+@@ -390,6 +423,7 @@ static const Neighbour *around_cell(Around *a, int gx, int gy) {
+         n->room = w;
+         n->live = !a->v.moving && c && w->tileset[3] == c->tileset[3] && w->tileset[4] == c->tileset[4] && w->unique == c->unique;
+         n->curve = a->curve;
++        if (a->o->four_three && c && (gx || gy)) borrow_colours(c, w, gx, gy, a->v.moving, n);
+         // the rooms Link is in and is leaving have their own objects, drawn live
+         bool live_objects = (!gx && !gy) || (gx == a->v.dx && gy == a->v.dy);
+         if (a->o->room_sprites && !live_objects) n->sprites = a->o->room_sprites(key.group, key.room);
+-- 
+2.54.0 (Apple Git-157)
+

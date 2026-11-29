@@ -25,11 +25,14 @@ The disassembly submodule (`ref/oracles-disasm`) is not needed to build the Andr
 The game draws 160 pixels; the port's room renderer adds 16 pixels each side from the neighbouring rooms. Title, file select and other full-screen
 pictures keep their own width: flat edges carry their colour on, detailed ones leave black bars.
 
+A neighbouring area can have colours of its own (Yoll Graveyard, purple, east of Ages' starting forest). The original never shows both at once; here the
+sliver takes the colours on screen, matched along the edge (patch 0002). Checked on the Mac by warping through 71 Ages and 50 Seasons areas before and
+after: the middle 160 pixels are identical, and seams that changed look continuous; a few snowy Seasons neighbours still show a slightly off block.
+
 ## Tested on the Nova (2026-11-29)
 Both games from the title into play; Ages new file, walking between rooms, Nebulos menu, both views, save and load state, X/Y boxes (empty), Home
 and return, close; Seasons with the old emulator save, walking, 59.6 fps measured, close. Not checked: sound by ear, dungeons, menus and map inside
 play, items on X/Y, Fast Text's effect, R2, sleep/wake, in-game save then reload, European ROMs, linked-game secrets.
-At Ages' starting forest, the neighbouring area to the east shows in purple; whether those are its true colours was not confirmed.
 
 ## Build
 Needs `../../oracles-src` and recomp-common's static SDL3 (`recomp-common/build_sdl_static.sh`). NDK 28.2.13676358, CMake 3.31.6.
