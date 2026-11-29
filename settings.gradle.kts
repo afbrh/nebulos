@@ -88,6 +88,9 @@ if (want("galaxy")) include(":recomp-common", ":core-galaxy")
 // :core-dread (Switch, Metroid Dread 2.1.0 only): the Odyssey runtime (:core-smo) with Dread as its game.
 if (want("dread")) include(":recomp-common", ":core-smo", ":core-dread")
 
+// :core-mpr (Switch, Metroid Prime Remastered 1.0.0 only): PrimeRecomp (MIT; ../primerecomp-src, local branch nebulos-local, never pushed); its runtime is a :core-smo CMake target.
+if (want("mpr")) include(":recomp-common", ":core-smo", ":core-mpr")
+
 // :core-mp4 (Switch, Metroid Prime 4: Beyond 1.1.0 only): the Odyssey runtime (:core-smo) with Prime 4 as its game, its own process, game files and saves.
 if (want("mp4")) include(":recomp-common", ":core-smo", ":core-mp4")
 

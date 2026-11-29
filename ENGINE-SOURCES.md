@@ -129,3 +129,9 @@ recomp-common's renamed 3.4.16. The app holds NO game code: the device builds th
 disabled), submodule `third_party/melonDS` at 906e9eb. Local changes are in `core-ph/patches` (apply with `git am` on f5be10a). SDL3 is Nebulos' static
 build (recomp-common), NDK 28.2.13676358, CMake 3.31.6. No game code is built: the app builds the game on the device from the player's ROM.
 
+## PrimeRecomp (core-mpr), added 2026-11-29
+
+`../primerecomp-src` = https://github.com/gminustwo/primerecomp at d86293a, v0.1.4 (MIT; a fork of LAS Recomp), branch `nebulos-local` (local commits,
+never pushed; push URL disabled). Local changes are in `core-mpr/patches` (apply with `git am` on d86293a). Its runtime is the `mpr_main` target of
+`core-smo/src/main/cpp/CMakeLists.txt` (SDL3, FFmpeg, shaderc, libadrenotools and volk are the Switch cores'). No game code is built or bundled: the
+game's own ARM64 code runs from the user's files. See `core-mpr/README-mpr.md`.

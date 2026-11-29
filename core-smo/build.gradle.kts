@@ -36,7 +36,7 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake {
-                targets(*(listOfNotNull("smo_main".takeIf { needLive }) + frozenTags.map { libId(it) } + "hactool").toTypedArray())
+                targets(*(listOfNotNull("smo_main".takeIf { needLive }, "mpr_main".takeIf { wantedCores == null || "mpr" in wantedCores }) + frozenTags.map { libId(it) } + "hactool").toTypedArray())
                 arguments += "-DSMO_FROZEN_ROOT=${frozenRoot.absolutePath}"
                 arguments += "-DSMO_FROZEN_TAGS=${frozenTags.joinToString(";")}"
                 if (!needLive) arguments += "-DSMO_SKIP_LIVE=1"

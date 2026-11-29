@@ -36,6 +36,7 @@
 -keep class dev.chasem.sms.** { *; }
 -keep class com.noryan.nebulos.core.sunshine.** { *; }
 -keep class com.noryan.nebulos.core.dread.** { *; }
+-keep class com.noryan.nebulos.core.mpr.** { *; }
 -keep class com.noryan.nebulos.core.mp4.** { *; }
 -keep class com.noryan.nebulos.core.sm3dw.** { *; }
 -keep class com.noryan.nebulos.core.las.** { *; }

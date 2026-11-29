@@ -1,0 +1,1731 @@
+From 904d518e78c353c1b04ec0ce1f3f90461619d2cb Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 11:10:18 -0600
+Subject: [PATCH] Nebulos: run the game's own ARM64 code on Android, Turnip,
+ placed game memory, 4:3, surface renewal
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ runtime/cpu.h                       |   2 +-
+ runtime/dispatch.c                  |  63 +++++
+ runtime/hle/game.c                  |  18 ++
+ runtime/kernel.c                    |   7 +-
+ runtime/main.c                      |  28 +-
+ runtime/native.c                    | 417 ++++++++++++++++++++++++++++
+ runtime/native_gate.S               | 318 +++++++++++++++++++++
+ runtime/nvn/maxwell/shader.h        |   1 +
+ runtime/nvn/maxwell/translate.c     |  19 +-
+ runtime/nvn/output_scale.c          |   4 +
+ runtime/nvn/vulkan/android_driver.c |  82 ++++++
+ runtime/nvn/vulkan/device.c         | 146 +++++++++-
+ runtime/nvn/vulkan/exec.c           | 156 ++++++++++-
+ runtime/nvn/vulkan/vk.h             |   2 +
+ runtime/platform/posix.c            |   3 +-
+ runtime/rt.h                        |  17 ++
+ 16 files changed, 1259 insertions(+), 24 deletions(-)
+ create mode 100644 runtime/native.c
+ create mode 100644 runtime/native_gate.S
+ create mode 100644 runtime/nvn/vulkan/android_driver.c
+
+diff --git a/runtime/cpu.h b/runtime/cpu.h
+index 75493fd..6dc33c5 100644
+--- a/runtime/cpu.h
++++ b/runtime/cpu.h
+@@ -17,7 +17,7 @@ typedef struct __attribute__((aligned(16))) Cpu {
+     uint64_t fpcr;           // 320: guest FPCR/FPSR (portable FP/SIMD lowering only; the asm path uses the host's)
+     uint64_t fpsr;           // 328
+     uint64_t resume;         // 336: entering a resumable function: continue at this instruction of it (runtime/dispatch.c)
+-    uint8_t _pad[512 - 344];
++    uint8_t _pad[512 - 344];  // (native_gate.S keeps the host sp at 352, its x18 at 360, a return address at 368)
+     __uint128_t v[32];       // 512
+ } Cpu;
+ 
+diff --git a/runtime/dispatch.c b/runtime/dispatch.c
+index 87aa8fd..4bab5bb 100644
+--- a/runtime/dispatch.c
++++ b/runtime/dispatch.c
+@@ -56,12 +56,61 @@ uint64_t hle_register(const char *name, HostFn fn) {
+     return HLE_BASE + 16ull * hle_count++;
+ }
+ 
++#if defined(__ANDROID__) && defined(__aarch64__)
++// Running the game's own code: an override is for the game's indirect calls (virtual calls), so every pointer to the
++// function in the modules' data (vtables, relocated imports) is pointed at an HLE slot for the host function; direct
++// branches keep going to the original, as in the recompiled build.
++static void override_apply(int i) {
++    char name[512];
++    snprintf(name, sizeof name, "override:%s", overrides[i].name);
++    uint64_t slot = hle_register(name, overrides[i].fn);
++    unsigned n = 0;
++    for (int m = 0; m < g_nmodules; m++) {
++        const Module *md = &g_modules[m];
++        uint64_t lo = md->base + ((md->ro_off + 7) & ~7ull), hi = md->base + md->data_off + md->data_size;
++        for (uint64_t *p = (uint64_t *)(uintptr_t)lo; (uint64_t)(uintptr_t)(p + 1) <= hi; p++)
++            if (*p == overrides[i].addr) *p = slot, n++;
++    }
++    LOG("[native] override %s: %u pointers\n", overrides[i].name, n);
++}
++void native_overrides_apply(void) {
++    for (int i = 0; i < override_count; i++) override_apply(i);
++}
++// dispatch_lookup's answer: a host function that calls the guest's own at that address (one per address)
++#define NTHUNK 64
++static uint64_t thunk_addr[NTHUNK];
++static int thunk_count;
++#define THUNKS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) \
++    X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31) X(32) X(33) X(34) X(35) X(36) X(37) X(38) X(39) \
++    X(40) X(41) X(42) X(43) X(44) X(45) X(46) X(47) X(48) X(49) X(50) X(51) X(52) X(53) X(54) X(55) X(56) X(57) X(58) X(59) \
++    X(60) X(61) X(62) X(63)
++#define THUNK_DEF(i) static void thunk##i(Cpu *c) { native_call(c, thunk_addr[i]); }
++THUNKS(THUNK_DEF)
++#define THUNK_REF(i) thunk##i,
++static const GuestFn thunk_fns[NTHUNK] = { THUNKS(THUNK_REF) };
++static GuestFn native_lookup(uint64_t addr) {
++    bool in_text = false;
++    for (int m = 0; m < g_nmodules; m++)
++        in_text |= addr >= g_modules[m].base + g_modules[m].text_off && addr < g_modules[m].base + g_modules[m].text_off + g_modules[m].text_size;
++    if (!in_text) return NULL;
++    for (int i = 0; i < thunk_count; i++)
++        if (thunk_addr[i] == addr) return thunk_fns[i];
++    if (thunk_count == NTHUNK) FATAL("[native] too many functions looked up\n");
++    thunk_addr[thunk_count] = addr;
++    return thunk_fns[thunk_count++];
++}
++HostFn hle_slot_fn(uint64_t pc);
++#endif
++
+ void hle_override(uint64_t addr, HostFn fn, const char *name) {
+     if (override_count == MAX_OVERRIDE) FATAL("too many overrides\n");
+     overrides[override_count].addr = addr;
+     overrides[override_count].fn = fn;
+     overrides[override_count].name = name;
+     override_count++;
++#if defined(__ANDROID__) && defined(__aarch64__)
++    override_apply(override_count - 1);
++#endif
+ }
+ 
+ static __thread uint64_t unimpl_pc;
+@@ -116,6 +165,9 @@ void dispatch_init(void) {  // (after gamelib_load)
+ }
+ 
+ GuestFn dispatch_lookup(uint64_t addr) {
++#if defined(__ANDROID__) && defined(__aarch64__)
++    return native_lookup(addr);
++#endif
+     for (int t = 0; t < GAME_NMODULES; t++) {
+         FnTable *ft = &tables[t];
+         if (addr < ft->lo || addr > ft->hi) continue;
+@@ -180,7 +232,18 @@ void rt_dispatch(Cpu *c) {
+     __attribute__((musttail)) return f(c);
+ }
+ 
++#if defined(__ANDROID__) && defined(__aarch64__)
++HostFn hle_slot_fn(uint64_t pc) {
++    int i = (int)((pc - HLE_BASE) / 16);
++    if (i < 0 || i >= hle_count) FATAL("[native] call to HLE slot %d of %d\n", i, hle_count);
++    if (hle_slots[i].fn) return hle_slots[i].fn;
++    unimpl_pc = pc;
++    return hle_unimplemented;
++}
++#endif
++
+ void guest_call(Cpu *c, uint64_t addr) {
++    if (native_on()) { native_call(c, addr); return; }
+     uint64_t lr = c->x[30];
+     c->x[30] = 0;
+     c->pc = addr;
+diff --git a/runtime/hle/game.c b/runtime/hle/game.c
+index fa9463b..221244f 100644
+--- a/runtime/hle/game.c
++++ b/runtime/hle/game.c
+@@ -1743,6 +1743,24 @@ static void rt_inventory_draw(Cpu *c) {
+     g_inventory_draw(c);
+ }
+ 
++// A taller screen than 16:9 (Android): the game keeps the vertical field of view and would show a narrower slice of the
++// world. Each perspective projection of the screen's shape (SProjectionState::BuildPerspective and the culling frustum,
++// CFrustumPlanes::BuildPerspectiveFromFOV: native.c) opens its vertical field instead - all of the 16:9 width is kept
++// at zoom 1, more of the sides is cut for less opening above and below as the zoom goes up (default 1.15: a 4:3 screen
++// shows 87% of the width and 16% more height). The factor for tan(fov / 2); 1 otherwise. LARECOMP_MPR_ZOOM=<1..1.333>.
++float rt_tall_view(float aspect) {
++    extern double output_scale_shape(void);
++    double shape = output_scale_shape();
++    if (shape >= 0.995 || !widescreen_allowed() || fabs(aspect - 16.0 / 9.0 * shape) > 0.02) return 1;
++    static float zoom;
++    if (!zoom) {
++        const char *e = getenv("LARECOMP_MPR_ZOOM");
++        zoom = e && atof(e) >= 1 && atof(e) <= 1.7 ? (float)atof(e) : 1.15f;
++    }
++    float k = (float)(1 / shape) / zoom;
++    return k > 1 ? k : 1;
++}
++
+ static void wide_frame(Cpu *c) {
+     extern double output_scale_shape(void);  // runtime/nvn/output_scale.c: the window's shape / 16:9 (1: not reshaped)
+     uint64_t sm = c->x[0], dm = GUEST_PTR_OK(sm) ? LD64(sm + 0x4e0168) : 0;
+diff --git a/runtime/kernel.c b/runtime/kernel.c
+index b5688bf..8140e38 100644
+--- a/runtime/kernel.c
++++ b/runtime/kernel.c
+@@ -78,6 +78,7 @@ void kernel_signal(KObject *o) {
+ // ------------------------------------------------------------------ time
+ 
+ uint64_t rt_ticks(void) {
++    if (native_on()) return native_ticks();  // (the counter the game reads itself: native.c)
+     // 19.2 MHz system tick
+     uint64_t ns = plat_now_ns();
+     static double scale = -1;
+@@ -193,6 +194,7 @@ static void *thread_main(void *arg) {
+     crash_handler_install();
+     rt_set_fpcr(0);
+     if (!setjmp(t->unwind)) guest_call(&t->cpu, t->entry);
++    native_thread_end();
+     pthread_mutex_lock(&g_klock);
+     t->finished = true;
+     kernel_signal(&t->obj);
+@@ -231,7 +233,7 @@ static void thread_start(KThread *t) {  // (256 MB of stack: guest recursion run
+ #else
+     pthread_attr_t attr;
+     pthread_attr_init(&attr);
+-    pthread_attr_setstacksize(&attr, 256ull << 20);
++    pthread_attr_setstacksize(&attr, native_on() ? 16ull << 20 : 256ull << 20);  // (native: the guest runs on its own stacks)
+     t->started = true;
+     int e = pthread_create(&t->host, &attr, thread_main, t);
+     pthread_attr_destroy(&attr);
+@@ -589,6 +591,9 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
+     case 0x01: {  // SetHeapSize
+         uint64_t size = x[1];
+         if (size > HEAP_MAX) { x[0] = R_OUT_OF_RESOURCE; break; }
++#ifdef __ANDROID__
++        { extern void vk_heap_wait(void); vk_heap_wait(); }  // (the heap mapped as GPU memory first: exec.c)
++#endif
+         heap_size = size;
+         region_remove(HEAP_BASE);
+         if (size) region_add(HEAP_BASE, size, 5, 3);
+diff --git a/runtime/main.c b/runtime/main.c
+index bd33943..e12733f 100644
+--- a/runtime/main.c
++++ b/runtime/main.c
+@@ -67,6 +67,23 @@ __attribute__((constructor(101))) static void reserve_guest_space(void) {
+     exit(1);
+ }
+ 
++// <root>/romfs, or the folder named in <root>/romfs.link (a romfs/ used where it is, e.g. on an SD card)
++static const char *romfs_of(const char *root) {
++    static char romfs[1024];
++    char link[1100];
++    snprintf(link, sizeof link, "%s/romfs.link", root);
++    FILE *f = fopen(link, "rb");
++    if (f) {
++        size_t n = fread(romfs, 1, sizeof romfs - 1, f);
++        fclose(f);
++        while (n && (romfs[n - 1] == '\n' || romfs[n - 1] == '\r')) n--;
++        romfs[n] = 0;
++        if (n) return romfs;
++    }
++    snprintf(romfs, sizeof romfs, "%s/romfs", root);
++    return romfs;
++}
++
+ // ------------------------------------------------------------------ boot / in-place reboot
+ // Switching seeds (or vanilla) and going back to the start screen reboot the game inside this process: the window,
+ // GPU device, settings and shader caches stay. rt_request_reboot (menu, any thread) makes ui_run return on the
+@@ -138,16 +155,17 @@ static void teardown(void) {
+ static void boot(const char *root) {
+     char exefs[1024], romfs[1024], npdm_path[1024];
+     snprintf(exefs, sizeof exefs, "%s/exefs", root);
+-    snprintf(romfs, sizeof romfs, "%s/romfs", root);
++    snprintf(romfs, sizeof romfs, "%s", romfs_of(root));
+     snprintf(npdm_path, sizeof npdm_path, "%s/main.npdm", exefs);
+     if (!g_romfs_dir) g_romfs_dir = strdup(romfs);
+ 
+     char why[512];
+-    if (!gamelib_load(root, why, sizeof why)) FATAL("%s\n", why);
++    if (!native_on() && !gamelib_load(root, why, sizeof why)) FATAL("%s\n", why);
+     loader_load(exefs);
+     { extern void settings_load(void); settings_load(); }
+     kernel_init();
+-    dispatch_init();
++    if (!native_on()) dispatch_init();
++    native_prepare();
+     { extern void game_hooks_init(void); game_hooks_init(); }
+ 
+     uint32_t stack_size = 0x100000;
+@@ -266,9 +284,7 @@ int main(int argc, char **argv) {
+         prime_cli_mark_done(options.done, false, NULL);  // (RecompLauncher sets the game up again next time)
+     }
+     {   // (known from here: the start screen reads game files too - the shader list, runtime/nvn/vulkan/exec.c)
+-        char romfs[1024];
+-        snprintf(romfs, sizeof romfs, "%s/romfs", root);
+-        g_romfs_dir = strdup(romfs);
++        g_romfs_dir = strdup(romfs_of(root));
+     }
+     for (bool title = !skip_launcher;;) {
+         if (title) {  // start screen (runtime/ui/launcher.mm): game files setup, seed choice, settings
+diff --git a/runtime/native.c b/runtime/native.c
+new file mode 100644
+index 0000000..52b7bc9
+--- /dev/null
++++ b/runtime/native.c
+@@ -0,0 +1,417 @@
++// Running the game's own ARM64 code on the CPU (Android), instead of a game code library built on a computer.
++// Ported from the Nebulos / TOTKDroid runtime's native.c (itself of the LAS Recomp family, MIT) to PrimeRecomp.
++//
++// The modules are loaded and relocated at their guest addresses as always (loader.c); guest addresses are host
++// addresses, so the game's code can run there as it is. Only what can't run outside the Switch is rewritten, in place:
++//   svc #n              -> a stub (in a patch area after the module) that calls native_svc_gate: the registers go into
++//                          the thread's Cpu, rt_svc runs on the host stack, the registers come back
++//   mrs/msr tpidr_el0   -> the guest's TPIDR_EL0 in its Cpu (bionic's TLS stays in the real register)
++//   mrs tpidrro_el0     -> the guest's TPIDRRO_EL0 (its ThreadLocalRegion) from its Cpu
++//   mrs cntpct_el0      -> mrs cntvct_el0 (the virtual counter: readable by apps)
++// x18 is left alone (the game uses it as an ordinary register); the gates give the host its own back while C runs.
++// Host functions (HLE) keep their fake addresses at HLE_BASE, now real code: each 16-byte slot jumps to
++// native_hle_gate with its index. A stub finds the thread's Cpu from TPIDR_EL0 through g_native_tab (native_gate.S).
++// The hand-written instruction fixes of tools/patches.py are made at the same addresses through native_patch_gate.
++#if defined(__aarch64__) && defined(__ANDROID__)
++#include <errno.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++
++#include <pthread.h>
++
++#include "hle.h"
++#include "kernel.h"
++#include "rt.h"
++
++typedef struct { uint64_t tp; Cpu *cpu; } NativeTabEnt;
++// Open addressing from the hashed slot (native_gate.S: the same hash; up to 64 probes, past the end: no wrap). tp 0:
++// never used, 1: a thread that ended (probing goes on past it). One slot per thread collided within a minute.
++#define TAB_N 4096
++#define TAB_PROBES 64
++__attribute__((visibility("hidden"), aligned(64))) NativeTabEnt g_native_tab[TAB_N + TAB_PROBES];
++static pthread_mutex_t tab_lock = PTHREAD_MUTEX_INITIALIZER;
++
++void native_enter(Cpu *c, uint64_t addr);  // native_gate.S
++extern char native_svc_gate[], native_hle_gate[];
++
++bool native_on(void) { return true; }  // (Android: there is no game code library)
++
++static uint64_t tp_now(void) { uint64_t v; __asm__ volatile("mrs %0, tpidr_el0" : "=r"(v)); return v; }
++static unsigned tab_idx(uint64_t tp) { return (unsigned)(((tp ^ (tp >> 12)) >> 12) & 4095); }
++
++// The calling host thread runs guest code with this Cpu (its slot: the thread's TPIDR_EL0)
++static NativeTabEnt *tab_find(uint64_t tp) {
++    NativeTabEnt *e = &g_native_tab[tab_idx(tp)];
++    for (int k = 0; k < TAB_PROBES && e[k].tp; k++)
++        if (e[k].tp == tp) return &e[k];
++    return NULL;
++}
++static void native_bind(Cpu *c) {
++    uint64_t tp = tp_now();
++    NativeTabEnt *e = tab_find(tp);
++    if (e && e->cpu == c) return;
++    pthread_mutex_lock(&tab_lock);
++    if (!e) {
++        NativeTabEnt *s = &g_native_tab[tab_idx(tp)];
++        for (int k = 0; k < TAB_PROBES && !e; k++)
++            if (s[k].tp <= 1) e = &s[k];  // (never used, or a thread that ended)
++        if (!e) FATAL("[native] no free slot for a thread (%d probes)\n", TAB_PROBES);
++    }
++    e->cpu = c;
++    __atomic_store_n(&e->tp, tp, __ATOMIC_RELEASE);
++    pthread_mutex_unlock(&tab_lock);
++}
++void native_thread_end(void) {
++    if (!native_on()) return;
++    pthread_mutex_lock(&tab_lock);
++    NativeTabEnt *e = tab_find(tp_now());
++    if (e) __atomic_store_n(&e->tp, 1, __ATOMIC_RELEASE);
++    pthread_mutex_unlock(&tab_lock);
++}
++
++void native_call(Cpu *c, uint64_t addr) {
++    native_bind(c);
++    // a gate's return address (native_gate.S C_GATE_RET): a call made from inside an svc's or a fix's handler passes
++    // gates of its own, which keep theirs in the same place
++    uint64_t *gate_ret = (uint64_t *)((char *)c + 368);
++    uint64_t lr = c->x[30], ret = *gate_ret;
++    native_enter(c, addr);
++    c->x[30] = lr;
++    *gate_ret = ret;
++}
++
++// ---- the gates' C side (on the host stack; c holds the guest's registers)
++void native_svc_c(Cpu *c, uint32_t imm) { rt_svc(c, imm, c->x[30]); }
++
++void native_hle_c(Cpu *c, uint32_t i) {
++    rt_unwind_point();
++    HostFn f = hle_slot_fn(HLE_BASE + 16ull * i);
++    f(c);
++}
++
++// ---- the rewriter
++static uint32_t enc_b(uint64_t from, uint64_t to) {
++    int64_t d = (int64_t)(to - from);
++    if (d & 3 || d < -(1ll << 27) || d >= (1ll << 27)) FATAL("[native] branch %llx -> %llx out of range\n", from, to);
++    return 0x14000000u | ((uint32_t)(d >> 2) & 0x3FFFFFFu);
++}
++static uint32_t enc_ldr_lit(int rt, uint64_t from, uint64_t to) { return 0x58000000u | (((uint32_t)((to - from) >> 2) & 0x7FFFF) << 5) | rt; }
++static uint32_t enc_stp_pre(int t1, int t2, int n, int off) { return 0xA9800000u | (((uint32_t)(off / 8) & 0x7F) << 15) | (t2 << 10) | (n << 5) | t1; }
++static uint32_t enc_ldp_post(int t1, int t2, int n, int off) { return 0xA8C00000u | (((uint32_t)(off / 8) & 0x7F) << 15) | (t2 << 10) | (n << 5) | t1; }
++static uint32_t enc_stp(int t1, int t2, int n, int off) { return 0xA9000000u | (((uint32_t)(off / 8) & 0x7F) << 15) | (t2 << 10) | (n << 5) | t1; }
++static uint32_t enc_ldp(int t1, int t2, int n, int off) { return 0xA9400000u | (((uint32_t)(off / 8) & 0x7F) << 15) | (t2 << 10) | (n << 5) | t1; }
++static uint32_t enc_str(int t, int n, int off) { return 0xF9000000u | ((uint32_t)(off / 8) << 10) | (n << 5) | t; }
++static uint32_t enc_ldr(int t, int n, int off) { return 0xF9400000u | ((uint32_t)(off / 8) << 10) | (n << 5) | t; }
++#define SP 31
++#define MRS_TPIDR 0xD53BD040u
++#define MRS_TPIDRRO 0xD53BD060u
++#define MSR_TPIDR 0xD51BD040u
++#define MRS_CNTPCT 0xD53BE020u
++#define MRS_CNTVCT 0xD53BE040u
++
++// One stub per site, 80 bytes (16-aligned: the literal at +40 / +72). The svc's frame: [sp] x16, x17, [sp + 16] x30,
++// [sp + 24] the svc number, [sp + 32] a third register for native_svc_gate.
++static uint64_t stub_svc(uint32_t *s, uint64_t at, uint64_t site, uint32_t imm) {
++    s[0] = 0xD100C3FFu;                    // sub sp, sp, #48
++    s[1] = enc_stp(16, 17, SP, 0);         // stp x16, x17, [sp]
++    s[2] = enc_str(30, SP, 16);            // str x30, [sp, #16]
++    s[3] = 0xD2800011u | (imm << 5);       // movz x17, #imm
++    s[4] = enc_ldr_lit(16, at + 16, at + 40);
++    s[5] = 0xD63F0200u;                    // blr x16
++    s[6] = enc_ldp(16, 17, SP, 0);         // ldp x16, x17, [sp]
++    s[7] = enc_ldr(30, SP, 16);            // ldr x30, [sp, #16]
++    s[8] = 0x9100C3FFu;                    // add sp, sp, #48
++    s[9] = enc_b(at + 36, site + 4);
++    memcpy(&s[10], &(uint64_t){(uint64_t)(uintptr_t)native_svc_gate}, 8);
++    return 80;
++}
++// mrs xN, tpidr_el0 / tpidrro_el0 (load) or msr tpidr_el0, xN (store): xN <-> [Cpu + off], the Cpu from g_native_tab
++static uint64_t stub_tls(uint32_t *s, uint64_t at, uint64_t site, int n, int off, bool store) {
++    int t[3], k = 0;  // (three temporaries, none of them xN)
++    for (int r = 14; r <= 17 && k < 3; r++)
++        if (r != n) t[k++] = r;
++    int a = t[0], b = t[1], c = t[2];
++    s[0] = enc_stp_pre(a, b, SP, -32);
++    s[1] = enc_str(c, SP, 16);
++    s[2] = MRS_TPIDR | a;                                        // mrs xa, tpidr_el0 (the host's: the key)
++    s[3] = 0xCA400000u | (a << 16) | (12 << 10) | (a << 5) | b;  // eor xb, xa, xa, lsr #12
++    s[4] = 0xD3400000u | (12 << 16) | (23 << 10) | (b << 5) | b;  // ubfx xb, xb, #12, #12
++    s[5] = enc_ldr_lit(c, at + 20, at + 72);                    // ldr xc, =g_native_tab
++    s[6] = 0x8B000000u | (b << 16) | (4 << 10) | (c << 5) | b;   // add xb, xc, xb, lsl #4
++    s[7] = enc_ldr(c, b, 0);                                    // 1: ldr xc, [xb] (the slot's thread)
++    s[8] = 0xCA000000u | (a << 16) | (c << 5) | c;              // eor xc, xc, xa
++    s[9] = 0xB4000000u | (3 << 5) | c;                          // cbz xc, 2f (+12)
++    s[10] = 0x91004000u | (b << 5) | b;                         // add xb, xb, #16
++    s[11] = 0x17FFFFFCu;                                        // b 1b (-16)
++    s[12] = enc_ldr(a, b, 8);                                   // 2: ldr xa, [xb, #8] (the Cpu)
++    s[13] = store ? enc_str(n, a, off) : enc_ldr(n, a, off);
++    s[14] = enc_ldr(c, SP, 16);
++    s[15] = enc_ldp_post(a, b, SP, 32);
++    s[16] = enc_b(at + 64, site + 4);
++    s[17] = 0xD503201Fu;                                        // nop (the literal 8-aligned)
++    memcpy(&s[18], &(uint64_t){(uint64_t)(uintptr_t)g_native_tab}, 8);
++    return 80;
++}
++
++// ---- the Switch's tick rate. The game counts the system counter at 19.2 MHz (the sdk reads it inline, svc
++// GetSystemTick answers it: rt_ticks). Snapdragon's counter runs at that rate, MediaTek's at 13 MHz (POCO X8 Pro Max's
++// Dimensity, 2026-11-13 log): read as they are, every span the game measured came out 0.68 of its length. Where the
++// counter's rate differs, each read is scaled to 19.2 MHz (counter x g_tick_mul >> 32) and cntfrq_el0 answers 19.2 MHz,
++// as MKWDroid's guest_ticks does on its own clock. LARECOMP_TICK_HZ=<Hz> (a test): take the counter for that rate and
++// scale with it, 19200000 included (the scaling path, with no change of rate).
++#define SWITCH_HZ 19200000ull
++#define MRS_CNTFRQ 0xD53BE000u
++static uint64_t g_tick_mul;  // (0: read as they are)
++static void tick_init(void) {
++    uint64_t f;
++    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
++    const char *e = getenv("LARECOMP_TICK_HZ");
++    bool forced = e && strtoull(e, NULL, 0) > 0;
++    if (forced) f = strtoull(e, NULL, 0);
++    g_tick_mul = forced || (f && f != SWITCH_HZ) ? (uint64_t)(((__uint128_t)SWITCH_HZ << 32) / (f ? f : SWITCH_HZ)) : 0;
++    LOG("[native] the game's code runs on the CPU (counter %llu Hz%s%s)\n", (unsigned long long)f,
++        f == SWITCH_HZ ? ", as the Switch's" : ": not the Switch's 19.2 MHz - its reads are scaled to it",
++        forced ? ", LARECOMP_TICK_HZ" : "");
++}
++// mrs xN, cntpct_el0 / cntvct_el0 -> the counter scaled: xN = (cntvct x mul) >> 32 (three temporaries, none of them xN)
++static uint64_t stub_cnt(uint32_t *s, uint64_t at, uint64_t site, int n) {
++    int t[3], k = 0;
++    for (int r = 14; r <= 17 && k < 3; r++)
++        if (r != n) t[k++] = r;
++    int a = t[0], b = t[1], c = t[2];
++    s[0] = enc_stp_pre(a, b, SP, -32);
++    s[1] = enc_str(c, SP, 16);
++    s[2] = MRS_CNTVCT | a;                                       // mrs xa, cntvct_el0
++    s[3] = enc_ldr_lit(b, at + 12, at + 40);                     // ldr xb, =mul
++    s[4] = 0x9BC07C00u | (b << 16) | (a << 5) | c;               // umulh xc, xa, xb
++    s[5] = 0x9B007C00u | (b << 16) | (a << 5) | a;               // mul xa, xa, xb
++    s[6] = 0x93C00000u | (a << 16) | (32 << 10) | (c << 5) | n;  // extr xN, xc, xa, #32
++    s[7] = enc_ldr(c, SP, 16);
++    s[8] = enc_ldp_post(a, b, SP, 32);
++    s[9] = enc_b(at + 36, site + 4);
++    memcpy(&s[10], &g_tick_mul, 8);
++    return 48;
++}
++// mrs xN, cntfrq_el0 -> xN = 19200000 (the rate the scaled reads count at)
++static uint64_t stub_frq(uint32_t *s, uint64_t at, uint64_t site, int n) {
++    s[0] = 0xD2800000u | ((uint32_t)(SWITCH_HZ & 0xFFFF) << 5) | n;          // movz xN, #0xf800
++    s[1] = 0xF2A00000u | ((uint32_t)(SWITCH_HZ >> 16) << 5) | n;             // movk xN, #0x124, lsl #16
++    s[2] = enc_b(at + 8, site + 4);
++    s[3] = 0xD503201Fu;
++    return 16;
++}
++
++// ---- the game's fixes (tools/patches.py, Metroid Prime Remastered v1.0.0: there they are C in place of one
++// instruction of the generated code; the comments there say why). A stub calls native_patch_gate with the fix's number;
++// its handler works on the Cpu and says how to go on: 1 the fix's other address, 3 on without the instruction.
++extern char native_patch_gate[];
++uint32_t rt_sim_step_bits(int negative);  // hle/game.c
++unsigned rt_frame_step(Cpu *c);
++unsigned rt_tick_pass(void);
++void rt_tick_body(void);
++void rt_movie_dt(Cpu *c);
++void rt_air_drag(Cpu *c);
++void rt_debug_autosave(Cpu *c);
++void rt_player_frame(Cpu *c);
++void rt_area_load(Cpu *c);
++int rt_skip_cinematics(void);
++void rt_world_state(Cpu *c);
++float rt_tall_view(float aspect);  // hle/game.c
++// fmul s1, s0, s<n> (tan(fov / 2) x near, s<aspect> the projection's aspect): the tan opened up for a taller screen
++static int tall_view(Cpu *c, int aspect) {
++    float a, t;
++    memcpy(&a, &c->v[aspect], 4);
++    memcpy(&t, &c->v[0], 4);
++    float k = rt_tall_view(a);
++    if (k != 1) { t *= k; c->v[0] = 0; memcpy(&c->v[0], &t, 4); }
++    return 0;
++}
++static int fix_tall_projection(Cpu *c) { return tall_view(c, 9); }
++static int fix_tall_frustum(Cpu *c) { return tall_view(c, 10); }
++#define STEP(n) static int fix_step##n(Cpu *c) { c->x[n] = rt_sim_step_bits(0); return 3; }  // movk wN, #0x3c88, lsl #16
++STEP(8) STEP(9) STEP(20) STEP(22) STEP(27)
++static int fix_frame_step(Cpu *c) { c->x[8] = rt_frame_step(c); return 3; }
++static int fix_tick_pass(Cpu *c) { c->x[8] = rt_tick_pass(); return 3; }
++static int fix_tick_body(Cpu *c) { rt_tick_body(); c->v[0] = (__uint128_t)(uint32_t)c->x[27]; return 3; }  // fmov s0, w27
++static int fix_air_drag(Cpu *c) { rt_air_drag(c); return 3; }
++static int fix_autosave(Cpu *c) { c->x[19] = c->x[0]; rt_debug_autosave(c); return 3; }  // mov x19, x0
++static int fix_player_frame(Cpu *c) { rt_player_frame(c); c->sp -= 0x90; return 3; }      // sub sp, sp, #0x90
++static int fix_area_load(Cpu *c) { c->x[29] = c->sp; rt_area_load(c); return 3; }          // mov x29, sp
++static int fix_movie_dt(Cpu *c) { c->x[29] = c->sp; rt_movie_dt(c); return 3; }           // mov x29, sp
++static int fix_skip_cine(Cpu *c) {  // tbz w0, #0, <alt>
++    if (rt_skip_cinematics()) c->x[0] |= 1;
++    return (c->x[0] & 1) == 0 ? 1 : 3;
++}
++static int fix_world_state(Cpu *c) {  // stp x1, x2, [x0, #0x10]
++    rt_world_state(c);
++    ST64(c->x[0] + 0x10, c->x[1]);
++    ST64(c->x[0] + 0x18, c->x[2]);
++    return 3;
++}
++// {main's address (window at 0x7000000000, as patches.py writes it), the other address, the instruction there}
++static const struct { uint64_t addr, alt; uint32_t word; int (*fn)(Cpu *); const char *what; } fixes[] = {
++    {0x70000fe264, 0, 0x72a79108, fix_step8, "step"},
++    {0x70000fe4a0, 0, 0x72a79108, fix_step8, "step"},
++    {0x70000ff2f8, 0, 0x72a79109, fix_step9, "step"},
++    {0x70003c81a0, 0, 0x72a79108, fix_step8, "step"},
++    {0x70003c81b0, 0, 0x72a79108, fix_step8, "step"},
++    {0x70003c8308, 0, 0x72a7911b, fix_step27, "step"},
++    {0x70006ce284, 0, 0x72a79108, fix_step8, "step"},
++    {0x7000b30424, 0, 0x72a79108, fix_step8, "step"},
++    {0x7000b7c470, 0, 0x72a79108, fix_step8, "step"},
++    {0x7000c4e7d8, 0, 0x72a79108, fix_step8, "step"},
++    {0x7000c4e7f8, 0, 0x72a79116, fix_step22, "step"},
++    {0x7000c5abd4, 0, 0x72a79109, fix_step9, "step"},
++    {0x7000cb69e0, 0, 0x72a79108, fix_step8, "step"},
++    {0x7000cb6a24, 0, 0x72a79108, fix_step8, "step"},
++    {0x7000fa1474, 0, 0x72a79108, fix_step8, "step"},
++    {0x7000fa18bc, 0, 0x72a79114, fix_step20, "step"},
++    {0x700101e560, 0, 0x72a79109, fix_step9, "step"},
++    {0x70003c8234, 0, 0, fix_frame_step, "frame step"},
++    {0x70003c8350, 0, 0, fix_tick_pass, "tick pass"},
++    {0x70003c8328, 0, 0x1e270360, fix_tick_body, "tick body"},
++    {0x7000cee3ec, 0, 0x1e210808, fix_air_drag, "air drag"},
++    {0x7000b02dcc, 0, 0xaa0003f3, fix_autosave, "autosave hook"},
++    {0x7000cf315c, 0, 0xd10243ff, fix_player_frame, "player frame"},
++    {0x70003e4bec, 0, 0x910003fd, fix_area_load, "area load"},
++    {0x70004bd840, 0x70004bd788, 0x3607fa40, fix_skip_cine, "cutscene skip"},
++    {0x7000c82748, 0, 0xa9010801, fix_world_state, "world state"},
++    {0x70003669f4, 0, 0x910003fd, fix_movie_dt, "movie step"},
++    {0x70000f234c, 0, 0x1e280801, fix_tall_projection, "4:3 projection"},
++    {0x700012f9cc, 0, 0x1e290801, fix_tall_frustum, "4:3 view culling"},
++};
++int native_patch_c(Cpu *c, uint32_t i) {
++    // The stub's frame (the guest's x16, x17, x30) lies on the guest stack just below sp, where a call the handler makes
++    // runs, and the stub takes it back from below the sp the handler leaves (the camera bob fix moves it): kept here, put
++    // back there. The flags are the interrupted code's.
++    uint64_t frame[3], nzcv = c->nzcv;
++    memcpy(frame, (const void *)(uintptr_t)(c->sp - 48), sizeof frame);
++    int r = fixes[i].fn(c);
++    memcpy((void *)(uintptr_t)(c->sp - 48), frame, sizeof frame);
++    c->nzcv = nzcv;
++    return r;
++}
++
++static uint64_t stub_fix(uint32_t *s, uint64_t at, uint64_t site, uint32_t id, uint32_t orig, uint64_t alt) {
++    const uint32_t pop[3] = {enc_ldp(16, 17, SP, 0), enc_ldr(30, SP, 16), 0x9100C3FFu};  // (the frame back, add sp #48)
++    s[0] = 0xD100C3FFu;                         // sub sp, sp, #48
++    s[1] = enc_stp(16, 17, SP, 0);
++    s[2] = enc_str(30, SP, 16);
++    s[3] = 0xD2800011u | (id << 5);             // movz x17, #id
++    s[4] = enc_ldr_lit(16, at + 16, at + 112);
++    s[5] = 0xD63F0200u;                         // blr x16 (native_patch_gate: the way on at [sp + 24])
++    s[6] = enc_ldr(16, SP, 24);
++    s[7] = 0xB4000000u | (15 << 5) | 16;        // cbz x16, 22 (+60)
++    s[8] = 0x37080000u | (5 << 5) | 16;         // tbnz w16, #1, 13 (+20)
++    memcpy(&s[9], pop, 12);                     // 1: the fix's other address
++    s[12] = alt ? enc_b(at + 48, alt) : 0xD4200000u;
++    s[13] = 0x37000000u | (5 << 5) | 16;        // tbnz w16, #0, 18 (+20)
++    memcpy(&s[14], pop, 12);                    // 2: return
++    s[17] = 0xD65F03C0u;                        // ret
++    memcpy(&s[18], pop, 12);                    // 3: on, without the instruction
++    s[21] = enc_b(at + 84, site + 4);
++    memcpy(&s[22], pop, 12);                    // 0: the instruction, then on
++    s[25] = orig;
++    s[26] = enc_b(at + 104, site + 4);
++    s[27] = 0xD503201Fu;                        // nop (the literal 8-aligned)
++    memcpy(&s[28], &(uint64_t){(uint64_t)(uintptr_t)native_patch_gate}, 8);
++    return 128;
++}
++
++static void prepare_module(Module *m) {
++    uint32_t *text = (uint32_t *)(uintptr_t)(m->base + m->text_off);
++    uint64_t nw = m->text_size / 4, nsites = 0;
++    for (uint64_t i = 0; i < nw; i++) {
++        uint32_t w = text[i];
++        if ((w & 0xFFE0001Fu) == 0xD4000001u || (w & ~31u) == MRS_TPIDR || (w & ~31u) == MRS_TPIDRRO || (w & ~31u) == MSR_TPIDR)
++            nsites++;
++        else if (g_tick_mul && ((w & ~31u) == MRS_CNTPCT || (w & ~31u) == MRS_CNTVCT || (w & ~31u) == MRS_CNTFRQ))
++            nsites++;
++    }
++    bool is_main = m == &g_modules[0];
++    uint64_t nfix = sizeof fixes / sizeof *fixes;
++    uint64_t area = (m->base + m->size + 0xFFFF) & ~0xFFFFull, asize = (nsites * 80 + nfix * 128 + 0x3FFF) & ~0x3FFFull;
++    if (!asize) asize = 0x4000;
++    for (int k = 0; k < g_nmodules; k++)  // (the area must lie in free window space)
++        if (g_modules[k].base < area + asize && area < g_modules[k].base + g_modules[k].size)
++            FATAL("[native] %s: patch area %llx+%llx overlaps %s\n", m->name, (unsigned long long)area, (unsigned long long)asize, g_modules[k].name);
++    plat_commit(area, asize);
++    uint64_t at = area;
++    unsigned nsvc = 0, ntls = 0, ncnt = 0, nfrq = 0;
++    for (uint64_t i = 0; i < nw; i++) {
++        uint32_t w = text[i];
++        uint64_t site = (uint64_t)(uintptr_t)&text[i];
++        uint64_t len = 0;
++        if ((w & 0xFFE0001Fu) == 0xD4000001u) len = stub_svc((uint32_t *)(uintptr_t)at, at, site, (w >> 5) & 0xFFFF), nsvc++;
++        else if ((w & ~31u) == MRS_TPIDRRO) len = stub_tls((uint32_t *)(uintptr_t)at, at, site, w & 31, 288, false), ntls++;
++        else if ((w & ~31u) == MRS_TPIDR) len = stub_tls((uint32_t *)(uintptr_t)at, at, site, w & 31, 280, false), ntls++;
++        else if ((w & ~31u) == MSR_TPIDR) len = stub_tls((uint32_t *)(uintptr_t)at, at, site, w & 31, 280, true), ntls++;
++        else if (g_tick_mul && ((w & ~31u) == MRS_CNTPCT || (w & ~31u) == MRS_CNTVCT))
++            len = stub_cnt((uint32_t *)(uintptr_t)at, at, site, w & 31), ncnt++;
++        else if (g_tick_mul && (w & ~31u) == MRS_CNTFRQ) len = stub_frq((uint32_t *)(uintptr_t)at, at, site, w & 31), nfrq++;
++        else if ((w & ~31u) == MRS_CNTPCT) { text[i] = MRS_CNTVCT | (w & 31); ncnt++; continue; }
++        if (!len) continue;
++        text[i] = enc_b(site, at);
++        at += len;
++    }
++    unsigned nfixed = 0, nbad = 0;
++    for (uint32_t f = 0; is_main && f < nfix; f++) {
++        uint64_t site = MAIN_BASE + (fixes[f].addr - 0x7000000000ull);
++        uint64_t alt = fixes[f].alt ? MAIN_BASE + (fixes[f].alt - 0x7000000000ull) : 0;
++        uint32_t *w = (uint32_t *)(uintptr_t)site;
++        LOG("[native] fix '%s' at %llx: %08x\n", fixes[f].what, (unsigned long long)fixes[f].addr, *w);
++        if (fixes[f].word && *w != fixes[f].word) {
++            LOG("[native] fix '%s' at %llx: expected %08x\n", fixes[f].what, (unsigned long long)fixes[f].addr, fixes[f].word);
++            nbad++;
++            continue;
++        }
++        at += stub_fix((uint32_t *)(uintptr_t)at, at, site, f, *w, alt);
++        *w = enc_b(site, at - 128);
++        nfixed++;
++    }
++    if (nbad) FATAL("[native] %u fixes don't match this game file: it must be Metroid Prime Remastered 1.0.0\n", nbad);
++    uint64_t t0 = m->base + m->text_off, tsz = (m->text_size + 0xFFF) & ~0xFFFull;
++    __builtin___clear_cache((char *)(uintptr_t)t0, (char *)(uintptr_t)(t0 + tsz));
++    __builtin___clear_cache((char *)(uintptr_t)area, (char *)(uintptr_t)(area + asize));
++    if (mprotect((void *)(uintptr_t)t0, tsz, PROT_READ | PROT_EXEC) || mprotect((void *)(uintptr_t)area, asize, PROT_READ | PROT_EXEC))
++        FATAL("[native] %s: the code can't be made executable (errno %d)\n", m->name, errno);
++    LOG("[native] %s: %u svc, %u TLS, %u counter reads rewritten%s, %u rate reads, %u fixes; stubs at %llx (%llu KB)\n", m->name,
++        nsvc, ntls, ncnt, g_tick_mul ? " (scaled to 19.2 MHz)" : "", nfrq, nfixed, (unsigned long long)area,
++        (unsigned long long)(asize >> 10));
++}
++
++// The HLE slots as code: slot i = movz x17, #i; b trampoline (-> native_hle_gate)
++static void prepare_hle(void) {
++    uint64_t n = 4096, tramp = HLE_BASE + 16 * n, size = 16 * n + 0x4000;
++    plat_commit(HLE_BASE, size);
++    for (uint64_t i = 0; i < n; i++) {
++        uint32_t *s = (uint32_t *)(uintptr_t)(HLE_BASE + 16 * i);
++        s[0] = 0xD2800011u | ((uint32_t)i << 5);
++        s[1] = enc_b(HLE_BASE + 16 * i + 4, tramp);
++        s[2] = s[3] = 0xD4200000u;  // brk #0
++    }
++    uint32_t *t = (uint32_t *)(uintptr_t)tramp;
++    t[0] = enc_ldr_lit(16, tramp, tramp + 8);
++    t[1] = 0xD61F0200u;  // br x16
++    memcpy(&t[2], &(uint64_t){(uint64_t)(uintptr_t)native_hle_gate}, 8);
++    __builtin___clear_cache((char *)(uintptr_t)HLE_BASE, (char *)(uintptr_t)(HLE_BASE + size));
++    if (mprotect((void *)(uintptr_t)HLE_BASE, size, PROT_READ | PROT_EXEC))
++        FATAL("[native] the HLE slots can't be made executable (errno %d)\n", errno);
++}
++
++void native_prepare(void) {
++    tick_init();
++    memset(g_native_tab, 0, sizeof g_native_tab);
++    for (int i = 0; i < g_nmodules; i++) prepare_module(&g_modules[i]);
++    prepare_hle();
++    native_overrides_apply();  // dispatch.c: (after a reboot, into the reloaded modules)
++}
++
++// The Switch's tick: the counter the rewritten reads see (rt_ticks, kernel.c)
++uint64_t native_ticks(void) {
++    uint64_t v;
++    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(v));
++    return g_tick_mul ? (uint64_t)(((__uint128_t)v * g_tick_mul) >> 32) : v;
++}
++#endif
+diff --git a/runtime/native_gate.S b/runtime/native_gate.S
+new file mode 100644
+index 0000000..20588fb
+--- /dev/null
++++ b/runtime/native_gate.S
+@@ -0,0 +1,318 @@
++// Gates between the game's own code and the runtime (runtime/native.c).
++// Cpu (cpu.h): x[n] at 8n, sp 256, nzcv 272, tpidr 280, tpidrro 288; these use its padding: the host sp to run C on
++// (352), the host's x18 (360), a gate's return address (368); v[n] at 512 + 16n.
++#if defined(__aarch64__) && defined(__ANDROID__)
++#define C_SP 256
++#define C_NZCV 272
++#define C_HOST_SP 352
++#define C_HOST_X18 360
++#define C_GATE_RET 368
++#define C_V 512
++
++    .text
++    .p2align 4
++
++// The calling thread's Cpu from TPIDR_EL0 (native.c g_native_tab, the same hash and probing): into \rd; \rt, \rk
++// clobbered. No flags touched.
++.macro CPU_LOOKUP rd, rt, rk
++    mrs \rt, tpidr_el0
++    eor \rd, \rt, \rt, lsr #12
++    ubfx \rd, \rd, #12, #12
++    adrp \rk, g_native_tab
++    add \rk, \rk, :lo12:g_native_tab
++    add \rd, \rk, \rd, lsl #4
++1:  ldr \rk, [\rd]
++    eor \rk, \rk, \rt
++    cbz \rk, 2f
++    add \rd, \rd, #16
++    b 1b
++2:  ldr \rd, [\rd, #8]
++.endm
++
++.macro SAVE_X0_15 c
++    stp x0, x1, [\c, #0]
++    stp x2, x3, [\c, #16]
++    stp x4, x5, [\c, #32]
++    stp x6, x7, [\c, #48]
++    stp x8, x9, [\c, #64]
++    stp x10, x11, [\c, #80]
++    stp x12, x13, [\c, #96]
++    stp x14, x15, [\c, #112]
++.endm
++.macro SAVE_X18_29 c
++    stp x18, x19, [\c, #144]
++    stp x20, x21, [\c, #160]
++    stp x22, x23, [\c, #176]
++    stp x24, x25, [\c, #192]
++    stp x26, x27, [\c, #208]
++    stp x28, x29, [\c, #224]
++.endm
++// x16 = the Cpu; x19 last (it may be the Cpu's own register), x0-x1 after it
++.macro LOAD_GUEST_X c
++    ldr x18, [\c, #144]
++    ldp x20, x21, [\c, #160]
++    ldp x22, x23, [\c, #176]
++    ldp x24, x25, [\c, #192]
++    ldp x26, x27, [\c, #208]
++    ldp x28, x29, [\c, #224]
++    ldp x2, x3, [\c, #16]
++    ldp x4, x5, [\c, #32]
++    ldp x6, x7, [\c, #48]
++    ldp x8, x9, [\c, #64]
++    ldp x10, x11, [\c, #80]
++    ldp x12, x13, [\c, #96]
++    ldp x14, x15, [\c, #112]
++    ldr x19, [\c, #152]
++    ldp x0, x1, [\c, #0]
++.endm
++.macro SAVE_Q n, c, t
++    add \t, \c, #C_V
++    stp q0, q1, [\t, #0]
++    stp q2, q3, [\t, #32]
++    stp q4, q5, [\t, #64]
++    stp q6, q7, [\t, #96]
++.if \n > 8
++    stp q8, q9, [\t, #128]
++    stp q10, q11, [\t, #160]
++    stp q12, q13, [\t, #192]
++    stp q14, q15, [\t, #224]
++    stp q16, q17, [\t, #256]
++    stp q18, q19, [\t, #288]
++    stp q20, q21, [\t, #320]
++    stp q22, q23, [\t, #352]
++    stp q24, q25, [\t, #384]
++    stp q26, q27, [\t, #416]
++    stp q28, q29, [\t, #448]
++    stp q30, q31, [\t, #480]
++.endif
++.endm
++.macro LOAD_Q n, c, t
++    add \t, \c, #C_V
++    ldp q0, q1, [\t, #0]
++    ldp q2, q3, [\t, #32]
++    ldp q4, q5, [\t, #64]
++    ldp q6, q7, [\t, #96]
++.if \n > 8
++    ldp q8, q9, [\t, #128]
++    ldp q10, q11, [\t, #160]
++    ldp q12, q13, [\t, #192]
++    ldp q14, q15, [\t, #224]
++    ldp q16, q17, [\t, #256]
++    ldp q18, q19, [\t, #288]
++    ldp q20, q21, [\t, #320]
++    ldp q22, q23, [\t, #352]
++    ldp q24, q25, [\t, #384]
++    ldp q26, q27, [\t, #416]
++    ldp q28, q29, [\t, #448]
++    ldp q30, q31, [\t, #480]
++.endif
++.endm
++
++// void native_enter(Cpu *c, uint64_t addr): call the guest function at addr with c's registers, as guest_call does.
++// The guest gets x19 = c, which it gives back when it returns (callee-saved): native_exit finds the Cpu there. c's own
++// x19 is kept aside, and x20-x29 are written back on return: the gates of svcs and runtime calls inside this call left
++// that code's values in c (nn::init::Start's x20 came back as an init function's, 2026-10-27).
++    .globl native_enter
++    .hidden native_enter
++    .type native_enter, %function
++native_enter:
++    stp x29, x30, [sp, #-192]!
++    mov x29, sp
++    stp x19, x20, [sp, #16]
++    stp x21, x22, [sp, #32]
++    stp x23, x24, [sp, #48]
++    stp x25, x26, [sp, #64]
++    stp x27, x28, [sp, #80]
++    stp d8, d9, [sp, #96]
++    stp d10, d11, [sp, #112]
++    stp d12, d13, [sp, #128]
++    stp d14, d15, [sp, #144]
++    ldr x2, [x0, #C_HOST_SP]        // (an outer native_enter's, restored on the way out: nesting)
++    ldr x3, [x0, #C_HOST_X18]
++    stp x2, x3, [sp, #160]
++    ldr x2, [x0, #152]              // (c's x19: the guest gets the Cpu there, native_exit puts it back)
++    str x2, [sp, #176]
++    str x18, [x0, #C_HOST_X18]
++    mov x2, sp
++    str x2, [x0, #C_HOST_SP]
++    mov x16, x1
++    mov x17, x0
++    ldr x2, [x17, #C_SP]
++    mov sp, x2
++    ldr x2, [x17, #C_NZCV]
++    msr nzcv, x2
++    LOAD_Q 32, x17, x2
++    adr x30, native_exit
++    ldr x18, [x17, #144]
++    ldp x20, x21, [x17, #160]
++    ldp x22, x23, [x17, #176]
++    ldp x24, x25, [x17, #192]
++    ldp x26, x27, [x17, #208]
++    ldp x28, x29, [x17, #224]
++    ldp x2, x3, [x17, #16]
++    ldp x4, x5, [x17, #32]
++    ldp x6, x7, [x17, #48]
++    ldp x8, x9, [x17, #64]
++    ldp x10, x11, [x17, #80]
++    ldp x12, x13, [x17, #96]
++    ldp x14, x15, [x17, #112]
++    mov x19, x17
++    ldp x0, x1, [x17, #0]
++    br x16
++
++native_exit:                        // the guest function returned: x19 = its Cpu
++    SAVE_X0_15 x19
++    stp x16, x17, [x19, #128]
++    str x18, [x19, #144]
++    // x20-x29 are the entry's again (callee-saved): back into c, over what gates inside the call left there
++    stp x20, x21, [x19, #160]
++    stp x22, x23, [x19, #176]
++    stp x24, x25, [x19, #192]
++    stp x26, x27, [x19, #208]
++    stp x28, x29, [x19, #224]
++    mov x0, sp
++    str x0, [x19, #C_SP]
++    mrs x0, nzcv
++    str x0, [x19, #C_NZCV]
++    SAVE_Q 8, x19, x0
++    ldr x18, [x19, #C_HOST_X18]
++    ldr x0, [x19, #C_HOST_SP]
++    mov sp, x0
++    ldp x2, x3, [sp, #160]
++    str x2, [x19, #C_HOST_SP]
++    str x3, [x19, #C_HOST_X18]
++    ldr x2, [sp, #176]
++    str x2, [x19, #152]
++    ldp d8, d9, [sp, #96]
++    ldp d10, d11, [sp, #112]
++    ldp d12, d13, [sp, #128]
++    ldp d14, d15, [sp, #144]
++    ldp x19, x20, [sp, #16]
++    ldp x21, x22, [sp, #32]
++    ldp x23, x24, [sp, #48]
++    ldp x25, x26, [sp, #64]
++    ldp x27, x28, [sp, #80]
++    ldp x29, x30, [sp], #192
++    ret
++    .size native_enter, .-native_enter
++
++// From a rewritten svc's stub (native.c stub_svc): [sp] the guest's x16, x17, [sp + 16] its x30, [sp + 24] and [sp + 32] free (48 bytes);
++// x17 = the svc number, x30 = back into the stub. Every register goes into the Cpu (an svc preserves all but its
++// results), rt_svc runs on the host stack (native_svc_c), and they all come back from the Cpu.
++    .globl native_svc_gate
++    .hidden native_svc_gate
++    .type native_svc_gate, %function
++native_svc_gate:
++    str x17, [sp, #24]
++    str x15, [sp, #32]
++    CPU_LOOKUP x16, x17, x15
++    ldr x15, [sp, #32]
++    SAVE_X0_15 x16
++    ldp x0, x1, [sp]
++    stp x0, x1, [x16, #128]
++    SAVE_X18_29 x16
++    ldr x0, [sp, #16]
++    str x0, [x16, #240]
++    add x0, sp, #48
++    str x0, [x16, #C_SP]
++    mrs x0, nzcv
++    str x0, [x16, #C_NZCV]
++    SAVE_Q 32, x16, x0
++    str x30, [x16, #C_GATE_RET]
++    mov x19, x16
++    ldr w1, [sp, #24]
++    ldr x18, [x19, #C_HOST_X18]
++    ldr x0, [x19, #C_HOST_SP]
++    mov sp, x0
++    mov x0, x19
++    bl native_svc_c
++    mov x16, x19
++    ldr x0, [x16, #C_SP]
++    sub sp, x0, #48
++    ldr x0, [x16, #C_NZCV]
++    msr nzcv, x0
++    LOAD_Q 32, x16, x0
++    ldr x30, [x16, #C_GATE_RET]
++    LOAD_GUEST_X x16
++    ret
++    .size native_svc_gate, .-native_svc_gate
++
++// From a fix's stub (native.c stub_fix): the svc gate's frame and registers, x17 = the fix's number; the handler's
++// answer (how to go on) goes back to the stub at [sp + 24].
++    .globl native_patch_gate
++    .hidden native_patch_gate
++    .type native_patch_gate, %function
++native_patch_gate:
++    str x17, [sp, #24]
++    str x15, [sp, #32]
++    CPU_LOOKUP x16, x17, x15
++    ldr x15, [sp, #32]
++    SAVE_X0_15 x16
++    ldp x0, x1, [sp]
++    stp x0, x1, [x16, #128]
++    SAVE_X18_29 x16
++    ldr x0, [sp, #16]
++    str x0, [x16, #240]
++    add x0, sp, #48
++    str x0, [x16, #C_SP]
++    mrs x0, nzcv
++    str x0, [x16, #C_NZCV]
++    SAVE_Q 32, x16, x0
++    str x30, [x16, #C_GATE_RET]
++    mov x19, x16
++    ldr w1, [sp, #24]
++    ldr x18, [x19, #C_HOST_X18]
++    ldr x0, [x19, #C_HOST_SP]
++    mov sp, x0
++    mov x0, x19
++    bl native_patch_c
++    mov x16, x19
++    ldr x1, [x16, #C_SP]
++    sub sp, x1, #48
++    str x0, [sp, #24]
++    ldr x0, [x16, #C_NZCV]
++    msr nzcv, x0
++    LOAD_Q 32, x16, x0
++    ldr x30, [x16, #C_GATE_RET]
++    LOAD_GUEST_X x16
++    ret
++    .size native_patch_gate, .-native_patch_gate
++
++// From an HLE slot (native.c prepare_hle): a call into the runtime. x17 = the slot, x30 = the guest's return, x16 free
++// (as at any call). The arguments go into the Cpu, the function runs on the host stack (native_hle_c), and the
++// registers come back from the Cpu - its results, and whatever the function set there.
++    .globl native_hle_gate
++    .hidden native_hle_gate
++    .type native_hle_gate, %function
++native_hle_gate:
++    sub sp, sp, #32
++    str x17, [sp]
++    str x15, [sp, #8]
++    CPU_LOOKUP x16, x17, x15
++    ldr x15, [sp, #8]
++    SAVE_X0_15 x16
++    SAVE_X18_29 x16
++    str x30, [x16, #240]
++    add x0, sp, #32
++    str x0, [x16, #C_SP]
++    mrs x0, nzcv
++    str x0, [x16, #C_NZCV]
++    SAVE_Q 8, x16, x0
++    mov x19, x16
++    ldr w1, [sp]
++    ldr x18, [x19, #C_HOST_X18]
++    ldr x0, [x19, #C_HOST_SP]
++    mov sp, x0
++    mov x0, x19
++    bl native_hle_c
++    mov x16, x19
++    ldr x0, [x16, #C_SP]
++    mov sp, x0
++    ldr x0, [x16, #C_NZCV]
++    msr nzcv, x0
++    LOAD_Q 8, x16, x0
++    ldr x30, [x16, #240]
++    LOAD_GUEST_X x16
++    ret
++    .size native_hle_gate, .-native_hle_gate
++#endif
+diff --git a/runtime/nvn/maxwell/shader.h b/runtime/nvn/maxwell/shader.h
+index e830f3d..13b8df9 100644
+--- a/runtime/nvn/maxwell/shader.h
++++ b/runtime/nvn/maxwell/shader.h
+@@ -133,6 +133,7 @@ typedef struct {
+ #define GMAP_MAX 16  // ranges in the table (GMap { uvec4 gmap[GMAP_MAX + 1]; }: [i] = addr lo, addr hi, size, word offset;
+                      // [GMAP_MAX].x = count)
+ extern uint64_t maxwell_gmem_base, maxwell_gmem_size;
++extern bool maxwell_gmem_bda;  // (GLSL) global memory is reached by pointer: the GMem binding holds the heap's device address
+ extern bool maxwell_gmem_window;  // (GLSL) global memory is a window onto the heap: GBase says where (set by the renderer)
+ // (GLSL vertex, not before a geometry shader) the clip distances a shader writes (attributes 0x2c0 - 0x2dc) as
+ // gl_ClipDistance: the renderer sets it where the device has them (shaderClipDistance); else they're left out as before
+diff --git a/runtime/nvn/maxwell/translate.c b/runtime/nvn/maxwell/translate.c
+index 5a5232c..c6026f6 100644
+--- a/runtime/nvn/maxwell/translate.c
++++ b/runtime/nvn/maxwell/translate.c
+@@ -24,6 +24,7 @@
+ 
+ uint64_t maxwell_gmem_base, maxwell_gmem_size;
+ bool maxwell_gmem_window;
++bool maxwell_gmem_bda;
+ bool maxwell_clip_distances;
+ const uint8_t *maxwell_dbg_code;
+ uint32_t maxwell_dbg_pc;
+@@ -2336,11 +2337,11 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
+         layer_out = key->layer_attr - 0x80;
+     bool tex_arrays = false;  // (bindless texture arrays, indexed per pixel)
+     for (int i = 0; i < info->ntex; i++) tex_arrays |= info->tex[i].count > 1;
+-    if (layer_out >= 0 || tex_arrays)  // (#extension before the prelude's functions)
+-        sp(&s, "#version 460\n%s%s%s", layer_out >= 0 ? "#extension GL_ARB_shader_viewport_layer_array : require\n" : "",
++    if (!(lib && stage == STAGE_GEOMETRY))  // (gs_lib: inside the host's source, after its prelude)
++        // (#extension before the prelude's functions)
++        sp(&s, "#version 460\n%s%s%s%s", maxwell_gmem_bda ? "#extension GL_EXT_buffer_reference : require\n" : "",
++           layer_out >= 0 ? "#extension GL_ARB_shader_viewport_layer_array : require\n" : "",
+            tex_arrays ? "#extension GL_EXT_nonuniform_qualifier : require\n" : "", glsl_prelude + strlen("#version 460\n"));
+-    else if (!(lib && stage == STAGE_GEOMETRY))  // (gs_lib: inside the host's source, after its prelude)
+-        sp(&s, "%s", glsl_prelude);
+     for (int i = 0; i < 18; i++) {
+         if (!(info->cbuf_mask & (1u << i))) continue;
+         uint32_t n = info->cbuf_size[i] / 16;
+@@ -2351,6 +2352,11 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
+         sp(&s, "layout(std140, set = %d, binding = %d) uniform %s%d { uvec4 %s%d[%u]; };\n", set, i, cbt, i, cb, i, n);
+     }
+     if (info->uses_gmem) {
++        if (maxwell_gmem_bda) {  // (the whole heap: past a mobile GPU's largest storage buffer range)
++            sp(&s, "layout(buffer_reference, std430, buffer_reference_align = 4) buffer GMemRef { uint w[]; };\n");
++            sp(&s, "layout(std430, set = %d, binding = %d) readonly buffer GMemPtr { uint64_t gmem_ptr; };\n", set, GMEM_BUFFER_INDEX);
++            sp(&s, "#define gmem_ GMemRef(gmem_ptr)\n");
++        } else
+         sp(&s, "layout(std430, set = %d, binding = %d) %sbuffer GMem { uint w[]; } gmem_;\n", set, GMEM_BUFFER_INDEX,
+            c->uses_gmem_store ? "" : "readonly ");
+         if (maxwell_gmem_window)
+@@ -2509,8 +2515,11 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
+     free(body.buf);
+     if (stage == STAGE_VERTEX && !(key && key->gs_follows)) {  // (before a geometry shader: it does this)
+         if (key && (key->x_mode & 2))  // ultrawide edge stretch (shader.h ShaderKey.x_mode)
++            // (rscale[0].y: the same up and down, for a window taller than the box; 1 = left alone)
+             sp(&s, "  { float ew_ = gl_Position.w, ex_ = ew_ != 0.0 ? gl_Position.x / ew_ : 0.0;\n"
+-                   "    gl_Position.x = abs(ex_) > 0.995 ? sign(ex_) * abs(ew_) : gl_Position.x / rscale[0].x; }\n");
++                   "    float ey_ = ew_ != 0.0 ? gl_Position.y / ew_ : 0.0;\n"
++                   "    if (rscale[0].x != 1.0) gl_Position.x = abs(ex_) > 0.995 ? sign(ex_) * abs(ew_) : gl_Position.x / rscale[0].x;\n"
++                   "    if (rscale[0].y != 1.0) gl_Position.y = abs(ey_) > 0.995 ? sign(ey_) * abs(ew_) : gl_Position.y / rscale[0].y; }\n");
+         if (key && key->flip_y) sp(&s, "  gl_Position.y = -gl_Position.y;\n");
+         if (key && (key->x_mode & 1)) sp(&s, "  gl_Position.x = -gl_Position.x;\n");
+         if (key && key->depth_minus_one) sp(&s, "  gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5f;\n");
+diff --git a/runtime/nvn/output_scale.c b/runtime/nvn/output_scale.c
+index 9211b21..2182ce6 100644
+--- a/runtime/nvn/output_scale.c
++++ b/runtime/nvn/output_scale.c
+@@ -73,6 +73,10 @@ void output_scale(double dw, double dh, double bw, double bh, bool reshape_allow
+     // (wider only: a taller window would narrow the game's view - its vertical field of view stays - so it keeps
+     // the game's shape, with bars)
+     bool reshape = reshape_allowed && shape > 1.005;
++#ifdef __ANDROID__
++    // a taller (4:3) screen is filled too: the view's vertical field is opened up for it (hle/game.c rt_tall_view)
++    if (reshape_allowed && shape < 0.995) reshape = true;
++#endif
+     if (!reshape) shape = 1.0;
+     // render height in units of the game's own (bh lines)
+     double h;
+diff --git a/runtime/nvn/vulkan/android_driver.c b/runtime/nvn/vulkan/android_driver.c
+new file mode 100644
+index 0000000..97ee1f5
+--- /dev/null
++++ b/runtime/nvn/vulkan/android_driver.c
+@@ -0,0 +1,82 @@
++// Android: which Vulkan driver the backend uses. LARECOMP_VK_DRIVER=<path of a driver library in the app's internal
++// storage> (the activity sets it from the user's choice, e.g. Turnip): loaded through adrenotools, in a linker
++// namespace of its own (its hooks are in nativeLibraryDir, LARECOMP_NATIVE_LIB_DIR). Otherwise, or if that fails, the
++// system driver. volk then takes every Vulkan function from it (device.c: volkLoadInstance / volkLoadDevice).
++// From the Nebulos / TOTKDroid runtime (LAS Recomp family, MIT).
++#ifdef __ANDROID__
++#include <adrenotools/driver.h>
++#include <dlfcn.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "vk.h"
++#include "../../rt.h"
++
++// Does this driver offer a Vulkan GPU at all? (Turnip v26.0.0 R8, built for the A7xx: none on an Adreno 830 - the app
++// stopped at "no Vulkan device" on every start, its settings out of reach.) 1.1 and up: below 1.3 device.c checks the
++// extensions it needs instead (COMPAT_EXT).
++static bool driver_has_gpu(PFN_vkGetInstanceProcAddr gipa) {
++    PFN_vkCreateInstance create = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
++    if (!create) return false;
++    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_3};
++    VkInstanceCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app};
++    VkInstance inst;
++    if (create(&ci, NULL, &inst) != VK_SUCCESS) return false;
++    PFN_vkEnumeratePhysicalDevices enumerate = (PFN_vkEnumeratePhysicalDevices)gipa(inst, "vkEnumeratePhysicalDevices");
++    PFN_vkGetPhysicalDeviceProperties props = (PFN_vkGetPhysicalDeviceProperties)gipa(inst, "vkGetPhysicalDeviceProperties");
++    PFN_vkDestroyInstance destroy = (PFN_vkDestroyInstance)gipa(inst, "vkDestroyInstance");
++    bool ok = false;
++    uint32_t n = 0;
++    if (enumerate && props && enumerate(inst, &n, NULL) == VK_SUCCESS && n) {
++        VkPhysicalDevice pd[8];
++        if (n > 8) n = 8;
++        if (enumerate(inst, &n, pd) >= 0)
++            for (uint32_t i = 0; i < n && !ok; i++) {
++                VkPhysicalDeviceProperties p;
++                props(pd[i], &p);
++                ok = p.apiVersion >= VK_API_VERSION_1_1;
++            }
++    }
++    if (destroy) destroy(inst, NULL);
++    return ok;
++}
++
++// The chosen driver the system's stood in for (its package's name; "" none): the start screen and the driver errors
++// say so - before, a Turnip build for another Adreno generation fell back silently, and the "driver too old" error
++// read as if Turnip lacked the extensions
++static char g_rejected[128];
++const char *vk_driver_rejected(void) { return g_rejected; }
++
++void vk_android_load(void) {
++    void *lib = NULL;
++    const char *drv = getenv("LARECOMP_VK_DRIVER"), *hooks = getenv("LARECOMP_NATIVE_LIB_DIR");
++    if (drv && *drv && hooks && *hooks) {
++        const char *slash = strrchr(drv, '/');
++        char dir[1024];
++        if (slash && (size_t)snprintf(dir, sizeof dir, "%.*s/", (int)(slash - drv), drv) < sizeof dir)
++            lib = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, NULL, hooks, dir, slash + 1,
++                                             NULL, NULL);
++        LOG("[vk] driver %s: %s\n", drv, lib ? "loaded through adrenotools" : "FAILED, using the system driver");
++        PFN_vkGetInstanceProcAddr g = lib ? (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr") : NULL;
++        if (lib && (!g || !driver_has_gpu(g))) {
++            LOG("[vk] driver %s: no Vulkan 1.1+ GPU it supports here - using the system driver\n", drv);
++            lib = NULL;  // (left loaded: a driver doesn't always unload cleanly)
++        }
++        if (!lib) {  // (the package's name: its folder, files/drivers/<name>/<library>)
++            const char *name = drv;
++            if (slash) {
++                const char *p = slash;
++                while (p > drv && p[-1] != '/') p--;
++                name = p;
++            }
++            snprintf(g_rejected, sizeof g_rejected, "%.*s", slash && name < slash ? (int)(slash - name) : (int)strlen(name), name);
++        }
++    }
++    if (!lib) lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
++    if (!lib) FATAL("no Vulkan driver: %s\n", dlerror());
++    PFN_vkGetInstanceProcAddr gipa = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr");
++    if (!gipa) FATAL("the Vulkan driver has no vkGetInstanceProcAddr\n");
++    volkInitializeCustom(gipa);
++}
++#endif
+diff --git a/runtime/nvn/vulkan/device.c b/runtime/nvn/vulkan/device.c
+index 6f3914d..a7090c4 100644
+--- a/runtime/nvn/vulkan/device.c
++++ b/runtime/nvn/vulkan/device.c
+@@ -38,6 +38,52 @@ void vk_preload_exit(void);
+ void texmods_init(void);        // texmods.c: Video tab "Texture mods"
+ void texmods_dump_frame(void);  // ("Dump textures": written between frames)
+ 
++#ifdef __ANDROID__
++// Every requested feature the device doesn't report is cleared (vkCreateDevice fails on any) and logged as
++// "<structure type> #<index of the VkBool32 in it>".
++static void drop_missing_features(VkPhysicalDeviceFeatures2 *want) {
++    enum { MAX = 12 };
++    struct { VkStructureType type; size_t size; } known[] = {
++        {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, sizeof(VkPhysicalDeviceFeatures2)},
++        {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, sizeof(VkPhysicalDeviceVulkan11Features)},
++        {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, sizeof(VkPhysicalDeviceVulkan12Features)},
++        {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, sizeof(VkPhysicalDeviceVulkan13Features)},
++        {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT, sizeof(VkPhysicalDeviceCustomBorderColorFeaturesEXT)},
++        {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES_EXT, sizeof(VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT)},
++        {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT, sizeof(VkPhysicalDeviceFaultFeaturesEXT)},
++        {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT, sizeof(VkPhysicalDeviceMapMemoryPlacedFeaturesEXT)},
++    };
++    VkBaseOutStructure *w[MAX], *have[MAX];
++    size_t size[MAX];
++    int n = 0;
++    for (VkBaseOutStructure *s = (VkBaseOutStructure *)want; s && n < MAX; s = s->pNext) {
++        size_t sz = 0;
++        for (size_t k = 0; k < sizeof known / sizeof *known; k++)
++            if (known[k].type == s->sType) sz = known[k].size;
++        if (!sz) { LOG("[vk] feature structure %d not checked\n", (int)s->sType); continue; }
++        w[n] = s, size[n] = sz;
++        have[n] = calloc(1, sz);
++        have[n]->sType = s->sType;
++        if (n) have[n - 1]->pNext = have[n];
++        n++;
++    }
++    vkGetPhysicalDeviceFeatures2(g_vk.phys, (VkPhysicalDeviceFeatures2 *)have[0]);
++    for (int i = 0; i < n; i++) {
++        VkBool32 *a = (VkBool32 *)((char *)w[i] + sizeof(VkBaseOutStructure));
++        const VkBool32 *b = (const VkBool32 *)((char *)have[i] + sizeof(VkBaseOutStructure));
++        for (size_t k = 0; k < (size[i] - sizeof(VkBaseOutStructure)) / sizeof(VkBool32); k++)
++            if (a[k] && !b[k]) {
++                LOG("[vk] not offered by this driver: structure %d #%zu\n", (int)w[i]->sType, k);
++                a[k] = VK_FALSE;
++            }
++        free(have[i]);
++    }
++}
++#endif
++
++#ifdef __ANDROID__
++void vk_heap_place(void);  // exec.c
++#endif
+ // ================================================================== instance / device
+ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_cb(VkDebugUtilsMessageSeverityFlagBitsEXT sev, VkDebugUtilsMessageTypeFlagsEXT type,
+                                                const VkDebugUtilsMessengerCallbackDataEXT *d, void *user) {
+@@ -49,6 +95,11 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_cb(VkDebugUtilsMessageSeverityFlagBi
+ 
+ // LARECOMP_VK_VALIDATION=1: Khronos validation layer (MSYS2 package vulkan-validation-layers)
+ static void create_instance(void) {
++#ifdef __ANDROID__
++    extern void vk_android_load(void);  // android_driver.c: the chosen driver (Turnip), through volk
++    static bool loaded;
++    if (!loaded) vk_android_load(), loaded = true;
++#endif
+     Uint32 n_sdl = 0;
+     const char *const *sdl_ext = g_vk.gl ? NULL : SDL_Vulkan_GetInstanceExtensions(&n_sdl);
+     const char *ext[24];
+@@ -121,6 +172,9 @@ static void create_instance(void) {
+         r = vkCreateInstance(&ci, NULL, &g_vk.inst);
+     }
+     if (r != VK_SUCCESS) FATAL("vkCreateInstance: %d (is a Vulkan driver installed?)\n", r);
++#ifdef __ANDROID__
++    volkLoadInstance(g_vk.inst);
++#endif
+ #ifdef VKGL
+     vkfn_load_instance(g_vk.inst);
+ #endif
+@@ -297,6 +351,30 @@ static void create_device(void) {
+     if (g_vk.divisor) ext[n_ext++] = VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME;
+     g_vk.host_import = has_ext(ep, ne, VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);  // guest heap as a GPU buffer (exec.c)
+     if (g_vk.host_import) ext[n_ext++] = VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME;
++#ifdef __ANDROID__
++    // the guest heap as GPU memory mapped at its own address (exec.c vk_heap_place; Turnip has it)
++    g_vk.map_placed = v13 && !getenv("LARECOMP_VK_NO_PLACED") && has_ext(ep, ne, VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME) &&
++                      has_ext(ep, ne, VK_KHR_MAP_MEMORY_2_EXTENSION_NAME);
++    VkPhysicalDeviceMapMemoryPlacedFeaturesEXT placed = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT};
++    if (g_vk.map_placed) {
++        VkPhysicalDeviceVulkan12Features q12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &placed};
++        VkPhysicalDeviceFeatures2 q = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &q12};
++        vkGetPhysicalDeviceFeatures2(g_vk.phys, &q);
++        VkPhysicalDeviceMapMemoryPlacedPropertiesEXT pp = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_PROPERTIES_EXT};
++        VkPhysicalDeviceProperties2 qp = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pp};
++        vkGetPhysicalDeviceProperties2(g_vk.phys, &qp);
++        g_vk.placed_align = pp.minPlacedMemoryMapAlignment;
++        g_vk.map_placed = placed.memoryMapPlaced && q12.bufferDeviceAddress;
++        LOG("[vk] map_memory_placed: %s, min alignment %llu\n", g_vk.map_placed ? "yes" : "no",
++            (unsigned long long)pp.minPlacedMemoryMapAlignment);
++        if (g_vk.map_placed) {
++            ext[n_ext++] = VK_KHR_MAP_MEMORY_2_EXTENSION_NAME;
++            ext[n_ext++] = VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME;
++        }
++        placed = (VkPhysicalDeviceMapMemoryPlacedFeaturesEXT){.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT,
++                                                              .memoryMapPlaced = VK_TRUE};
++    }
++#endif
+     bool fault = has_ext(ep, ne, VK_EXT_DEVICE_FAULT_EXTENSION_NAME);  // device-lost diagnostics (vk_device_fault_report)
+     if (fault) ext[n_ext++] = VK_EXT_DEVICE_FAULT_EXTENSION_NAME;
+     g_fault_ext = fault;
+@@ -569,7 +647,17 @@ static void create_device(void) {
+     VkDeviceCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f, .queueCreateInfoCount = 1,
+                              .pQueueCreateInfos = &qi, .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext};
+ #undef COMPAT_OFF
++#ifdef __ANDROID__
++    if (g_vk.map_placed) {
++        f12.bufferDeviceAddress = VK_TRUE;
++        placed.pNext = f.pNext, f.pNext = &placed;
++    }
++    drop_missing_features(&f);  // (a mobile driver: what it doesn't offer isn't asked for; the log names each)
++#endif
+     VK_CHECK(vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.dev));
++#ifdef __ANDROID__
++    volkLoadDevice(g_vk.dev);
++#endif
+     vkGetDeviceQueue(g_vk.dev, g_vk.qfam, 0, &g_vk.queue);
+     vk_compat_load();
+     if (dlss_exts) dlss_init(g_vk.inst, g_vk.phys, g_vk.dev, (void *)vkGetInstanceProcAddr, (void *)vkGetDeviceProcAddr);
+@@ -582,6 +670,9 @@ static void create_device(void) {
+     ai.pVulkanFunctions = &vf;
+ #endif
+     VK_CHECK(vmaCreateAllocator(&ai, &g_vk.vma));
++#ifdef __ANDROID__
++    vk_heap_place();  // (before the game writes its heap: kernel.c SetHeapSize waits for this)
++#endif
+ 
+     // (no timeline semaphores: a plain one, only the token compat.c knows the backend's timeline by)
+     VkSemaphoreTypeCreateInfo st = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+@@ -707,10 +798,37 @@ static bool hdr_wanted(void) { return g_frame_wants_hdr && g_vk.colorspace_ext;
+ static int present_key(void) { return g_settings.vsync | hdr_wanted() << 1; }
+ static int sc_present_key = -1;
+ 
++#ifdef __ANDROID__
++// Android takes the window's surface away while the app is out of sight (sleep, Home) and gives it a new one on the way
++// back: a new Vulkan surface and swapchain then. false: no window to make it from yet.
++static bool g_surface_lost;
++static bool surface_renew(void) {
++    void *nw = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
++    if (!nw) return false;
++    vkDeviceWaitIdle(g_vk.dev);
++    for (uint32_t i = 0; i < g_vk.sc_count; i++) vkDestroyImageView(g_vk.dev, g_vk.sc_views[i], NULL);
++    g_vk.sc_count = 0;
++    if (g_vk.swapchain) vkDestroySwapchainKHR(g_vk.dev, g_vk.swapchain, NULL);
++    g_vk.swapchain = VK_NULL_HANDLE;
++    if (g_vk.surface) vkDestroySurfaceKHR(g_vk.inst, g_vk.surface, NULL);
++    g_vk.surface = VK_NULL_HANDLE;
++    VkAndroidSurfaceCreateInfoKHR si = {.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, .window = nw};
++    if (vkCreateAndroidSurfaceKHR(g_vk.inst, &si, NULL, &g_vk.surface) != VK_SUCCESS) return false;
++    LOG("[vk] new window surface\n");
++    g_surface_lost = false;
++    return true;
++}
++#endif
++
+ static void create_swapchain(void) {
+     sc_present_key = present_key();
+     VkSurfaceCapabilitiesKHR caps;
++#ifdef __ANDROID__
++    if (g_surface_lost || !g_vk.surface) return;  // (vk_frame_begin renews it)
++    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_vk.phys, g_vk.surface, &caps) != VK_SUCCESS) { g_surface_lost = true; return; }
++#else
+     VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_vk.phys, g_vk.surface, &caps));
++#endif
+     int w, h;
+     SDL_GetWindowSizeInPixels(window, &w, &h);
+     VkExtent2D ext = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent : (VkExtent2D){(uint32_t)w, (uint32_t)h};
+@@ -821,6 +939,12 @@ bool vk_frame_begin(const float clear[4]) {
+     int w, h;
+     SDL_GetWindowSizeInPixels(window, &w, &h);
+     if (!w || !h) return false;  // minimised
++#ifdef __ANDROID__
++    if (g_surface_lost) {
++        if (!surface_renew()) { SDL_Delay(8); return false; }
++        recreate_swapchain();
++    }
++#endif
+     if (!g_vk.swapchain || (uint32_t)w != g_vk.sc_extent.width || (uint32_t)h != g_vk.sc_extent.height ||
+         present_key() != sc_present_key)
+         recreate_swapchain();
+@@ -837,6 +961,9 @@ bool vk_frame_begin(const float clear[4]) {
+         recreate_swapchain();
+         r = vkAcquireNextImageKHR(g_vk.dev, g_vk.swapchain, UINT64_MAX, acquire_sem[slot], VK_NULL_HANDLE, &cur_frame.image);
+     }
++#ifdef __ANDROID__
++    if (r == VK_ERROR_SURFACE_LOST_KHR) g_surface_lost = true;
++#endif
+     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {  // (a sleeping / locked screen: every frame - logged now and then)
+         static uint64_t nfail;
+         if (nfail++ % 600 < 3) {
+@@ -943,6 +1070,10 @@ void vk_frame_end(const char *shot_path) {
+     uint64_t t_present = SDL_GetTicksNS();
+     VkResult r = vkQueuePresentKHR(g_vk.queue, &pi);
+     g_blocked_ns += SDL_GetTicksNS() - t_present;
++#ifdef __ANDROID__
++    if (r == VK_ERROR_SURFACE_LOST_KHR) g_surface_lost = true;
++    if (r == VK_SUBOPTIMAL_KHR) r = VK_SUCCESS;  // (a rotated panel's surface says so every frame: the size is checked above)
++#endif
+     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) recreate_swapchain();
+     cur_frame.ok = false;
+     if (shot_path && hdr) {
+@@ -1316,7 +1447,16 @@ void ui_window_init(void) {
+             FATAL("OpenGL 4.5 isn't available on this computer, and Vulkan wasn't either: update the graphics driver\n");
+     } else
+ #endif
++#ifdef __ANDROID__
++    {   // (not SDL_Vulkan_CreateSurface: SDL's loader is the system's, the instance may be the chosen driver's)
++        VkAndroidSurfaceCreateInfoKHR si = {.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR,
++            .window = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL)};
++        if (!si.window) FATAL("no Android window\n");
++        VK_CHECK(vkCreateAndroidSurfaceKHR(g_vk.inst, &si, NULL, &g_vk.surface));
++    }
++#else
+     if (!SDL_Vulkan_CreateSurface(window, g_vk.inst, NULL, &g_vk.surface)) FATAL("SDL_Vulkan_CreateSurface: %s\n", SDL_GetError());
++#endif
+     pick_device();
+     create_device();
+     create_swapchain();
+@@ -1348,7 +1488,11 @@ void backend_reset(void) {
+     vk_exec_reset();
+     g_last_presented = NULL;
+ }
+-void backend_guest_memory_reset(void) {}  // (exec.c re-imports the heap on first use)
++void backend_guest_memory_reset(void) {  // (exec.c re-imports the heap on first use)
++#ifdef __ANDROID__
++    vk_heap_place();  // (placed again over the fresh pages)
++#endif
++}
+ void backend_clear_window(void) {
+     static const float black[4] = {0, 0, 0, 1};
+     if (g_vk.dev && vk_frame_begin(black)) vk_frame_end(NULL);
+diff --git a/runtime/nvn/vulkan/exec.c b/runtime/nvn/vulkan/exec.c
+index 17a66ad..f024a67 100644
+--- a/runtime/nvn/vulkan/exec.c
++++ b/runtime/nvn/vulkan/exec.c
+@@ -1429,6 +1429,8 @@ static VkRect2D scissor_rect(void) {
+         double x0 = floor(x * (double)vp_sx + vp_ox), y0 = floor(y * (double)vp_sy + vp_oy);
+         double x1 = ceil(((double)x + sw) * vp_sx + vp_ox), y1 = ceil(((double)y + sh) * vp_sy + vp_oy);
+         if (vp_edge && x <= 0) x0 = 0;  // (the edge stretch draws past the box's sides)
++        if (vp_edge && y <= 0) y0 = 0;  // (... and, in a taller window, past its top and bottom)
++        if (vp_edge && st.rt.ncolor && st.rt.color[0] && (uint32_t)y + (uint32_t)sh >= st.rt.color[0]->height) y1 = 1e9;
+         if (vp_edge && st.rt.ncolor && st.rt.color[0] && (uint32_t)x + (uint32_t)sw >= st.rt.color[0]->width) x1 = 1e9;
+         if (sw >= 16384) x1 = 1e9;
+         if (sh >= 16384) y1 = 1e9;
+@@ -3743,6 +3745,13 @@ static VmaAllocation gmem_alloc;  // (mirror: gmem_mirror) its device-local memo
+ static bool gmem_mirror;     // gmem_buf is a device-local copy of the window, not the heap itself (gmem_mirror_make)
+ static bool gmem_untracked;  // (Linux) a host-pointer import: no write tracking, no vertex cache
+ static uint64_t gmem_base, gmem_size;  // the window: heap offsets [gmem_base, gmem_base + gmem_size)
++#ifdef __ANDROID__
++// (the heap itself as GPU memory: vk_heap_place) and the buffer holding its device address, which shaders bind
++static bool gmem_placed;
++static VkBuffer gmem_ptr_buf;
++static VmaAllocation gmem_ptr_alloc;
++static atomic_bool gmem_place_done;
++#endif
+ // The heap span of the game's memory pools (nvnMemoryPoolInitialize on the game's threads; heap offsets)
+ static _Atomic uint64_t pool_lo = UINT64_MAX, pool_hi;
+ 
+@@ -3777,7 +3786,10 @@ static void gmem_free_dead(bool all) {
+ }
+ 
+ static void gmem_release(void) {  // (nothing submitted may still use it)
+-    gmem_free(gmem_buf, gmem_mem, gmem_piece, gmem_npiece, gmem_alloc);
++    gmem_free(gmem_buf, gmem_mem, gmem_piece, gmem_npiece, gmem_alloc);  // (a placed map goes with its memory)
++#ifdef __ANDROID__
++    if (gmem_placed) vmaDestroyBuffer(g_vk.vma, gmem_ptr_buf, gmem_ptr_alloc), gmem_placed = false;
++#endif
+     gmem_buf = VK_NULL_HANDLE;
+     gmem_mem = VK_NULL_HANDLE;
+     gmem_alloc = VK_NULL_HANDLE;
+@@ -3905,6 +3917,88 @@ static bool gmem_mirror_make(uint64_t base, uint64_t size, VkBuffer *pbuf, VmaAl
+ static void gmem_mirror_writeback(VkCommandBuffer cb, VkBuffer src, uint64_t src_off, uint64_t off, uint64_t size);
+ static bool pt_init(void);
+ 
++#ifdef __ANDROID__
++// Android (Turnip, VK_EXT_map_memory_placed): the guest heap *is* GPU memory. Host-visible device memory is mapped over
++// the heap's range at HEAP_BASE itself (replacing the window's anonymous pages) before the game writes there, and is the
++// global memory buffer: shaders and vertex fetch read the guest's own bytes, and what a compute pass writes the next draw
++// and the CPU read. Shaders reach it by pointer (translate.c maxwell_gmem_bda: a storage buffer holds its device
++// address), as a mobile GPU's storage buffer range stops far short of the heap. The approach of the Nebulos / TOTKDroid
++// runtime (MIT). LARECOMP_VK_NO_PLACED=1: off.
++
++void vk_heap_wait(void) {  // (a game thread, kernel.c SetHeapSize)
++    while (!atomic_load(&gmem_place_done) && !g_rt_unwind) plat_sleep_until_ns(plat_now_ns() + 2000000);
++}
++
++void vk_heap_place(void) {
++    if (!g_vk.map_placed || gmem_placed) { atomic_store(&gmem_place_done, true); return; }
++    uint64_t align = g_vk.placed_align > 65536 ? g_vk.placed_align : 65536;
++    uint64_t size = (HEAP_MAX + align - 1) & ~(align - 1);
++    VkBuffer buf = VK_NULL_HANDLE;
++    VkDeviceMemory mem = VK_NULL_HANDLE;
++    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size,
++                             .usage = GMEM_USAGE | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
++                                      VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT};
++    VkResult r = vkCreateBuffer(g_vk.dev, &bi, NULL, &buf);
++    int type = -1;
++    if (r == VK_SUCCESS) {
++        VkMemoryRequirements mr;
++        vkGetBufferMemoryRequirements(g_vk.dev, buf, &mr);
++        VkPhysicalDeviceMemoryProperties mp;
++        vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &mp);
++        const VkMemoryPropertyFlags need = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++        for (uint32_t i = 0; i < mp.memoryTypeCount; i++) {  // (cached where there is one: the CPU reads it too)
++            VkMemoryPropertyFlags f = mp.memoryTypes[i].propertyFlags;
++            if (!(mr.memoryTypeBits & (1u << i)) || (f & need) != need) continue;
++            if (type < 0 || (f & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) type = (int)i;
++            if (f & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) break;
++        }
++        VkMemoryAllocateFlagsInfo af = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
++                                        .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT};
++        VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &af, .allocationSize = mr.size,
++                                   .memoryTypeIndex = (uint32_t)type};
++        r = type < 0 ? VK_ERROR_FEATURE_NOT_PRESENT : vkAllocateMemory(g_vk.dev, &ai, NULL, &mem);
++        if (r == VK_SUCCESS) r = vkBindBufferMemory(g_vk.dev, buf, mem, 0);
++    }
++    void *p = NULL;
++    if (r == VK_SUCCESS) {
++        VkMemoryMapPlacedInfoEXT pl = {.sType = VK_STRUCTURE_TYPE_MEMORY_MAP_PLACED_INFO_EXT,
++                                       .pPlacedAddress = (void *)(uintptr_t)HEAP_BASE};
++        VkMemoryMapInfoKHR mi = {.sType = VK_STRUCTURE_TYPE_MEMORY_MAP_INFO_KHR, .pNext = &pl, .flags = VK_MEMORY_MAP_PLACED_BIT_EXT,
++                                 .memory = mem, .offset = 0, .size = VK_WHOLE_SIZE};
++        r = vkMapMemory2KHR(g_vk.dev, &mi, &p);
++    }
++    uint64_t *ptr = NULL;
++    if (r == VK_SUCCESS && p == (void *)(uintptr_t)HEAP_BASE) {
++        VkBufferCreateInfo pb = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 16,
++                                 .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
++        VmaAllocationCreateInfo pa = {.usage = VMA_MEMORY_USAGE_AUTO,
++                                      .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
++        VmaAllocationInfo info;
++        r = vmaCreateBuffer(g_vk.vma, &pb, &pa, &gmem_ptr_buf, &gmem_ptr_alloc, &info);
++        if (r == VK_SUCCESS) ptr = info.pMappedData;
++    }
++    if (!ptr) {
++        LOG("[vk] guest heap as GPU memory: failed (%d, mapped at %p, memory type %d)\n", r, p, type);
++        if (buf) vkDestroyBuffer(g_vk.dev, buf, NULL);
++        if (mem) vkFreeMemory(g_vk.dev, mem, NULL);
++        if (p == (void *)(uintptr_t)HEAP_BASE) plat_reset_guest(HEAP_BASE, HEAP_BASE + size);
++        g_vk.map_placed = false;
++        atomic_store(&gmem_place_done, true);
++        return;
++    }
++    VkBufferDeviceAddressInfo di = {.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = buf};
++    ptr[0] = vkGetBufferDeviceAddress(g_vk.dev, &di);
++    ptr[1] = 0;
++    vmaFlushAllocation(g_vk.vma, gmem_ptr_alloc, 0, VK_WHOLE_SIZE);
++    gmem_buf = buf, gmem_mem = mem, gmem_base = 0, gmem_size = size;
++    gmem_placed = gmem_untracked = true;
++    maxwell_gmem_bda = true;
++    LOG("[vk] guest heap %llu MB is GPU memory (placed at %llx, memory type %d, device address %llx)\n",
++        (unsigned long long)(size >> 20), (unsigned long long)HEAP_BASE, type, (unsigned long long)ptr[0]);
++    atomic_store(&gmem_place_done, true);
++}
++#endif
++
+ // The window [base, base + size) (heap offsets, GMEM_PIECE-aligned base) imported - or mirrored where it can't be
+ // (gmem_mirror_make) - replacing the current one.
+ static bool gmem_import(uint64_t base, uint64_t size) {
+@@ -3979,6 +4073,9 @@ static uint64_t gmem_tried_lo, gmem_tried_hi;  // the window last attempted (gme
+ 
+ static bool gmem_touched;  // (a mirror) work recorded since the last gmem_mirror_sync reads or writes it
+ static VkDescriptorBufferInfo gmem_info(void) {
++#ifdef __ANDROID__
++    if (gmem_placed) return gmem_touched = true, (VkDescriptorBufferInfo){gmem_ptr_buf, 0, 16};
++#endif
+     static int off = -1;
+     if (off < 0) off = getenv("LARECOMP_VK_NO_GMEM") != NULL ||
+                        (!g_vk.host_import && !g_vk.dmabuf_import && (gmem_mirror_mode() < 0 || !pt_init()));
+@@ -4086,6 +4183,9 @@ static void gfast_prepare(VkCommandBuffer cb) {
+     gmem_info();  // (the heap import, made on first use)
+     gfast_info();
+     if (!on || !gmem_buf) return;
++#ifdef __ANDROID__
++    if (gmem_placed) return;  // (one memory: no device-local copies of the storage buffers)
++#endif
+     struct { uint64_t lo, hi; } r[16];
+     int n = 0;
+     for (int i = 0; i < 16; i++) {  // heap offsets of the bound storage buffers, 256-aligned
+@@ -4963,7 +5063,7 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
+     if (!(fabsf(pass_sx - pass_sy) > 0.01f * pass_sy && st.rt.ncolor && st.rt.color[0] &&
+           renderer_texture_presented(st.rt.color[0])))
+         return false;
+-    if (pause_fill()) return false;
++    if (pause_fill() && pass_sx > pass_sy) return false;  // (a taller window: the box, or the 16:9 screens would stretch)
+     {   // (test) LARECOMP_FILL_FSHASH=<hash>,...: these draws fill the window, as the scene does
+         static uint64_t fill[16];
+         static int nfill = -1;
+@@ -5085,6 +5185,16 @@ static bool edge_quad(CmdRec *r) {
+     return r->x[2] <= (uint64_t)most;
+ }
+ 
++// A draw laying a UI layer (TexBackend.ui_layer: the minimap's) over the screen
++static bool reads_ui_layer(Prog *pr) {
++    int ntex = pr->fi->ntex < 64 ? pr->fi->ntex : 64;
++    for (int i = 0; i < ntex; i++) {
++        NvnTexture *t = shader_texture_object(1, &pr->fi->tex[i]);
++        if (t && t->backend && ((TexBackend *)t->backend)->ui_layer) return true;
++    }
++    return false;
++}
++
+ // A draw showing a movie - the title screen's Tallon IV, the pre-rendered clips. The game gets runtime/hle/movie.c's
+ // frames as NV12 and draws them from its two planes (luma R8, chroma RG8 at half its size; fs 80551d65b3d83e83 on the
+ // title screen), or has them decoded into a texture of its own (TexBackend.movie). Its quad covers the 16:9 screen
+@@ -5693,19 +5803,39 @@ static void draw_(CmdRec *r, bool indexed) {
+             }
+         }
+     }
++    // A window taller than 16:9: the HUD stays in the box (the screen's middle), but the helmet's frame, its dark
++    // outline (wider than the box, as above) and the films on the glass are stretched to the window's height, where the
++    // view behind them reaches
++    float hud_ky = 1;
++    if (boxed && pass_sy > pass_sx * 1.01f) {
++        extern bool game_in_play(void);  // runtime/hle/game.c
++        float k = pass_sy / pass_sx;
++        if (visor_film(g_cur_fs_hash)) hud_ky = k;
++        else if (!on_glass() && game_in_play()) {
++            // (every draw in the helmet's depth range, 0 .. 0.625/1024: the frame and the lights set in it - but not the
++            // mesh laying the minimap's layer into the HUD, which stays with the HUD)
++            if (helmet_frame(r) || (st.depth_range[0][1] < 0.7f / 1024 && !reads_ui_layer(pr))) hud_ky = k;
++            else if (!edge_overlay(g_cur_fs_hash)) {
++                HudSplit span = {0};
++                if (hud_side(pr, r, indexed, &span) == 0 && span.hi - span.lo > 2.2f) hud_ky = k;
++            }
++        }
++    }
+     if (g_debug_frame && fabsf(pass_sx - pass_sy) > 0.01f * pass_sy && st.rt.ncolor && st.rt.color[0] &&
+         renderer_texture_presented(st.rt.color[0]))
+         LOG("[draw]   wide: %s\n", !boxed ? "fills the window" : hud == -1 ? "boxed, at the left side" :
+                                    hud == 1 ? "boxed, at the right side" : hud >= 2 ? "boxed, in parts to the sides" :
+                                    hud_k != 1 ? "boxed, stretched sideways (the HUD's span, or the window)" : "boxed (16:9 middle)");
+-    float edge_k = 1;
+-    if (boxed && !hud && hud_k == 1 && !pr->has_gs && !pr->gs_emul && pass_sx > pass_sy && st.viewport[0][0] == 0 && st.viewport[0][1] == 0 &&
++    float edge_k = 1, edge_ky = 1;
++    if (boxed && !hud && hud_k == 1 && hud_ky == 1 && !pr->has_gs && !pr->gs_emul && fabsf(pass_sx - pass_sy) > 0.01f * pass_sy &&
++        st.viewport[0][0] == 0 && st.viewport[0][1] == 0 &&
+         st.viewport[0][2] >= st.rt.color[0]->width && st.viewport[0][3] >= st.rt.color[0]->height &&
+         ((edge_overlay(g_cur_fs_hash) && !on_glass()) || edge_quad(r)) && !shows_movie(pr)) {
+         ShaderKey vk2 = vkey;
+         vk2.x_mode |= 2;
+         Prog *p2 = get_program(st.program, &vk2, &fkey, cls0);
+-        if (p2 && atomic_load(&p2->state) == 1) pr = p2, edge = true, edge_k = pass_sx / pass_sy;
++        if (p2 && atomic_load(&p2->state) == 1)
++            pr = p2, edge = true, edge_k = pass_sx / fminf(pass_sx, pass_sy), edge_ky = pass_sy / fminf(pass_sx, pass_sy);
+     }
+     vp_edge = edge;
+ 
+@@ -5899,7 +6029,7 @@ static void draw_(CmdRec *r, bool indexed) {
+     if (prof) prof_dyn += SDL_GetTicksNS() - prof_td_;
+     PROF_T0();
+     // (the edge stretch's vertex shader: rscale[0].x = how much wider the window is than the box)
+-    float vrs0[4] = {edge_k, 1, 0, 0};
++    float vrs0[4] = {edge_k, edge_ky, 0, 0};
+     VkDescriptorSet vset = stage_set(pr, pr->set_layout[0], 0, 0, pr->vi, edge ? vrs0 : NULL, 0, 0, 0, NULL);
+     PROF_ADD(prof_sets);
+     VkDescriptorImageInfo fii[64];
+@@ -5914,15 +6044,23 @@ static void draw_(CmdRec *r, bool indexed) {
+         int pw, ph;
+         pass_size(&pw, &ph);
+         float u = fminf(pass_sx, pass_sy);
+-        vp_sx = u * hud_k, vp_sy = u;
++        if (pass_sy > pass_sx * 1.01f && shows_movie(pr)) {
++            // (a taller window, no game running: the title screen's and menus' backdrop covers it, cut at the sides)
++            extern void game_gui_screen(int *now, int *before);  // runtime/hle/game.c
++            int now, before;
++            game_gui_screen(&now, &before);
++            if (!now) u = fmaxf(pass_sx, pass_sy);
++        }
++        vp_sx = u * hud_k, vp_sy = u * hud_ky;
+         vp_ox = (pw - st.rt.color[0]->width * vp_sx) * 0.5f + hud_dx;
+-        vp_oy = (ph - st.rt.color[0]->height * u) * 0.5f;
++        vp_oy = (ph - st.rt.color[0]->height * vp_sy) * 0.5f;
+     }
+     {
+         // (edge stretch: the viewport is the whole target, the vertex shader puts the box in its middle; fragments
+         // and the scissor keep the box's mapping)
+         float vx = edge ? 0 : vp[0] * vp_sx + vp_ox, vw = edge ? vp[2] * pass_sx : vp[2] * vp_sx;
+-        float vy = vp[1] * vp_sy + vp_oy, vh = vp[3] * vp_sy;
++        float vy = edge ? 0 : vp[1] * vp_sy + vp_oy, vh = edge ? vp[3] * pass_sy : vp[3] * vp_sy;
++        if (g_debug_frame && boxed) LOG("[draw]   box %.3f x %.3f at %.1f %.1f\n", vp_sx, vp_sy, vp_ox, vp_oy);
+         // The arm cannon at a field of view of its own (runtime/hle/game.c rt_gun_view_scale): every draw of the gun's
+         // group - its depth pre-pass, its colour passes, its effects - has the depth range the game gives that group
+         // alone (NCustomRender::construct_depth_range_from_flags, model flag 0x100); its viewport is scaled about its
+diff --git a/runtime/nvn/vulkan/vk.h b/runtime/nvn/vulkan/vk.h
+index 58f7459..96e710a 100644
+--- a/runtime/nvn/vulkan/vk.h
++++ b/runtime/nvn/vulkan/vk.h
+@@ -47,6 +47,8 @@ typedef struct {
+     VkSemaphore timeline;      // value = last completed submission number
+     VkCommandPool pool;        // render thread only
+     bool custom_border, divisor, host_import;
++    bool map_placed;        // (Android) VK_EXT_map_memory_placed: the guest heap mapped as GPU memory (exec.c vk_heap_place)
++    uint64_t placed_align;  // ... its minPlacedMemoryMapAlignment
+     bool qsparse;       // the queue binds sparse memory (VK_QUEUE_SPARSE_BINDING_BIT)
+     bool dmabuf_import;  // the guest heap as dma-bufs in a sparse buffer (exec.c gmem_import_dmabuf)
+     uint64_t max_alloc;  // largest single allocation / buffer (maxMemoryAllocationSize, maxBufferSize)
+diff --git a/runtime/platform/posix.c b/runtime/platform/posix.c
+index b1c392a..cead520 100644
+--- a/runtime/platform/posix.c
++++ b/runtime/platform/posix.c
+@@ -32,7 +32,8 @@ void posix_log_to_file(const char *data_dir) {
+     if (prime_headless) return;  // keep the setup progress pipe on every POSIX host
+     if (isatty(STDERR_FILENO)) return;
+     char dir[900];
+-    const char *env = getenv("LARECOMP_DATA_ROOT");
++    const char *env = getenv("LARECOMP_LOG_DIR");  // (an app that keeps its data root in private storage)
++    if (!env || !*env) env = getenv("LARECOMP_DATA_ROOT");
+     struct stat st;
+     if (env && *env) snprintf(dir, sizeof dir, "%s", env);
+     else if (stat("extracted", &st) == 0 && S_ISDIR(st.st_mode)) return;
+diff --git a/runtime/rt.h b/runtime/rt.h
+index 3c7ed92..6ecbc88 100644
+--- a/runtime/rt.h
++++ b/runtime/rt.h
+@@ -71,6 +71,23 @@ void hle_override(uint64_t guest_addr, HostFn fn, const char *name);
+ void rt_fatal_trace(void) __attribute__((noreturn));
+ void crash_handler_install(void);  // per thread (alternate signal stack)
+ 
++// ---- native.c (Android): the game's own code runs on the CPU, no game code library
++#if defined(__ANDROID__) && defined(__aarch64__)
++bool native_on(void);
++void native_prepare(void);                // the loaded modules rewritten and made executable
++void native_call(Cpu *c, uint64_t addr);  // guest_call's native path
++void native_thread_end(void);
++uint64_t native_ticks(void);
++void native_overrides_apply(void);        // dispatch.c: hle_override's function pointers redirected
++HostFn hle_slot_fn(uint64_t pc);          // dispatch.c: the host function at an HLE slot
++#else
++static inline bool native_on(void) { return false; }
++static inline void native_prepare(void) {}
++static inline void native_call(Cpu *c, uint64_t addr) { (void)c; (void)addr; }
++static inline void native_thread_end(void) {}
++static inline uint64_t native_ticks(void) { return 0; }
++#endif
++
+ // ---- kernel.c
+ typedef struct KThread KThread;
+ void kernel_init(void);
+-- 
+2.54.0 (Apple Git-157)
+

@@ -172,4 +172,11 @@ class CoreRouterTest {
         assertEquals("dsemu", CoreRouter.choose(System.NDS, title, null, "dsemu", null, ds)!!.id)
         assertEquals("dsemu", CoreRouter.choose(System.NDS, "Spirit Tracks", null, "ph", null, ds)!!.id)
     }
+
+    @Test fun primeRemasteredAndPrime4EachGoToTheirOwnPort() {
+        val switch = listOf(Fake("mpr", "PrimeRecomp", setOf(System.SWITCH)), Fake("mp4", "Prime 4 runtime", setOf(System.SWITCH)))
+        assertEquals("mpr", CoreRouter.choose(System.SWITCH, "Metroid Prime Remastered", null, null, null, switch)!!.id)
+        assertEquals("mp4", CoreRouter.choose(System.SWITCH, "Metroid Prime 4 Beyond (v110)", null, null, null, switch)!!.id)
+        assertNull(CoreRouter.choose(System.SWITCH, "Metroid Prime Hunters", null, null, null, switch))
+    }
 }

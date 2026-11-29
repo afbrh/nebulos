@@ -96,6 +96,35 @@ foreach(tag ${SMO_FROZEN_TAGS})
     add_smo_runtime(smo_main_${id} ${SMO_FROZEN_ROOT}/${tag})
 endforeach()
 
+# ---- libmpr_main.so: Metroid Prime Remastered (:core-mpr), PrimeRecomp (MIT; ../../primerecomp-src, local branch nebulos-local, never pushed) with the
+# direct-execution layer (runtime/native.c: the game's own ARM64 code from the user's files; no game code is built or bundled). Its own runtime, not
+# the shared Switch one: built only when asked for (target mpr_main).
+set(MPR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../primerecomp-src)
+get_filename_component(MPR ${MPR} ABSOLUTE)
+if(EXISTS ${MPR}/runtime/native.c)
+    file(GLOB MPR_SRC CONFIGURE_DEPENDS ${MPR}/runtime/*.c ${MPR}/runtime/hle/*.c ${MPR}/runtime/services/*.c ${MPR}/runtime/nvn/*.c
+         ${MPR}/runtime/nvn/maxwell/*.c ${MPR}/runtime/nvn/vulkan/*.c ${MPR}/runtime/nvn/vulkan/*.cpp ${MPR}/runtime/ui/*.mm)
+    list(REMOVE_ITEM MPR_SRC ${MPR}/runtime/nvn/vulkan/vkfn.c)     # (its own function pointers: volk here)
+    file(GLOB MPR_UI CONFIGURE_DEPENDS ${MPR}/runtime/ui/*.mm)
+    set(MIMGUI ${MPR}/third_party/imgui)
+    add_library(mpr_main SHARED EXCLUDE_FROM_ALL ${MPR_SRC} ${MPR}/runtime/platform/linux.c ${MPR}/runtime/platform/posix.c
+        ${MPR}/runtime/native_gate.S ${MIMGUI}/imgui.cpp ${MIMGUI}/imgui_draw.cpp ${MIMGUI}/imgui_tables.cpp ${MIMGUI}/imgui_widgets.cpp
+        ${MIMGUI}/backends/imgui_impl_sdl3.cpp ${MIMGUI}/backends/imgui_impl_vulkan.cpp ${DEPS}/volk/volk.c ${COMMON}/recomp_vpad.c)
+    set_source_files_properties(${MPR_UI} PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xc++")
+    set_source_files_properties(${MPR}/runtime/gamelib.c ${MPR}/runtime/gamebuild.c PROPERTIES
+        COMPILE_DEFINITIONS "GAMELIB_ID=\"native\";GAMELIB_CFLAGS=\"\";GAMELIB_SHARED=\"-shared\"")
+    set_source_files_properties(${MPR}/runtime/zstd_unity.c PROPERTIES COMPILE_DEFINITIONS "ZSTD_DISABLE_ASM;XXH_NAMESPACE=ZSTD_")
+    target_include_directories(mpr_main PRIVATE ${MPR}/runtime ${MPR}/runtime/nvn ${MIMGUI} ${MIMGUI}/backends ${SDLS}/include ${FFMPEG}/include
+        ${DEPS}/include ${DEPS}/volk ${SMO_GEN_DIR} ${MPR}/third_party/smaa/Textures)
+    target_compile_definitions(mpr_main PRIVATE _GNU_SOURCE VK_NO_PROTOTYPES VK_USE_PLATFORM_ANDROID_KHR IMGUI_IMPL_VULKAN_USE_VOLK
+        VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=1)
+    target_compile_options(mpr_main PRIVATE -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Wno-format -Wno-nullability-completeness
+        "$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-include ${DEPS}/volk/volk.h>" $<$<COMPILE_LANGUAGE:CXX>:-std=c++17>)
+    target_link_libraries(mpr_main PRIVATE SDL3 shaderc_shared adrenotools avcodec avformat avutil swscale android nativewindow log dl m
+        OpenSLES GLESv1_CM GLESv2)
+    target_link_options(mpr_main PRIVATE -Wl,-z,nostart-stop-gc -Wl,-u,JNI_OnLoad -Wl,-z,max-page-size=16384 -Wl,--no-undefined)
+endif()
+
 # ---- libhactool.so: hactool (ISC, (c) SciresM; ../../hactool-src) as an executable the core runs to take the base game's exefs/romfs out of the
 # user's own XCI (SmoGameFiles). Packaged like a library so Android lets the app run it from its native library folder.
 set(HT ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../hactool-src)
