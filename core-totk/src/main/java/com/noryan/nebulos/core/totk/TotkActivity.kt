@@ -13,6 +13,7 @@ import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 import com.noryan.nebulos.recomp.RecompGameFiles
 import com.noryan.nebulos.recomp.RecompSaveData
+import com.noryan.nebulos.recomp.SwitchXciDump
 import com.noryan.nebulos.recomp.RecompSession
 import com.noryan.recompsdl.RecompPad
 
@@ -28,7 +29,7 @@ class TotkActivity : TOTKRecompAndroidActivity() {
 
     /**
      * The GPU driver: TOTKDroid loads the first driver in `<external files>/drivers` (a .so or an adrenotools zip) through adrenotools.
-     * Nebulos already bundles Eden's Turnip (v26.2.0-R8, Mesa main, MIT: the asset `eden_turnip_driver.zip`); it is the one build tested
+     * Nebulos already bundles Turnip (v26.2.0-R8, Mesa main, MIT: the asset `eden_turnip_driver.zip`); it is the one build tested
      * here that has VK_KHR_map_memory2, which the runtime needs to map the game's memory as GPU memory (no per-draw CPU copies: ~12% more
      * fps in the open world and far fewer glitches than the CPU-copy path). The Adreno stock driver renders TOTK visibly wrong.
      */
@@ -70,7 +71,7 @@ class TotkActivity : TOTKRecompAndroidActivity() {
         try {
             val prepared = RecompGameFiles.ensure(
                 this, "totk", TotkCore.TITLE_ID, intent.getStringExtra(TotkCore.EXTRA_ROM_PATH).orEmpty(), RecompGameFiles::totkFolder,
-                TotkCore.GAME_TITLE,
+                TotkCore.GAME_TITLE, dumper = SwitchXciDump(TotkCore.TITLE_ID, romfsFiles = 304243),
             ) { f, text -> runOnUiThread { if (f.isNaN()) h?.setLoadingText(text) else h?.setLoadingProgress(f, text) } }
             importStandaloneSave(prepared.dataRoot)
             RecompSaveData.hideOverlayOnce(this, prepared.dataRoot)

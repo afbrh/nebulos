@@ -10,10 +10,10 @@ import com.noryan.nebulos.api.System
 /**
  * The Legend of Zelda: Breath of the Wild (Nintendo Switch) via BOTWRecompAndroid (MIT, (c) Peiikai): a static recompilation / native
  * ARM64 runtime of the game, NOT an emulator. A ONE-GAME core: [isBotwTitle] claims only Breath of the Wild, the shell routes it here by
- * default (Eden stays selectable per game in the core picker).
+ * default.
  *
- * Needs the user's own XCI/NSP (never bundled). On the first launch Eden (already holding the keys and the update) dumps the game's
- * ExeFS + RomFS once to `<_Nebulos>/native-dumps/01007EF00011E000`; the runtime then reads them in place ([BotwActivity], native-code
+ * Needs the user's own XCI (with the update inside it, if the version needs one) and prod.keys (never bundled). On the first launch
+ * `SwitchXciDump` extracts the game's ExeFS + RomFS once to `<external files>/native-dumps/01007EF00011E000`; the runtime then reads them in place ([BotwActivity], native-code
  * mode: the game's own ARM64 code runs on the CPU, nothing is compiled on the device). Supported game versions: 1.0.0, 1.6.0, 1.8.2, 1.9.0.
  *
  * Runs in its own `:botw` process; native library `libbotw_main.so` (SDL3 static, Java package com.noryan.recompsdl).

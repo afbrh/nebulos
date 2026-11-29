@@ -1,7 +1,7 @@
 # :core-botw / :core-totk - Breath of the Wild and Tears of the Kingdom (Switch) via the recomps
 
 BOTWRecompAndroid and TOTKDroid (both MIT, (c) Peiikai) run the games' own ARM64 code natively on the CPU with NVN reimplemented on Vulkan
-(not emulators). Like Dusklight for Twilight Princess: each is a ONE-GAME core that is the default for its game (Eden stays selectable).
+(not emulators). Like Dusklight for Twilight Princess: each is a ONE-GAME core that is the default for its game.
 
 | Thing | BotW | TotK |
 |---|---|---|
@@ -15,8 +15,10 @@ Shared: `recomp-common` (SDL3 Java package `com.noryan.recompsdl`, the SDL virtu
 `RecompGameFiles`). SDL3 is linked STATICALLY into each library; `libshaderc_shared.so` and FFmpeg's `libav*.so` are shared by both.
 
 ## Game files
-The runtimes want loose `exefs/` and `romfs/`. On the first launch `RecompGameFiles` starts Eden's `EdenDumpService` (core-eden patch 0009) which
-dumps them from the user's XCI/NSP to `<_Nebulos>/native-dumps/<TITLEID>/` (marker `nebulos-dump.json` = Eden's result JSON incl. `displayVersion`).
+The runtimes want loose `exefs/` and `romfs/`. On the first launch `SwitchXciDump` (recomp-common; hactool and the user's own prod.keys)
+extracts them from the user's XCI, applying the update inside it, to `<external files>/native-dumps/<TITLEID>/` (marker `nebulos-dump.json`
+incl. `displayVersion`). An update kept as a separate NSP is not read. The NCAs are staged beside the output, so the first launch needs
+free space for about the XCI twice over.
 The data root `<filesDir>/<core>/[v160|v182|v190]/extracted/` gets a copy of exefs and `romfs.link` (a text file naming the dump's romfs: used in
 place, no copy). Mode: `LARECOMP_NATIVE=1`, `LARECOMP_NO_LAUNCHER=1`, `LARECOMP_DATA_ROOT`.
 

@@ -85,7 +85,6 @@ object FolderSearch {
 
     // ---- BIOS recognition ------------------------------------------------------------------------------------------
 
-    private val PS2_BIOS = Regex("""(?i)(scph[-_ ]?\d{5}\w*|ps2[-_ ].*|rom0.*)\.(bin|rom0)""")
     private val PS1_BIOS = Regex("""(?i)scph[-_ ]?\d{4}\.bin|psxonpsp660\.bin|ps1_rom\.bin""")
     /** libretro system-dir files worth carrying over (lower-case file names). */
     val RETRO_BIOS_NAMES = setOf(
@@ -95,14 +94,13 @@ object FolderSearch {
         "neogeo.zip", "lynxboot.img", "7800 bios (u).rom", "bios.min", "kick34005.a500", "scph5500.bin", "scph5501.bin", "scph5502.bin"
     )
 
-    fun isPs2Bios(f: File): Boolean = f.isFile && PS2_BIOS.matches(f.name) && f.length() in (1L shl 20)..(8L shl 20)
     fun isPs1Bios(f: File): Boolean = f.isFile && PS1_BIOS.matches(f.name) && f.length() in (256L shl 10)..(1L shl 20)
     fun isRetroBios(f: File): Boolean = f.isFile && f.name.lowercase(Locale.ROOT) in RETRO_BIOS_NAMES
     fun isSwitchKeys(f: File): Boolean = f.isFile && f.name.lowercase(Locale.ROOT).let { it == "prod.keys" || it == "title.keys" }
     fun isSwitchFirmwareZip(f: File): Boolean = f.isFile && f.extension.equals("zip", true) && f.name.contains("firmware", true)
 
     fun looksLikeBiosFile(f: File): Boolean =
-        isPs2Bios(f) || isPs1Bios(f) || isRetroBios(f) || isSwitchKeys(f) || isSwitchFirmwareZip(f)
+        isPs1Bios(f) || isRetroBios(f) || isSwitchKeys(f) || isSwitchFirmwareZip(f)
 
     // ---- search ----------------------------------------------------------------------------------------------------
 

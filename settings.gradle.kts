@@ -3,7 +3,7 @@ dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 rootProject.name = "Nebulos"
 include(":app", ":nebulos-api")
 
-// -Pnebulos.cores=eden (or dolphin,eden ...) includes only those cores; without it every core is included. Needed when only some of the
+// -Pnebulos.cores=dolphin (or dolphin,azahar ...) includes only those cores; without it every core is included. Needed when only some of the
 // sibling *-src checkouts exist. app/build.gradle.kts reads the same property to link the matching modules.
 val wantedCores = providers.gradleProperty("nebulos.cores").orNull?.split(",")?.map { it.trim() }
 // Parked cores: the code stays in the tree but they are left out of the app (their games run emulated). Built only when named in
@@ -12,14 +12,7 @@ val parkedCores = setOf("ico", "sotc", "darkchronicle")
 fun want(id: String) = if (wantedCores == null) id !in parkedCores else id in wantedCores
 // Each core agent adds its own line here when its module first builds:
 // include(":core-retroarch", ":core-dolphin", ":core-primehack",
-//         ":core-eden", ":core-azahar", ":core-watermelonds", ":core-armsx2")
-
-// :core-eden (Switch). Eden's android project is consumed as a composite build (its :app was converted to a library).
-if (want("eden")) include(":core-eden")
-if (want("eden")) includeBuild("../eden-src/src/android") {
-    name = "eden"
-    dependencySubstitution { substitute(module("dev.eden_emu:app")).using(project(":app")) }
-}
+//         ":core-azahar", ":core-watermelonds")
 
 // :core-lichii (Switch 2). Lichii, via pavelgajdo/Lichii-Android (Hokkaido), GPLv3: ../lichii-android-src/src/android (:app converted to a library,
 // package relocated to com.noryan.lichii, native library liblichii-android.so) as a composite build.
@@ -35,14 +28,6 @@ if (want("watermelonds")) include(":core-watermelonds")
 if (want("watermelonds")) includeBuild("../watermelonds-src") {
     name = "watermelonds"
     dependencySubstitution { substitute(module("me.magnum:app")).using(project(":app")) }
-}
-
-// :core-armsx2 (PS2). ARMSX2 (PCSX2 ARM fork, GPLv3): its android project (../armsx2-src/platforms/android, :app converted to a
-// library) is consumed as a composite build. Explicit name: several included builds end in ".../android".
-if (want("armsx2")) include(":core-armsx2")
-if (want("armsx2")) includeBuild("../armsx2-src/platforms/android") {
-    name = "armsx2"
-    dependencySubstitution { substitute(module("com.armsx2:app")).using(project(":app")) }
 }
 
 // :core-dolphin (GameCube/Wii). Mainline Dolphin: native code from ../dolphin-src (CMake, branch `nebulos`),

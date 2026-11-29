@@ -20,7 +20,7 @@ Fresh project, so build clean modules; reuse hard-won knowledge (lib-name collis
 - Per-core decision (agent may justify a change in its report): retroarch=host for 8/16-bit, N64, GB/GBA, PS1, Genesis etc;
   ppsspp=standalone engine (libretro only as fallback); dolphin(GC/Wii), primehack(Metroid Prime trilogy, preferred for those),
   cemu(Wii U; prebuilt SSimco APK https://github.com/SSimco/Cemu/releases may be used as binary source if building fails;
-  source also at $HOME/Desktop/claude/cemu-src), eden(Switch), azahar(3DS), watermelonds(NDS), armsx2(PS2).
+  source also at $HOME/Desktop/claude/cemu-src), azahar(3DS), watermelonds(NDS).
 
 ## Public API (see nebulos-api/.../Contract.kt)
 CoreDescriptor (id, systems, extensions, launchIntent) registered into CoreRegistry; CoreSession (pause/resume/

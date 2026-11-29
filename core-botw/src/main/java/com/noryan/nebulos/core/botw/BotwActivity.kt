@@ -13,6 +13,7 @@ import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 import com.noryan.nebulos.recomp.RecompGameFiles
 import com.noryan.nebulos.recomp.RecompSaveData
+import com.noryan.nebulos.recomp.SwitchXciDump
 import com.noryan.nebulos.recomp.RecompSession
 import com.noryan.recompsdl.RecompPad
 
@@ -27,7 +28,7 @@ class BotwActivity : BOTWRecompAndroidActivity() {
     private var hooks: NebulosCoreHost.Hooks? = null
 
     /**
-     * The GPU driver: the runtime loads the first driver in `<external files>/drivers` through adrenotools. Nebulos bundles Eden's Turnip
+     * The GPU driver: the runtime loads the first driver in `<external files>/drivers` through adrenotools. Nebulos bundles Turnip
      * (v26.2.0-R8, Mesa main, MIT: the asset `eden_turnip_driver.zip`), the build with VK_KHR_map_memory2 that the runtime needs to map the
      * game's memory as GPU memory; the Adreno stock driver renders the game visibly wrong.
      */
@@ -68,7 +69,7 @@ class BotwActivity : BOTWRecompAndroidActivity() {
         try {
             val prepared = RecompGameFiles.ensure(
                 this, "botw", BotwCore.TITLE_ID, intent.getStringExtra(BotwCore.EXTRA_ROM_PATH).orEmpty(), RecompGameFiles::botwFolder,
-                BotwCore.GAME_TITLE,
+                BotwCore.GAME_TITLE, dumper = SwitchXciDump(BotwCore.TITLE_ID, romfsFiles = 41052),
             ) { f, text -> runOnUiThread { if (f.isNaN()) h?.setLoadingText(text) else h?.setLoadingProgress(f, text) } }
             RecompSaveData.hideOverlayOnce(this, prepared.dataRoot)
             RecompSaveData.link(this, "botw", prepared.dataRoot, "save-" + prepared.dataRoot.name)   // the game's saves live in the _Nebulos folder (symlinked into the data root)

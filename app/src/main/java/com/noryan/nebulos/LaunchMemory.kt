@@ -7,13 +7,13 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 /**
- * Pre-launch memory check for the cores that need a lot of RAM at start (Eden maps ~4 GB for the guest, the Nova has 7.3 GB).
+ * Pre-launch memory check for the cores that need a lot of RAM at start (the Nova has 7.3 GB).
  * It only catches the clearly bad case (a big game that just died is still being cleaned up, so almost nothing is free): free
  * memory looking fine does NOT mean the launch survives, since Android's killer works on memory-stall time, not on free bytes.
  */
 object LaunchMemory {
     /** Cores that grab several GB the moment they start. */
-    val HEAVY_CORES = setOf("eden")
+    val HEAVY_CORES = emptySet<String>()
     /**
      * Below this much AVAILABLE memory (kB: free plus cache Android can drop at once) a heavy core waits for it to recover. Plain "free" is
      * the wrong measure: right after other apps start it is ~1 GB while 5 GB is available, and waiting for it burned the whole timeout.

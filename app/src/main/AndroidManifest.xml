@@ -37,8 +37,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Nebulos">
 
-        <!-- Eden and ARMSX2 (and others) each declare an androidx FileProvider with their own authority and paths: the app declares the one
-             it keeps (Eden's) and overrides the others' attributes, so the merged manifest has exactly one. -->
+        <!-- Several cores' libraries declare an androidx FileProvider with their own authority and paths: the app declares one and
+             overrides their attributes, so the merged manifest has exactly one. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.provider"
@@ -51,11 +51,8 @@
                 tools:replace="android:resource" />
         </provider>
 
-        <!-- Citra and Eden ship their own launcher activities; only Nebulos' MainActivity should appear as an app icon. -->
+        <!-- Citra ships its own launcher activity; only Nebulos' MainActivity should appear as an app icon. -->
         <activity android:name="org.citra.citra_emu.ui.main.MainActivity" tools:node="merge">
-            <intent-filter tools:node="removeAll" />
-        </activity>
-        <activity android:name="org.yuzu.yuzu_emu.ui.main.MainActivity" tools:node="merge">
             <intent-filter tools:node="removeAll" />
         </activity>
 

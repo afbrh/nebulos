@@ -1,0 +1,8 @@
+recomp-common notes
+
+* Bundled GPU driver: src/main/assets/eden_turnip_driver.zip = "Turnip v26.2.0-R8" (Mesa main, Vulkan 1.4.354, packaged by
+  stevenmx, adrenotools format: meta.json + libvulkan_freedreno.so; md5 14d4ee4ddfae85673956228693f06030). The Switch ports and
+  Super Mario Galaxy 2 load it with libadrenotools (BSD-2-Clause). The file keeps the name it had when the Eden core shipped it.
+  Turnip is part of Mesa (freedreno), licensed under the MIT licence (Copyright Mesa contributors; Rob Clark, Google,
+  Valve, Igalia et al). The MIT licence requires the copyright + permission notice to accompany copies; see
+  https://docs.mesa3d.org/license.html.

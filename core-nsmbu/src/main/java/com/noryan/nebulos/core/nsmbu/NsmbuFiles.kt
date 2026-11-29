@@ -84,7 +84,7 @@ object NsmbuFiles {
         progress(Float.NaN, "Reading the system's Mii data from your firmware (first launch only)")
         val registered = File(ctx.getExternalFilesDir(null), "nand/system/Contents/registered")
         val ncas = registered.listFiles { f -> f.isFile && f.name.endsWith(".nca") && !f.name.endsWith(".cnmt.nca") }?.sortedBy { it.length() }.orEmpty()
-        if (ncas.isEmpty()) fail("The Switch firmware was not found.\nImport it in Nebulos: Settings, Eden, Import Firmware (.zip).")
+        if (ncas.isEmpty()) fail("The Switch firmware was not found.\nPut the firmware .zip in your BIOS folder (Nebulos Settings), then start the game again.")
         val tool = hactool(ctx)
         val keys = keys(ctx)
         val wanted = Regex("Title ID:\\s*$MII_ARCHIVE", RegexOption.IGNORE_CASE)

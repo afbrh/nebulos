@@ -44,18 +44,17 @@ open class KeepAliveService : Service() {
 class KeepAliveRetroarch : KeepAliveService()
 class KeepAliveDolphin : KeepAliveService()
 class KeepAliveAzahar : KeepAliveService()
-class KeepAliveArmsx2 : KeepAliveService()
 class KeepAliveDusklight : KeepAliveService()
 class KeepAliveWwhd : KeepAliveService()
 class KeepAlivePrimehack : KeepAliveService()
 class KeepAliveMelonds : KeepAliveService()
 
 object KeepAlive {
-    /** Service for a core process name such as "com.noryan.nebulos:retroarch". Eden has its own foreground service. */
+    /** Service for a core process name such as "com.noryan.nebulos:retroarch". */
     fun serviceFor(process: String): Class<out KeepAliveService>? = when (process.substringAfter(':', "")) {
         "retroarch" -> KeepAliveRetroarch::class.java; "dolphin" -> KeepAliveDolphin::class.java
         "azahar" -> KeepAliveAzahar::class.java
-        "armsx2" -> KeepAliveArmsx2::class.java; "dusklight" -> KeepAliveDusklight::class.java
+        "dusklight" -> KeepAliveDusklight::class.java
         "wwhd" -> KeepAliveWwhd::class.java
         "primehack" -> KeepAlivePrimehack::class.java; "melonds" -> KeepAliveMelonds::class.java
         else -> null
@@ -73,5 +72,5 @@ object KeepAlive {
     }
 
     /** Process names that have a service, for the manifest. */
-    val processes = listOf("retroarch", "dolphin", "azahar", "armsx2", "dusklight", "wwhd", "primehack", "melonds")
+    val processes = listOf("retroarch", "dolphin", "azahar", "dusklight", "wwhd", "primehack", "melonds")
 }

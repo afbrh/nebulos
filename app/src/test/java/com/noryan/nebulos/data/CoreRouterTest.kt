@@ -121,17 +121,17 @@ class CoreRouterTest {
     }
 
     // ---- Jak and Daxter -> OpenGOAL (routing by PS2 disc serial) ----
-    private val ps2 = Fake("armsx2", "ARMSX2", setOf(System.PS2))
+    private val ps2 = Fake("ps2emu", "A general PS2 core", setOf(System.PS2))
     private val jak = Fake("jak", "OpenGOAL (Jak and Daxter)", setOf(System.PS2))
     private val ps2Cores = listOf(ps2, jak)
 
-    @Test fun jakSerialsAutoRouteToOpenGoalOthersToArmsx2() {
+    @Test fun jakSerialsAutoRouteToOpenGoalOthersToTheGeneralCore() {
         for (id in listOf("SCUS-97124", "SCUS-97265", "SCUS-97330", "SCES-50361"))
             assertEquals(id, "jak", CoreRouter.autoChoice(System.PS2, "Jak", CoreRouter.candidates(System.PS2, ps2Cores), id)!!.id)
         for (id in listOf("SLUS-20000", null))
-            assertEquals(id, "armsx2", CoreRouter.autoChoice(System.PS2, "Other", CoreRouter.candidates(System.PS2, ps2Cores), id)!!.id)
-        assertEquals("armsx2", CoreRouter.choose(System.PS2, "Jak", "SCUS-97124", "armsx2", null, ps2Cores)!!.id)   // per-game override keeps ARMSX2
-        assertEquals("armsx2", CoreRouter.choose(System.PS2, "X", "SLUS-20000", "jak", null, ps2Cores)!!.id)         // OpenGOAL cannot be forced onto other games
+            assertEquals(id, "ps2emu", CoreRouter.autoChoice(System.PS2, "Other", CoreRouter.candidates(System.PS2, ps2Cores), id)!!.id)
+        assertEquals("ps2emu", CoreRouter.choose(System.PS2, "Jak", "SCUS-97124", "ps2emu", null, ps2Cores)!!.id)   // per-game override keeps the general core
+        assertEquals("ps2emu", CoreRouter.choose(System.PS2, "X", "SLUS-20000", "jak", null, ps2Cores)!!.id)         // OpenGOAL cannot be forced onto other games
     }
 
     // ---- Shadow of the Colossus -> Celosia (routing by PS2 disc serial) ----
@@ -141,8 +141,20 @@ class CoreRouterTest {
     @Test fun sotcUsaSerialAutoRoutesToCelosiaOthersDoNot() {
         assertEquals("sotc", CoreRouter.autoChoice(System.PS2, "Shadow of the Colossus", CoreRouter.candidates(System.PS2, ps2CoresWithSotc), "SCUS-97472")!!.id)
         for (id in listOf("SCES-53326", "SLUS-20000", null))
-            assertEquals(id, "armsx2", CoreRouter.autoChoice(System.PS2, "Other", CoreRouter.candidates(System.PS2, ps2CoresWithSotc), id)!!.id)
-        assertEquals("armsx2", CoreRouter.choose(System.PS2, "Shadow of the Colossus", "SCUS-97472", "armsx2", null, ps2CoresWithSotc)!!.id)   // per-game override keeps ARMSX2
-        assertEquals("armsx2", CoreRouter.choose(System.PS2, "X", "SLUS-20000", "sotc", null, ps2CoresWithSotc)!!.id)   // Celosia cannot be forced onto other games
+            assertEquals(id, "ps2emu", CoreRouter.autoChoice(System.PS2, "Other", CoreRouter.candidates(System.PS2, ps2CoresWithSotc), id)!!.id)
+        assertEquals("ps2emu", CoreRouter.choose(System.PS2, "Shadow of the Colossus", "SCUS-97472", "ps2emu", null, ps2CoresWithSotc)!!.id)   // per-game override keeps the general core
+        assertEquals("ps2emu", CoreRouter.choose(System.PS2, "X", "SLUS-20000", "sotc", null, ps2CoresWithSotc)!!.id)   // Celosia cannot be forced onto other games
+    }
+
+    // ---- No general core for a system (the app has none for PS2 or Switch): only a game's own core may claim it ----
+    @Test fun aGameNoOneGameCoreCanRunHasNoCore() {
+        val only = listOf(jak, sotc)
+        assertEquals("jak", CoreRouter.choose(System.PS2, "Jak", "SCUS-97124", null, null, only)!!.id)
+        for (id in listOf("SLUS-20000", null)) assertNull(CoreRouter.choose(System.PS2, "Other", id, null, null, only))
+        // a per-game override left over from a removed core is ignored
+        assertEquals("jak", CoreRouter.choose(System.PS2, "Jak", "SCUS-97124", "armsx2", null, only)!!.id)
+        val switch = listOf(Fake("botw", "Breath of the Wild", setOf(System.SWITCH)), Fake("totk", "Tears of the Kingdom", setOf(System.SWITCH)))
+        assertEquals("totk", CoreRouter.choose(System.SWITCH, "The Legend of Zelda - Tears of the Kingdom", null, "eden", null, switch)!!.id)
+        assertNull(CoreRouter.choose(System.SWITCH, "Some Other Game", null, "eden", null, switch))
     }
 }

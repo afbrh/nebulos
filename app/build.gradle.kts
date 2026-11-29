@@ -12,7 +12,7 @@ android {
     if (rootProject.findProject(":core-watermelonds") == null) sourceSets.getByName("main").kotlin.directories.add("src/noWatermelon/java")
     namespace = "com.noryan.nebulos"
     compileSdk = 37
-    ndkVersion = "30.0.16248370"   // the NDK Eden is built with; AGP also needs one to find the strip tool for the native libraries
+    ndkVersion = "30.0.16248370"   // AGP needs one to find the strip tool for the native libraries
 
     defaultConfig {
         applicationId = "com.noryan.nebulos"
@@ -23,7 +23,6 @@ android {
         versionCode = 21
         versionName = "19"
         ndk { abiFilters += "arm64-v8a" }
-        missingDimensionStrategy("edenVersion", "legacy")
         missingDimensionStrategy("lichiiVersion", "mainline")
     }
     // Release signing: key + passwords live outside the repo (~/.nebulos-signing.properties, falling back to the legacy ~/.romcore-signing.properties); without it the release build is unsigned.
@@ -37,7 +36,7 @@ android {
         }
     }
     buildTypes {
-        // R8 is ON in debug too: ARMSX2's Settings class fails bytecode verification un-shrunk (VerifyError).
+        // R8 is ON in debug too, so debug and release behave alike.
         getByName("debug") {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -56,7 +55,7 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
-        // Several cores (adrenotools users: azahar, armsx2, eden, dolphin) load hook libs from nativeLibraryDir.
+        // Several cores (adrenotools users: azahar, dolphin and the Switch ports) load hook libs from nativeLibraryDir.
         jniLibs.useLegacyPackaging = true
         // Programs shipped as native libraries (:core-otherm's compiler and translator): packed exactly as built.
         jniLibs.keepDebugSymbols += "**/libotm_*.so"
@@ -75,9 +74,9 @@ dependencies {
     implementation(project(":nebulos-api"))
     // Core modules are optional at build time: each is linked in only if its module exists in settings.gradle.kts.
     // CoreBootstrap.kt finds and registers them reflectively, so nothing here is referenced from code directly.
-    // Override with -Pnebulos.cores=none or -Pnebulos.cores=dolphin,eden to link a subset (e.g. while a core is mid-work).
+    // Override with -Pnebulos.cores=none or -Pnebulos.cores=dolphin,azahar to link a subset (e.g. while a core is mid-work).
     val wanted = (findProperty("nebulos.cores") as String?)?.split(",")?.map { it.trim() }
-    listOf("retroarch", "dolphin", "primehack", "eden", "lichii", "azahar", "watermelonds", "armsx2", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm").forEach { id ->
+    listOf("retroarch", "dolphin", "primehack", "lichii", "azahar", "watermelonds", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm").forEach { id ->
         if ((wanted == null || id in wanted) && rootProject.findProject(":core-$id") != null) implementation(project(":core-$id"))
     }
 
@@ -98,12 +97,20 @@ dependencies {
     ksp("com.google.dagger:hilt-android-compiler:2.60.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
+    // The versions the app has been shipping (until 2026-11-29 a since-removed core asked for them); kept so no core sees an older one.
+    constraints {
+        listOf("androidx.core:core:1.19.0", "androidx.core:core-ktx:1.19.0", "androidx.compose.runtime:runtime:1.11.4",
+            "androidx.compose.ui:ui:1.11.4", "androidx.compose.foundation:foundation:1.11.4", "androidx.compose.animation:animation:1.11.4",
+            "androidx.compose.material:material:1.11.4", "androidx.compose.material:material-ripple:1.11.4").forEach { implementation(it) }
+    }
 }
 
-// Eden is compiled against Material 1.12.0 (newer drops R.attr.colorPrimary -> NoSuchFieldError); other cores ask for
+// Lichii (yuzu lineage) is compiled against Material 1.12.0 (newer drops R.attr.colorPrimary -> NoSuchFieldError); other cores ask for
 // 1.13-1.14. One Material in the APK: force the old one.
 configurations.configureEach {
     resolutionStrategy.force("com.google.android.material:material:1.12.0")
+    // One Lifecycle version for every core. 2.11.0 is what the app has been shipping; without a pin the cores' requests resolve to an older mix.
+    resolutionStrategy.eachDependency { if (requested.group == "androidx.lifecycle") useVersion("2.11.0") }
     // com.atlassian.commonmark:commonmark 0.13 and org.commonmark:commonmark 0.22 ship identical packages.
     exclude(group = "com.atlassian.commonmark")
 }

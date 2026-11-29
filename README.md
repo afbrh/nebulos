@@ -2,7 +2,7 @@
 
 Android multi-emulator front end (GPLv3). One ROM library, one controller mapper, one in-game menu
 (Close Game, Change Controller Mapping, Save State, Load State, Set Hotkeys) across embedded cores:
-RetroArch (libretro cores), PPSSPP, Dolphin, PrimeHack, Eden, Azahar, WatermelonDS, ARMSX2.
+RetroArch (libretro cores), PPSSPP, Dolphin, PrimeHack, Azahar, WatermelonDS.
 Architecture: see CONTRACT.md and nebulos-api/INTEGRATION.md. Licenses: core-*/LICENSE-NOTES.md, core-retroarch/LICENSES-cores.md.
 
 ## Building
@@ -12,7 +12,7 @@ primehack-romcore-src, plus ppsspp-src and dolphin-src as native source dirs). P
 `core-*/patches/` where available. Required env:
 JAVA_HOME=<JDK17>/Contents/Home, ANDROID_HOME, VCPKG_ROOT=<cemu-src>/dependencies/vcpkg. Then `./gradlew :app:assembleDebug`.
 
-No ROMs, BIOS, keys or firmware are included. Switch needs your own prod.keys + firmware; PS2 needs your BIOS.
+No ROMs, BIOS, keys or firmware are included. Switch needs your own prod.keys + firmware.
 Known license issues before distributing: Azahar (GPL-2.0-only) vs GPLv3 code; genesis_plus_gx is non-commercial.
 
 ## Console scanlines

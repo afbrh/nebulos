@@ -66,6 +66,8 @@ object CoreRouter {
         c.firstOrNull { GameSpecificCores.claims(it.core.id, gameId, title) }?.let { return it }
         if (CoreSetup.isPrimeTitle(title)) c.firstOrNull { it.core.id == "primehack" }?.let { return it }
         // PrimeHack only auto-runs Metroid Prime; Dusklight only Twilight Princess; Wind Waker HD only that game; everything else prefers the general core.
-        return c.firstOrNull { it.core.id != "primehack" && !GameSpecificCores.isGameSpecific(it.core.id) } ?: c.first()
+        // With no general core for a system (Switch, PS2), a game that no one-game core can run has no core at all.
+        return c.firstOrNull { it.core.id != "primehack" && !GameSpecificCores.isGameSpecific(it.core.id) }
+            ?: c.firstOrNull { GameSpecificCores.canRun(it.core.id, gameId, title) }
     }
 }

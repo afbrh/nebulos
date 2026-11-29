@@ -86,7 +86,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var launchJob: Job? = null
     /** Back/B on the loading screen: stop preparing and do not start the game. */
     fun cancelLaunch() { launchJob?.cancel() }
-    /** Quiet inline BIOS import results ("PS2 BIOS: IMPORTED ...") and a one-line note for the BIOS search. */
+    /** Quiet inline BIOS import results ("SWITCH KEYS: IMPORTED ...") and a one-line note for the BIOS search. */
     val biosLines = MutableStateFlow<List<String>>(emptyList())
     val biosNote = MutableStateFlow("")
     /** Inline "GAME CLOSED UNEXPECTEDLY" notice on the list (title line, hint line); null = none. Dismissed with A. */

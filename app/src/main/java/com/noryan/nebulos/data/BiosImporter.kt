@@ -1,9 +1,7 @@
 package com.noryan.nebulos.data
 
 import android.content.Context
-import android.net.Uri
 import com.noryan.nebulos.data.FolderSearch.isPs1Bios
-import com.noryan.nebulos.data.FolderSearch.isPs2Bios
 import com.noryan.nebulos.data.FolderSearch.isRetroBios
 import com.noryan.nebulos.data.FolderSearch.isSwitchFirmwareZip
 import com.noryan.nebulos.data.FolderSearch.isSwitchKeys
@@ -12,7 +10,7 @@ import java.io.File
 /**
  * Copies the user's own BIOS / keys / firmware from the chosen BIOS folder into the places the cores read them. Copy only:
  * the source is never touched. Idempotent: a destination that is already there and not older than its source is left alone
- * (never overwritten with older data), and Eden firmware is only extracted when none is installed.
+ * (never overwritten with older data), and Switch firmware is only extracted when none is installed.
  * Result lines are quiet status text for Settings.
  */
 object BiosImporter {
@@ -47,47 +45,34 @@ object BiosImporter {
         if (!biosDir.isDirectory) return Result(listOf("BIOS FOLDER NOT READABLE"), false)
         val all = files(biosDir)
 
-        // ---- PS2 -> ARMSX2 bios dir
-        val ps2Dir = CoreSetup.armsx2BiosDir(ctx)
-        val ps2 = all.filter(::isPs2Bios)
-        if (ps2Dir != null && ps2.isNotEmpty()) {
-            var n = 0
-            for (f in ps2) if (copy(f, File(ps2Dir, f.name))) { n++; changed = true }
-            lines += "PS2 BIOS: " + if (n > 0) "IMPORTED ${ps2.first().name}" else "OK"
-        } else if (ps2Dir != null && ps2.isEmpty()) lines += "PS2 BIOS: NOT FOUND"
-
-        // ---- Switch keys + firmware -> Eden
-        if (CoreSetup.edenPresent()) {
-            val keys = all.firstOrNull { isSwitchKeys(it) && it.name.equals("prod.keys", true) }
-            if (keys != null) {
-                val dest = CoreSetup.edenKeysFile(ctx)
-                if (dest != null) {
-                    val did = copy(keys, dest); changed = changed || did
-                    lines += "SWITCH KEYS: " + if (did) "IMPORTED" else "OK"
-                    all.firstOrNull { isSwitchKeys(it) && it.name.equals("title.keys", true) }?.let { t ->
-                        File(dest.parentFile, "title.keys").let { copy(t, it) }
-                    }
+        // ---- Switch keys + firmware -> where the Switch cores read them
+        val keys = all.firstOrNull { isSwitchKeys(it) && it.name.equals("prod.keys", true) }
+        if (keys != null) {
+            val dest = SwitchFiles.keysFile(ctx)
+            val did = copy(keys, dest); changed = changed || did
+            lines += "SWITCH KEYS: " + if (did) "IMPORTED" else "OK"
+            all.firstOrNull { isSwitchKeys(it) && it.name.equals("title.keys", true) }?.let { t ->
+                File(dest.parentFile, "title.keys").let { copy(t, it) }
+            }
+        } else lines += "SWITCH KEYS: NOT FOUND"
+        if (SwitchFiles.isFirmwareImported(ctx)) lines += "SWITCH FIRMWARE: OK"
+        else {
+            val zip = all.filter(::isSwitchFirmwareZip).maxByOrNull { it.lastModified() }
+            val ncaDir = firmwareFolder(biosDir)
+            when {
+                zip != null -> {
+                    val ok = SwitchFiles.importFirmware(ctx, zip)
+                    changed = changed || ok
+                    lines += "SWITCH FIRMWARE: " + if (ok) "IMPORTED ${zip.name}" else "FAILED (${zip.name})"
                 }
-            } else lines += "SWITCH KEYS: NOT FOUND"
-            if (CoreSetup.edenFirmwareInstalled(ctx) == true) lines += "SWITCH FIRMWARE: OK"
-            else {
-                val zip = all.filter(::isSwitchFirmwareZip).maxByOrNull { it.lastModified() }
-                val ncaDir = firmwareFolder(biosDir)
-                when {
-                    zip != null -> {
-                        val ok = CoreSetup.edenImportFirmware(ctx, Uri.fromFile(zip))
-                        changed = changed || ok
-                        lines += "SWITCH FIRMWARE: " + if (ok) "IMPORTED ${zip.name}" else "FAILED (${zip.name})"
-                    }
-                    ncaDir != null -> {
-                        val dest = CoreSetup.edenFirmwareDir(ctx)
-                        var n = 0
-                        if (dest != null) { dest.mkdirs(); for (f in ncaDir.listFiles().orEmpty()) if (f.name.endsWith(".nca") && copy(f, File(dest, f.name))) n++ }
-                        changed = changed || n > 0
-                        lines += "SWITCH FIRMWARE: " + if (n > 0) "IMPORTED $n FILES" else "FAILED"
-                    }
-                    else -> lines += "SWITCH FIRMWARE: NOT FOUND"
+                ncaDir != null -> {
+                    val dest = SwitchFiles.firmwareDir(ctx).also { it.mkdirs() }
+                    var n = 0
+                    for (f in ncaDir.listFiles().orEmpty()) if (f.name.endsWith(".nca") && copy(f, File(dest, f.name))) n++
+                    changed = changed || n > 0
+                    lines += "SWITCH FIRMWARE: " + if (n > 0) "IMPORTED $n FILES" else "FAILED"
                 }
+                else -> lines += "SWITCH FIRMWARE: NOT FOUND"
             }
         }
 

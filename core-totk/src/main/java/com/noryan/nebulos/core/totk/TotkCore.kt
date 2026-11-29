@@ -10,10 +10,10 @@ import com.noryan.nebulos.api.System
 /**
  * The Legend of Zelda: Tears of the Kingdom (Nintendo Switch) via TOTKDroid (MIT, (c) Peiikai): a static recompilation / native
  * ARM64 runtime of the game, NOT an emulator. A ONE-GAME core: [isTotkTitle] claims only Tears of the Kingdom, the shell routes it here by
- * default (Eden stays selectable per game in the core picker).
+ * default.
  *
- * Needs the user's own XCI/NSP (never bundled). On the first launch Eden (already holding the keys and the update) dumps the game's
- * ExeFS + RomFS once to `<_Nebulos>/native-dumps/0100F2C0115B6000`; the runtime then reads them in place ([TotkActivity], native-code
+ * Needs the user's own XCI (with the update inside it, if the version needs one) and prod.keys (never bundled). On the first launch
+ * `SwitchXciDump` extracts the game's ExeFS + RomFS once to `<external files>/native-dumps/0100F2C0115B6000`; the runtime then reads them in place ([TotkActivity], native-code
  * mode: the game's own ARM64 code runs on the CPU, nothing is compiled on the device). Supported game versions: 1.4.3.
  *
  * Runs in its own `:totk` process; native library `libtotk_main.so` (SDL3 static, Java package com.noryan.recompsdl).

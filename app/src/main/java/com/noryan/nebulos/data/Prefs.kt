@@ -9,7 +9,7 @@ class Prefs(ctx: Context) {
     var romDir: String?
         get() = sp.getString("rom_dir", null)
         set(v) { sp.edit().apply { if (v == null) remove("rom_dir") else putString("rom_dir", v) }.apply() }
-    /** Real path of the BIOS folder; also read by :core-armsx2 (prefs file "nebulos", key "bios_dir"). */
+    /** Real path of the BIOS folder. */
     var biosDir: String?
         get() = sp.getString("bios_dir", null)
         set(v) { sp.edit().apply { if (v == null) remove("bios_dir") else putString("bios_dir", v) }.apply() }
