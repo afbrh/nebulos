@@ -13,6 +13,15 @@
             android:preferMinimalPostProcessing="true"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density|colorMode|grammaticalGender|fontWeightAdjustment" />
+        <!-- First launch: unpacks the disc and builds the game from it, then starts the game screen. -->
+        <activity
+            android:name="com.noryan.nebulos.core.otherm.OthermSetupActivity"
+            android:process=":otherm"
+            android:taskAffinity="com.noryan.nebulos.otherm"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density|colorMode|grammaticalGender|fontWeightAdjustment" />
         <!-- The game's own "Reset game": ends the game's process and starts it again. -->
         <activity
             android:name="com.noryan.nebulos.core.otherm.OthermRestartActivity"

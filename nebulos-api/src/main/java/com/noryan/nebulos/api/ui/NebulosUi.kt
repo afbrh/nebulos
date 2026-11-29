@@ -63,6 +63,7 @@ class NebulosUi internal constructor(
     private var progress = LoadingProgress(null, null)
     private var firstHint: TextView? = null
     private var slowShown = false
+    private val slowHint = opts.slowHint
     /** Identifies the game for the "first launch" hint: the launcher's save-folder key, else the title. */
     private val gameKey: String = activity.intent?.getStringExtra(com.noryan.nebulos.api.save.SaveRoot.EXTRA_GAME_KEY)?.takeIf { it.isNotBlank() } ?: title
     private val firstLaunch = runCatching { FirstLaunch.isFirst(activity.applicationContext.filesDir, gameKey) }.getOrDefault(false)
@@ -214,7 +215,7 @@ class NebulosUi internal constructor(
             val root = loadingRoot
             if (root != null) {
                 dotsView?.text = "LOADING" + ".".repeat(((now - startedAtMs) / 400 % 4).toInt())
-                val slow = timeline.isSlow(now)
+                val slow = slowHint && timeline.isSlow(now)
                 if (slow != slowShown) {
                     slowShown = slow; applyProgress()
                     if (slow) Log.i(TAG, "loading screen still up after ${now - startedAtMs} ms, core not ready: showing the 'taking longer' hint")

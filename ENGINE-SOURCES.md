@@ -129,5 +129,6 @@ port layers GPL-3.0). Local branches `nebulos-local`, never pushed. Libraries ho
 
 `../otherm-src`: github.com/gminustwo/otherm-recomp at 7f0bbd2 (GPL-3.0; built on WiiCompiled and Aurora, both credited there), local branch
 `nebulos-local`, push disabled. Changes there: a 4:3 view, a cap on shaders built ahead, Nebulos pause / save state / save folder hooks, Mac build
-scripts. SDL3 is recomp-common's renamed 3.4.16. The library holds the game's recompiled code: leave it out of public releases. See
-`core-otherm/README-otherm.md`.
+scripts, and the on-device build (`tools/ondevice/`: the translator runs on Android, the engine is built without translated code). SDL3 is
+recomp-common's renamed 3.4.16. The app holds NO game code: the device builds the game from the player's disc with Clang + LLD (llvm-project
+20.1.8, Apache-2.0 with LLVM exception) and the translator (.NET 8 NativeAOT, MIT runtime). See `core-otherm/README-otherm.md`.

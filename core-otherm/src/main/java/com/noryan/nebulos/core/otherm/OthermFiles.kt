@@ -81,14 +81,14 @@ object OthermFiles {
         val started = SystemClock.elapsedRealtime()
         val watcher = thread(name = "otherm-progress") {
             while (running.get()) {
-                val f = OthermNative.nativeExtractProgress()
+                val f = OthermDisc.nativeExtractProgress()
                 if (f >= 0f) progress(f.coerceAtMost(0.99f), text)
                 try { Thread.sleep(500) } catch (_: InterruptedException) { }
             }
         }
         val error = try {
             val fd = ParcelFileDescriptor.open(disc, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
-            OthermNative.nativeExtract(fd, part.absolutePath)
+            OthermDisc.nativeExtract(fd, part.absolutePath)
         } finally {
             running.set(false); watcher.interrupt(); watcher.join()
         }

@@ -3,10 +3,10 @@ plugins {
 }
 
 // :core-otherm (Wii: Metroid: Other M, USA R3OE01 revision 1) as a native port: gminustwo/otherm-recomp (GPLv3) from ../../otherm-src (local branch `nebulos-local`, never
-// pushed). The game's PowerPC code is statically recompiled to C++ and compiled into libotherm_main.so, so the APK HOLDS GAME CODE: personal use only, never in a public
-// release. The library is built outside Gradle, first: otherm-src/tools/build-nebulos.sh (which also stages nebulos/jniLibs and nebulos/assets). SDL3's Java side is
-// :recomp-common's (com.noryan.recompsdl). See README-otherm.md.
-val port = file("../../otherm-src/nebulos")
+// pushed). The APK holds NO game code: the device translates the player's own disc and compiles it on the first launch (OthermBuild). What the app ships
+// is made outside Gradle, first: otherm-src/tools/ondevice/ (build-llvm.sh, build-translator.sh, configure-engine.sh, then make_kit.py, which writes
+// nebulos/ondevice/). SDL3's Java side is :recomp-common's (com.noryan.recompsdl). See README-otherm.md.
+val port = file("../../otherm-src/nebulos/ondevice")
 
 android {
     namespace = "com.noryan.nebulos.core.otherm"
@@ -26,7 +26,8 @@ android {
 }
 
 tasks.matching { it.name == "preBuild" }.configureEach {
-    doFirst { require(port.resolve("jniLibs/arm64-v8a/libotherm_main.so").isFile) { "Build the game library first: otherm-src/tools/build-nebulos.sh" } }
+    doFirst { require(port.resolve("assets/otherm_kit.zip").isFile) { "Make the on-device kit first: otherm-src/tools/ondevice/make_kit.py" }
+        require(!port.resolve("jniLibs/arm64-v8a/libotherm_main.so").isFile) { "The app must not ship the game library" } }
 }
 
 dependencies {

@@ -29,7 +29,8 @@ object OthermCore : CoreDescriptor {
     const val GAME_TITLE = "Metroid: Other M"
 
     override fun launchIntent(ctx: Context, request: LaunchRequest): Intent =
-        Intent(ctx, OthermActivity::class.java).apply {
+        // Until the device has built the game from the disc, the setup screen comes first.
+        Intent(ctx, if (OthermBuild.ready(ctx)) OthermActivity::class.java else OthermSetupActivity::class.java).apply {
             putExtra(EXTRA_ROM_PATH, request.romPath)
             putExtra("nebulos.title", GAME_TITLE)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -58,6 +58,8 @@ android {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
         // Several cores (adrenotools users: azahar, armsx2, eden, dolphin) load hook libs from nativeLibraryDir.
         jniLibs.useLegacyPackaging = true
+        // Programs shipped as native libraries (:core-otherm's compiler and translator): packed exactly as built.
+        jniLibs.keepDebugSymbols += "**/libotm_*.so"
         jniLibs.pickFirsts += listOf(
             "lib/arm64-v8a/libhook_impl.so", "lib/arm64-v8a/libmain_hook.so",
             "lib/arm64-v8a/libgsl_alloc_hook.so", "lib/arm64-v8a/libfile_redirect_hook.so",

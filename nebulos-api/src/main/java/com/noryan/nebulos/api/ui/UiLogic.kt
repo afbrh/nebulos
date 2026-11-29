@@ -12,6 +12,8 @@ data class UiOptions @JvmOverloads constructor(
     val loadingTimeoutMs: Long = DEFAULT_TIMEOUT_MS,
     /** The loading screen never disappears sooner than this (avoids a one-frame flash for instant cores). */
     val minLoadingMs: Long = DEFAULT_MIN_MS,
+    /** False for a screen whose wait is expected to be long and says so itself: the "taking longer" hint would replace its progress text. */
+    val slowHint: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_TIMEOUT_MS = 90_000L

@@ -12,6 +12,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import com.noryan.nebulos.api.NebulosCoreHost
 import com.noryan.nebulos.api.System
+import com.noryan.nebulos.api.crash.NebulosCrashGuard
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.api.ui.UiOptions
 import com.noryan.nebulos.recomp.RecompGameFiles
@@ -27,7 +28,8 @@ import java.util.concurrent.CountDownLatch
  * reachable with Select + Start (the Wii Remote's HOME in its controller profile).
  *
  * Start order: [setUp] (engine files, settings, environment) runs before the libraries load; SDL's thread then asks [getArguments] before it starts the game, and
- * that call waits until [prepare] (own thread) has, the first time, unpacked the game from the disc image.
+ * that call waits until [prepare] (own thread) has checked the game files (and unpacked them again if they were removed). The library itself
+ * is built beforehand by [OthermSetupActivity].
  */
 class OthermActivity : SDLActivity() {
     private lateinit var session: OthermSession
@@ -35,7 +37,13 @@ class OthermActivity : SDLActivity() {
     private val ui = Handler(Looper.getMainLooper())
     private val ready = CountDownLatch(1)
 
+    // The game library is the one this device built from the player's disc ([OthermBuild]), outside the app's own libraries.
     override fun getLibraries(): Array<String> = arrayOf("nod", "otherm_main")
+    override fun loadLibraries() {
+        java.lang.System.loadLibrary("nod")
+        java.lang.System.load(OthermBuild.gameLibrary(this).absolutePath)
+    }
+    override fun getMainSharedObject(): String = OthermBuild.gameLibrary(this).absolutePath
 
     override fun createSDLSurface(context: Context): SDLSurface = OthermSurface(context)
 
@@ -182,7 +190,9 @@ class OthermActivity : SDLActivity() {
             val a = instance ?: return
             a.startActivity(Intent(a, OthermRestartActivity::class.java)
                 .putExtra(OthermRestartActivity.EXTRA_PID, android.os.Process.myPid())
-                .putExtra(OthermRestartActivity.EXTRA_GAME, Intent(a.intent))
+                // A new launch id: the crash guard would take the old one for a crashed game starting by itself.
+                .putExtra(OthermRestartActivity.EXTRA_GAME, NebulosCrashGuard.stamp(Intent(a.intent), OthermCore.id,
+                    a.intent.getStringExtra(NebulosCrashGuard.EXTRA_TITLE) ?: OthermCore.GAME_TITLE))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
