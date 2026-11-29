@@ -1,6 +1,7 @@
-core-oracles builds oracles-decomp (GPL-3.0, https://github.com/kirby-letsgo/oracles-decomp), which rewrites the two games natively in C from the
-community disassembly (https://github.com/Drenn1/oracles-disasm). It vendors xBRZ (GPL-3.0), hqx (LGPL-2.1), Lua 5.4.9 (MIT), Clay (zlib), stb
-(public domain) and the VT323 font (SIL OFL 1.1); its folders' README files list their changes. SDL (zlib licence) comes from :recomp-common.
+core-oracles builds the engine of oracles-decomp (GPL-3.0, https://github.com/kirby-letsgo/oracles-decomp), without its rewritten game code. Its
+translator for the device follows that project's tools/transliterate.py; addresses and symbol names come from the community disassembly
+(https://github.com/Drenn1/oracles-disasm). TinyCC (LGPL-2.1) is in its own library, liborabuild.so. It vendors xBRZ (GPL-3.0), hqx (LGPL-2.1),
+Lua 5.4.9 (MIT), Clay (zlib), stb (public domain) and the VT323 font (SIL OFL 1.1). SDL (zlib licence) comes from :recomp-common.
 
-No ROM, graphics, sound or game data is included: the port reads them from the player's own ROM.
+No ROM, game code, graphics, sound or game data is included: the game is built on the device from the player's own ROM.
 The Legend of Zelda: Oracle of Ages and Oracle of Seasons are (c) Nintendo / Capcom; this project is not affiliated with or endorsed by them.

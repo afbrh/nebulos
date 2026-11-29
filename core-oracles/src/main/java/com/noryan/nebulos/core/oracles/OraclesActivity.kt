@@ -56,13 +56,15 @@ class OraclesActivity : SDLActivity() {
         Thread({ prepare(h, rom, title) }, "oracles-prepare").start()
     }
 
-    /** Off the main thread: check the ROM and set up the folders, then release SDL's thread. */
+    /** Off the main thread: check the ROM, set up the folders and build the game if needed, then release SDL's thread. */
     private fun prepare(h: NebulosCoreHost.Hooks, rom: String, title: String) {
         // on failure SDL's thread stays parked in getArguments: the game never starts
         fun fail(msg: String) { ui.post { h.error(title, msg, fatal = true) } }
         try {
-            val g = OraclesFiles.prepare(this, File(rom))
+            java.lang.System.loadLibrary("orabuild")
+            val g = OraclesFiles.prepare(this, File(rom)) { ui.post { h.setLoadingText("First launch: building $title from your ROM") } }
             env("NEBULOS_ORACLES_SAVES", g.saves.absolutePath)
+            env("NEBULOS_ORACLES_MODULE", g.module.absolutePath)
             game = g
             session.game = g
             ready.countDown()

@@ -145,5 +145,6 @@ build (recomp-common), NDK 28.2.13676358, CMake 3.31.6. No game code is built: t
 ## oracles-decomp (core-oracles), added 2026-11-29
 
 `../oracles-src` = https://github.com/kirby-letsgo/oracles-decomp at 3744aaf (GPL-3.0), branch `nebulos-local` (local commits, never pushed; push URL
-disabled); its `ref/oracles-disasm` submodule is not needed. Local changes are in `core-oracles/patches` (apply with `git am` on 3744aaf). SDL3 is
+disabled); its `ref/oracles-disasm` submodule is not needed. Local changes are in `core-oracles/patches` (apply with `git am` on 3744aaf). The app is
+built WITHOUT the game code: the device translates the user's ROM and compiles it with TinyCC (`../ph-src/third_party/tinycc`). SDL3 is
 Nebulos' static build (recomp-common), NDK 28.2.13676358, CMake 3.31.6.

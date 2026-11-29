@@ -8,8 +8,6 @@ import android.os.Process
 import android.os.SystemClock
 import com.noryan.nebulos.api.OptionCycleSupport
 import com.noryan.nebulos.api.Pad
-import com.noryan.nebulos.api.SecondToggleOptionSupport
-import com.noryan.nebulos.api.ToggleOptionSupport
 import com.noryan.nebulos.api.menu.CoreSessionBase
 import com.noryan.nebulos.recomp.RecompInput
 import com.noryan.recompsdl.RecompPad
@@ -20,11 +18,11 @@ import java.io.File
  * [com.noryan.nebulos.api.CoreSession] of the Oracles core (own process). The game is held while the menu is open; save states are the port's own,
  * copied between a folder of the game's and the shared Nebulos state folder.
  *
- * Controls: buttons go to the SDL virtual controller by position (A is A, B is B). Start and Select are the game's. With "X/Y Items" on, X and Y
- * hold an item each (open the inventory, then press X or Y on an item). Holding R2 fast-forwards. The left stick moves like the D-pad.
+ * Controls: buttons go to the SDL virtual controller by position (A is A, B is B). Start and Select are the game's. Holding R2 fast-forwards.
+ * The left stick moves like the D-pad.
  */
 class OraclesSession(private val activity: Activity, context: Context, romPath: String) :
-    CoreSessionBase(context, "oracles", romPath), OptionCycleSupport, ToggleOptionSupport, SecondToggleOptionSupport {
+    CoreSessionBase(context, "oracles", romPath), OptionCycleSupport {
     private val main = Handler(Looper.getMainLooper())
     private val prefs = activity.getSharedPreferences("oracles", Context.MODE_PRIVATE)
     private val stick = FloatArray(4)   // left stick up/down/left/right
@@ -32,22 +30,14 @@ class OraclesSession(private val activity: Activity, context: Context, romPath: 
 
     private val fourThree get() = prefs.getBoolean(FOUR_THREE, true)
 
-    /** Once the game's library is loaded, and after a change in the menu. */
-    fun applySettings() = call { NebulosBridge.configure(fourThree, if (toggleValue()) 4 else 2, secondToggleValue()) }
+    /** Once the game's library is loaded, and after a change in the menu. The port's item slots and fast text are not in this build. */
+    fun applySettings() = call { NebulosBridge.configure(fourThree, 2, false) }
 
     // ---- menu rows ----
     override val optionLabel = "View"
     override fun optionValue() = if (fourThree) "4:3" else "Original"
     override fun cycleOption(): Boolean { prefs.edit().putBoolean(FOUR_THREE, !fourThree).apply(); applySettings(); return true }
     override fun cycleOptionBack(): Boolean = cycleOption()
-
-    override val toggleLabel = "X/Y Items"
-    override fun toggleValue() = prefs.getBoolean(ITEMS, false)
-    override fun toggle(): Boolean { prefs.edit().putBoolean(ITEMS, !toggleValue()).apply(); applySettings(); return true }
-
-    override val secondToggleLabel = "Fast Text"
-    override fun secondToggleValue() = prefs.getBoolean(FAST_TEXT, false)
-    override fun secondToggle(): Boolean { prefs.edit().putBoolean(FAST_TEXT, !secondToggleValue()).apply(); applySettings(); return true }
 
     // ---- pause, states, close ----
     override fun pause() { releaseAll(); call { NebulosBridge.setMenuOpen(true) } }
@@ -140,8 +130,6 @@ class OraclesSession(private val activity: Activity, context: Context, romPath: 
     private companion object {
         const val TAG = "OraclesSession"
         const val FOUR_THREE = "view_4_3"
-        const val ITEMS = "xy_items"
-        const val FAST_TEXT = "fast_text"
         const val STATE_TIMEOUT_MS = 8000L
     }
 }

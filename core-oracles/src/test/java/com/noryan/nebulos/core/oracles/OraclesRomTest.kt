@@ -11,6 +11,7 @@ class OraclesRomTest {
         val rom = ByteArray(64) { it.toByte() }
         assertEquals("ages-eu", OraclesRom.game(rom, mapOf(OraclesRom.sha1(rom) to "ages-eu")))
         assertNull(OraclesRom.game(rom))
+        assertEquals(setOf("ages", "seasons"), OraclesRom.KNOWN.values.toSet())
         assertEquals("Oracle of Ages", OraclesRom.title("ages-eu"))
         assertEquals("Oracle of Seasons", OraclesRom.title("seasons"))
     }

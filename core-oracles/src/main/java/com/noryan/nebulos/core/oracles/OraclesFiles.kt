@@ -1,27 +1,32 @@
 package com.noryan.nebulos.core.oracles
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.util.Log
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.recomp.RecompSaveData
+import org.oracles.GameBuilder
 import java.io.File
 
 /**
- * The port's data folder (`files/oracles`): one folder per game (`ages`, `seasons`, `ages-eu`, `seasons-eu`) with the port's copy of that ROM's
- * data, its states and its logs. The battery saves are in `_Nebulos/oracles-core/saves/<game>/sram.sav` (linked as `saves`).
+ * The port's data folder (`files/oracles`): one folder per game (`ages`, `seasons`) with the game built from the user's ROM (`libgame.so`), the
+ * port's copy of the ROM, its states and its logs. The battery saves are in `_Nebulos/oracles-core/saves/<game>/sram.sav` (linked as `saves`).
  */
 object OraclesFiles {
     private const val TAG = "OraclesFiles"
     private const val SRAM_SIZE = 8192L
 
-    class Game(val id: String, val rom: File, val data: File, val saves: File)
+    class Game(val id: String, val rom: File, val data: File, val saves: File, val module: File)
     class Failure(message: String) : Exception(message)
 
     fun dataDir(ctx: Context): File = File(ctx.filesDir, "oracles").also { it.mkdirs() }
 
-    /** Checks the ROM and sets up the folders; the port itself reads the ROM into its cache. Blocking. */
-    fun prepare(ctx: Context, romFile: File): Game {
+    /**
+     * Checks the ROM, sets up the folders and, the first time (and after an app update or a new ROM file), builds the game from the ROM. Blocking; the
+     * library `orabuild` must be loadable in this process. [building] is told before a build starts.
+     */
+    fun prepare(ctx: Context, romFile: File, building: () -> Unit): Game {
         if (!romFile.isFile) throw Failure("The ROM was not found:\n${romFile.path}")
         if (romFile.length() > MAX_ROM) throw Failure(OraclesRom.REFUSAL)
         val id = OraclesRom.game(romFile.readBytes()) ?: throw Failure(OraclesRom.REFUSAL)
@@ -29,7 +34,43 @@ object OraclesFiles {
         val saves = RecompSaveData.link(ctx, "oracles", data, sub = "saves", linkName = "saves")
             ?: File(data, "saves").also { it.mkdirs(); Log.w(TAG, "saves link failed: saves stay in ${it.path}") }
         importEmulatorSave(ctx, romFile, File(saves, "$id/sram.sav"))
-        return Game(id, romFile, data, saves)
+        val module = File(data, "$id/libgame.so")
+        val stamp = File(data, "$id/built-for.txt")
+        val want = "${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}:${romFile.length()}:${romFile.lastModified()}:${romFile.path}"
+        if (!module.isFile || stamp.takeIf { it.isFile }?.readText() != want) {
+            building()
+            stamp.delete()
+            build(ctx, id, romFile, module)
+            stamp.writeText(want)
+        }
+        return Game(id, romFile, data, saves, module)
+    }
+
+    private fun build(ctx: Context, id: String, rom: File, module: File) {
+        val assets = File(ctx.cacheDir, "oraclesbuild")
+        assets.deleteRecursively()
+        unpack(ctx.assets, "oraclesbuild", assets)
+        module.parentFile?.mkdirs()
+        module.delete()
+        val engine = File(ctx.applicationInfo.nativeLibraryDir, "liboracles_main.so")
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val error = try {
+            GameBuilder.build(rom.path, File(assets, "plan/$id.plan").path, File(assets, "include").path, engine.path, File(assets, "game.c").path, module.path)
+        } finally {
+            assets.deleteRecursively()
+        }
+        if (error != null || !module.isFile) throw Failure(error ?: "The game could not be built.")
+        Log.i(TAG, "game built in ${android.os.SystemClock.elapsedRealtime() - t0} ms (${module.length()} bytes)")
+    }
+
+    private fun unpack(am: AssetManager, from: String, to: File) {
+        val names = am.list(from).orEmpty()
+        if (names.isNotEmpty()) {
+            to.mkdirs()
+            for (n in names) unpack(am, "$from/$n", File(to, n))
+        } else {
+            am.open(from).use { i -> to.outputStream().use { o -> i.copyTo(o) } }
+        }
     }
 
     /** Once, when this game has no save here yet: a copy of the save the emulator core (since removed) left for the same ROM file. It is only read. */
