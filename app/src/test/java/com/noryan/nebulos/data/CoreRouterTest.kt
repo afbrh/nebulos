@@ -180,6 +180,13 @@ class CoreRouterTest {
         assertNull(CoreRouter.choose(System.NDS, "Some Other DS Game", null, null, null, ds))
     }
 
+    @Test fun bothOracleGamesGoToTheirPort() {
+        val gbc = listOf(Fake("oracles", "Oracles", setOf(System.GBC)))
+        assertEquals("oracles", CoreRouter.choose(System.GBC, "The Legend of Zelda - Oracle of Ages", null, null, null, gbc)!!.id)
+        assertEquals("oracles", CoreRouter.choose(System.GBC, "The Legend of Zelda - Oracle of Seasons", null, null, null, gbc)!!.id)
+        assertNull(CoreRouter.choose(System.GBC, "Some Other Game Boy Game", null, null, null, gbc))
+    }
+
     @Test fun primeRemasteredAndPrime4EachGoToTheirOwnPort() {
         val switch = listOf(Fake("mpr", "PrimeRecomp", setOf(System.SWITCH)), Fake("mp4", "Prime 4 runtime", setOf(System.SWITCH)))
         assertEquals("mpr", CoreRouter.choose(System.SWITCH, "Metroid Prime Remastered", null, null, null, switch)!!.id)

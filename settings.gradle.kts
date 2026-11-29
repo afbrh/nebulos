@@ -168,3 +168,7 @@ if (want("ph")) include(":recomp-common", ":core-ph")
 // :core-st (Nintendo DS, The Legend of Zelda: Spirit Tracks): spirit-tracks-recomp (../st-src, local branch nebulos-local, never pushed), built by CMake
 // from the module. No game code in the app: the game is built on the device from the user's ROM. See core-st/README-st.md.
 if (want("st")) include(":recomp-common", ":core-st")
+
+// :core-oracles (Game Boy Color, Oracle of Ages and Oracle of Seasons): oracles-decomp (../oracles-src, local branch nebulos-local, never pushed), built by
+// CMake from the module. No game data in the app: the port reads it from the user's ROM. See core-oracles/README-oracles.md.
+if (want("oracles")) include(":recomp-common", ":core-oracles")

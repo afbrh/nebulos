@@ -23,6 +23,7 @@
 -keep class com.noryan.recompsdl.** { *; }
 -keep class com.phrecomp.ph.** { *; }   # :core-ph: its native code binds these by exact name
 -keep class com.strecomp.st.** { *; }   # :core-st: the same
+-keep class org.oracles.** { *; }   # :core-oracles: the same
 # Looked up by name from native code (FindClass), with no Java reference R8 could see: some native initialisers ask for kotlin/Pair.
 -keep class kotlin.Pair { *; }
 -keep class androidx.core.util.Pair { *; }

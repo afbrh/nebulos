@@ -1,0 +1,545 @@
+From a878d6dbc02f044141fdfafdabec67b7ffbdf471 Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 14:44:25 -0600
+Subject: [PATCH] Nebulos: build as an embedded core, with a 4:3 view
+
+Static SDL3 and virtual pad from the host app; its menu holds the game and asks for states; its few settings; saves in
+its shared folder; no on-screen controls, second screen, save sync or any network request.
+
+4:3: a 192-pixel view, 16 pixels of the surrounding rooms each side; the X and Y item boxes sit at the status bar's
+ends; beside pictures with no room to show, flat edge colours carry on and detailed edges leave black.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt         |  18 +++++++
+ src/gui/settings.c     |   2 +-
+ src/platform/app.c     | 104 +++++++++++++++++++++++++++++++++++++++--
+ src/platform/nebulos.c |  45 ++++++++++++++++++
+ src/platform/nebulos.h |  14 ++++++
+ src/sync/http_none.c   |  13 ++++++
+ src/ui/settings.c      |   4 +-
+ src/ui/settings.h      |   2 +-
+ src/ui/ui.h            |   1 +
+ src/wide/wide.c        |  48 +++++++++++++++++--
+ src/wide/wide.h        |   3 +-
+ 11 files changed, 242 insertions(+), 12 deletions(-)
+ create mode 100644 src/platform/nebulos.c
+ create mode 100644 src/platform/nebulos.h
+ create mode 100644 src/sync/http_none.c
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ef3bf69..e8ff692 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -35,6 +35,15 @@ string(REGEX REPLACE "^v" "" ORACLES_VERSION_NUMBER "${ORACLES_VERSION}")
+ set(ORACLES_APP_DEFS ORACLES_NATIVE=1 ORACLES_SYNC_URL="${ORACLES_SYNC_URL}" ORACLES_VERSION="${ORACLES_VERSION_NUMBER}" ORACLES_RELEASES="${ORACLES_RELEASES}")
+ 
+ macro(oracles_fetch_sdl)
++ # Nebulos links its own static SDL3 build (NEBULOS_SDL3_STATIC = its install folder); otherwise it is downloaded.
++ if(NEBULOS_SDL3_STATIC)
++  add_library(SDL3::SDL3-static STATIC IMPORTED GLOBAL)
++  set_target_properties(SDL3::SDL3-static PROPERTIES
++    IMPORTED_LOCATION ${NEBULOS_SDL3_STATIC}/lib/libSDL3.a
++    INTERFACE_INCLUDE_DIRECTORIES ${NEBULOS_SDL3_STATIC}/include
++    INTERFACE_LINK_LIBRARIES "android;log;dl;m;GLESv1_CM;GLESv2;OpenSLES")
++  set(ORACLES_SDL_TARGET SDL3::SDL3-static)
++ else()
+   include(FetchContent)
+   set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+   set(SDL_STATIC ON CACHE BOOL "" FORCE)
+@@ -44,6 +53,7 @@ macro(oracles_fetch_sdl)
+     URL_HASH SHA256=7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68)
+   FetchContent_MakeAvailable(SDL3)
+   set(ORACLES_SDL_TARGET SDL3::SDL3-static)
++ endif()
+ endmacro()
+ 
+ file(GLOB_RECURSE ORACLES_GAME_SRC CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/game/*.c")
+@@ -144,6 +154,8 @@ target_include_directories(oraclessync PUBLIC src)
+ if(WIN32)
+   target_sources(oraclessync PRIVATE src/sync/http_winhttp.c)
+   target_link_libraries(oraclessync PUBLIC winhttp)
++elseif(ANDROID AND NEBULOS_VPAD_SOURCE)
++  target_sources(oraclessync PRIVATE src/sync/http_none.c)   # Nebulos: this build makes no network requests
+ elseif(ANDROID)
+   target_sources(oraclessync PRIVATE src/sync/http_android.c)
+ else()
+@@ -222,6 +234,12 @@ if(ANDROID)
+   target_link_libraries(main oraclesnative oraclesgui oraclessync oracleswide oraclesmods ${ORACLES_SDL_TARGET} log)
+   target_compile_definitions(main PRIVATE ${ORACLES_APP_DEFS})
+   set_target_properties(main PROPERTIES LINKER_LANGUAGE CXX)
++  if(NEBULOS_VPAD_SOURCE)  # Nebulos: embedded in its app, with its menu and virtual gamepad; a library name of its own
++    target_sources(main PRIVATE src/platform/nebulos.c ${NEBULOS_VPAD_SOURCE})
++    target_compile_definitions(main PRIVATE ORACLES_NEBULOS=1)
++    set_target_properties(main PROPERTIES OUTPUT_NAME oracles_main)
++    target_link_options(main PRIVATE -Wl,-u,JNI_OnLoad -Wl,-z,max-page-size=16384)
++  endif()
+   return()
+ endif()
+ 
+diff --git a/src/gui/settings.c b/src/gui/settings.c
+index d21e8a8..060072d 100644
+--- a/src/gui/settings.c
++++ b/src/gui/settings.c
+@@ -41,7 +41,7 @@ static Clay_String value_of(const Settings *s, const char *sync_label, int r, in
+   case SET_ITEM_HUD_LAYOUT: return gui_str("< %s >", s->split_item_hud ? "Status bar" : "Controller");
+   case SET_HOLDABLE_ITEMS: return gui_str("< %d >", s->holdable_items);
+   case SET_SCREEN: return gui_str("< %s >", filter_labels[s->filter]);
+-  case SET_WIDESCREEN: return gui_str("< %s >", s->widescreen == WIDE_16_10 ? "16:10" : s->widescreen == WIDE_16_9 ? "16:9" : "Off");
++  case SET_WIDESCREEN: return gui_str("< %s >", s->widescreen == WIDE_16_10 ? "16:10" : s->widescreen == WIDE_16_9 ? "16:9" : s->widescreen == WIDE_4_3 ? "4:3" : "Off");
+   case SET_SCALE: return gui_str("< %s >", s->fill ? "Fill" : "Pixel");
+   case SET_COLOURS: return gui_str("< %s >", s->gbc_colours ? "GBC" : "Vivid");
+   case SET_FF_SPEED: return gui_str("< %dx >", s->ff_speed);
+diff --git a/src/platform/app.c b/src/platform/app.c
+index 6b44a10..f554bff 100644
+--- a/src/platform/app.c
++++ b/src/platform/app.c
+@@ -14,6 +14,9 @@
+ //   --frames N exits after N frames (tests run the app under SDL_VIDEO_DRIVER=dummy).
+ #include <SDL3/SDL.h>
+ #include <SDL3/SDL_main.h>
++#ifdef ORACLES_NEBULOS
++#include "platform/nebulos.h"
++#endif
+ #include "core/gb.h"
+ #include "core/sha1.h"
+ #include "hw/render.h"
+@@ -438,11 +441,19 @@ static bool slot_undo(const char *dir, int slot) {
+   return ok;
+ }
+ 
++#ifdef ORACLES_NEBULOS
++static char nebulos_sav[1300];  // the running game's battery save, in the folder NEBULOS_ORACLES_SAVES names
++#endif
++
+ static bool slot_save(GB *gb, const char *dir, int slot, const uint8_t *rgb) {
+   char path[1300];
+   // Flush normal saves first: this state is the newer, complete snapshot of the same progress.
++#ifdef ORACLES_NEBULOS
++  save_sram(gb, nebulos_sav);
++#else
+   snprintf(path, sizeof path, "%s/sram.sav", dir);
+   save_sram(gb, path);
++#endif
+   slot_path(path, sizeof path, dir, slot, "");
+   if (slot != SLOT_AUTO) slot_keep_undo(dir, slot);
+   if (!oracles_save_boot_state(gb, path)) return false;
+@@ -638,7 +649,8 @@ static void apply_window_settings(SDL_Window *win) {
+ }
+ 
+ static int picture_width(void) {
+-  return settings.widescreen == WIDE_16_10 ? UI_W_16_10 : settings.widescreen == WIDE_16_9 ? WIDE_W : FB_W;
++  return settings.widescreen == WIDE_16_10 ? UI_W_16_10 : settings.widescreen == WIDE_16_9 ? WIDE_W
++       : settings.widescreen == WIDE_4_3 ? UI_W_4_3 : FB_W;
+ }
+ 
+ // Turning widescreen on or off reshapes a desktop window to the new picture at its current scale.
+@@ -689,8 +701,33 @@ static void portable_switched(void) {
+   toast_action = "Restart";
+ }
+ 
++#ifdef ORACLES_NEBULOS
++// What Nebulos fixes and what its menu chooses; the port's own settings screen is not offered. The buttons are the
++// handheld's by position (A right, B bottom, X top, Y left), and the port's pause and state buttons are Nebulos'.
++static void nebulos_settings(void) {
++  settings.fullscreen = true;
++  settings.filter = FILTER_SHARP;
++  settings.fill = true;
++  settings.widescreen = nebulos_view_4_3() ? WIDE_4_3 : WIDE_OFF;
++  settings.dim_sides = false;
++  settings.holdable_items = nebulos_item_buttons();
++  settings.extra_item_hud = true;
++  settings.split_item_hud = false;
++  settings.dual_screen = settings.haptics = settings.portable = false;
++  settings.d1_randomizer = settings.essence_tracker = false;
++  settings.fast_text = nebulos_fast_text();
++  settings.pad_style = STYLE_NINTENDO;
++  bindings_default(&settings.bindings);
++  settings.bindings.pad[ACT_A] = SDL_GAMEPAD_BUTTON_EAST;
++  settings.bindings.pad[ACT_B] = SDL_GAMEPAD_BUTTON_SOUTH;
++  settings.bindings.pad[ACT_ITEM_X] = SDL_GAMEPAD_BUTTON_NORTH;
++  settings.bindings.pad[ACT_ITEM_Y] = SDL_GAMEPAD_BUTTON_WEST;
++  settings.bindings.pad[ACT_PAUSE] = settings.bindings.pad[ACT_SAVE_STATE] = settings.bindings.pad[ACT_LOAD_STATE] = NO_BINDING;
++}
++#endif
++
+ static void apply_game_settings(void) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(ORACLES_NEBULOS)
+   companion_set_enabled(settings.dual_screen);
+ #endif
+   features.fast_text = settings.fast_text;
+@@ -788,6 +825,9 @@ static bool menu_finger_down;
+ 
+ static void touch_event(const SDL_Event *ev) {
+   touch_pressed = touch_released = 0;
++#ifdef ORACLES_NEBULOS
++  return;  // a handheld with buttons: no on-screen controls
++#endif
+   if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode != SDL_SCANCODE_AC_BACK)) {
+     touch_on = false;
+     memset(fingers, 0, sizeof fingers);
+@@ -933,7 +973,9 @@ static SDL_Rect update_frame_layout(SDL_Renderer *ren, int pic_w) {
+   int w = pic_w, h = FB_H;
+   SDL_GetCurrentRenderOutputSize(ren, &w, &h);
+   SDL_Rect safe = {0, 0, w, h};
++#ifndef ORACLES_NEBULOS  // the handheld's screen has nothing to keep clear of: the picture takes all of it
+   SDL_GetRenderSafeArea(ren, &safe);
++#endif
+   touch_layout(&layout, w, h, (UiRect){safe.x, safe.y, safe.w, safe.h}, touch_on, settings.holdable_items - 2, settings.fill, pic_w);
+   static int logged_w, logged_h, logged_scale;
+   if (w != logged_w || h != logged_h || layout.scale != logged_scale) {
+@@ -1098,6 +1140,7 @@ static void show_game(SDL_Renderer *ren, const GBSample *sample, const uint8_t *
+     o.slot_item[HUD_B] = features_hud_item(paused_game.gb, wInventoryB);
+     o.slot_item[HUD_A] = features_hud_item(paused_game.gb, wInventoryA);
+   }
++  o.four_three = settings.widescreen == WIDE_4_3;
+   hud_glyphs(o.glyph, diamond_order);
+   if (!settings.widescreen) {
+     memcpy(pic, rgb, FB_W * FB_H * 3);
+@@ -2275,6 +2318,18 @@ static GameEnd run_game(SDL_Window *win, SDL_Renderer *ren, SDL_Texture *tex, co
+   wide_npcs_reset();
+   char sav[1300];
+   snprintf(sav, sizeof sav, "%s/sram.sav", dir);
++#ifdef ORACLES_NEBULOS
++  const char *saves = getenv("NEBULOS_ORACLES_SAVES");
++  if (saves) {
++    snprintf(sav, sizeof sav, "%s/%s", saves, gs->game);
++    SDL_CreateDirectory(sav);
++    snprintf(sav, sizeof sav, "%s/%s/sram.sav", saves, gs->game);
++  }
++  snprintf(nebulos_sav, sizeof nebulos_sav, "%s", sav);
++  char states[1200];  // where a state for Nebulos' menu passes through (as slot 1 of a folder of its own)
++  snprintf(states, sizeof states, "%s/nebulos", dir);
++  SDL_CreateDirectory(states);
++#endif
+   load_sram(gb, sav);
+ 
+   char title[64];
+@@ -2347,11 +2402,17 @@ static GameEnd run_game(SDL_Window *win, SDL_Renderer *ren, SDL_Texture *tex, co
+   playing = gs->game;
+ 
+   for (bool running = end != GAME_FAILED; running && !gb->hung;) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(ORACLES_NEBULOS)
+     uint8_t companion_glyphs[HUD_SLOTS];
+     hud_glyphs(companion_glyphs, NULL);
+     if (companion_update(gb, !ages, mode == MODE_PLAY && boot.phase == BOOT_OFF, companion_glyphs))
+       item_buttons_store(dir);
++#endif
++#ifdef ORACLES_NEBULOS
++    if (nebulos_take_settings()) { nebulos_settings(); apply_game_settings(); }
++    if (nebulos_held() && mode == MODE_PLAY) {
++      release_item_buttons(gb); mode = MODE_PAUSING; park_from = frames; live_joy = 0; boot.phase = BOOT_OFF;
++    }
+ #endif
+     test_keys();
+     SyncResult synced;
+@@ -2371,6 +2432,9 @@ static GameEnd run_game(SDL_Window *win, SDL_Renderer *ren, SDL_Texture *tex, co
+       }
+       if (ev.type == SDL_EVENT_GAMEPAD_ADDED) { SDL_OpenGamepad(ev.gdevice.which); continue; }
+       if (ev.type == SDL_EVENT_KEY_DOWN && window_key(win, &ev.key)) continue;
++#ifdef ORACLES_NEBULOS
++      if (mode == MODE_PAUSED) continue;  // Nebulos' menu is the pause menu
++#endif
+       if (mode == MODE_PAUSED) {
+         UiButton b;
+         if (!menu_button(&ev, &b) || (ev.type == SDL_EVENT_KEY_DOWN && ev.key.repeat)) continue;
+@@ -2490,6 +2554,25 @@ static GameEnd run_game(SDL_Window *win, SDL_Renderer *ren, SDL_Texture *tex, co
+       undo_slot = -1;
+     }
+ 
++#ifdef ORACLES_NEBULOS
++    if (mode == MODE_PAUSED) {
++      NebulosRequest want = nebulos_request();
++      if (want == NEBULOS_SAVE) nebulos_done(parked && slot_save(gb, states, 0, paused_rgb));
++      else if (want == NEBULOS_LOAD) {
++        bool ok = slot_load(gb, states, 0);
++        if (ok) parked = true;
++        nebulos_done(ok);
++      }
++      if (!nebulos_held()) {
++        mode = MODE_PLAY;
++        if (audio) SDL_ResumeAudioStreamDevice(audio);
++        continue;
++      }
++      present(ren, tex, paused_rgb);
++      oracles_frame_wait();
++      continue;
++    }
++#endif
+     if (mode == MODE_PAUSED) {
+       pause_ui.menu = &pause;
+       pause_ui.tap = GUI_NONE;
+@@ -2590,7 +2673,7 @@ static GameEnd run_game(SDL_Window *win, SDL_Renderer *ren, SDL_Texture *tex, co
+     if (frames % 600 == 0) save_sram(gb, sav);
+     if (gs->max_frames && frames >= gs->max_frames) running = false;
+   }
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) && !defined(ORACLES_NEBULOS)
+   companion_clear();
+ #endif
+   if (gb->hung) {
+@@ -2675,8 +2758,12 @@ int main(int argc, char **argv) {
+ #ifdef __ANDROID__
+   stderr_to_logcat();
+   SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
++#ifdef ORACLES_NEBULOS
++  SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
++#else
+   SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait");
+   touch_on = true;
++#endif
+ #endif
+   // ORACLES_TOUCH=1 shows the overlay on desktop, with the mouse as a finger
+   if (getenv("ORACLES_TOUCH")) { touch_on = touch_mouse = true; SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1"); }
+@@ -2699,7 +2786,16 @@ int main(int argc, char **argv) {
+   snprintf(settings_path, sizeof settings_path, "%ssettings.ini", cache);
+   snprintf(app_cache, sizeof app_cache, "%s", cache);
+   sync_config_load(&sync_cfg, cache);
++#ifdef ORACLES_NEBULOS
++  memset(&sync_cfg, 0, sizeof sync_cfg);  // no save sync
++#endif
+   settings_reload(win);
++#ifdef ORACLES_NEBULOS
++  nebulos_take_settings();
++  nebulos_settings();
++  apply_window_settings(win);
++  apply_game_settings();
++#endif
+   update_start();
+   if (settings.widescreen && !file_exists(window_size)) fit_window_to_picture(win);
+ 
+diff --git a/src/platform/nebulos.c b/src/platform/nebulos.c
+new file mode 100644
+index 0000000..f493f9e
+--- /dev/null
++++ b/src/platform/nebulos.c
+@@ -0,0 +1,45 @@
++// Nebulos: see nebulos.h. The Java side is org.oracles.NebulosBridge.
++#include "platform/nebulos.h"
++#include <SDL3/SDL.h>
++#include <jni.h>
++
++static SDL_AtomicInt menu_open, request, result, settings_dirty;
++static SDL_AtomicInt view_4_3 = {1}, item_buttons = {2}, fast_text;
++
++bool nebulos_held(void) { return SDL_GetAtomicInt(&menu_open) || SDL_GetAtomicInt(&request) != NEBULOS_NONE; }
++NebulosRequest nebulos_request(void) { return (NebulosRequest)SDL_GetAtomicInt(&request); }
++void nebulos_done(bool ok) {
++  SDL_SetAtomicInt(&result, ok ? 1 : -1);
++  SDL_SetAtomicInt(&request, NEBULOS_NONE);
++}
++bool nebulos_take_settings(void) { return SDL_CompareAndSwapAtomicInt(&settings_dirty, 1, 0); }
++bool nebulos_view_4_3(void) { return SDL_GetAtomicInt(&view_4_3) != 0; }
++int nebulos_item_buttons(void) { return SDL_GetAtomicInt(&item_buttons); }
++bool nebulos_fast_text(void) { return SDL_GetAtomicInt(&fast_text) != 0; }
++
++#define BRIDGE(type, name) JNIEXPORT type JNICALL Java_org_oracles_NebulosBridge_##name
++
++BRIDGE(void, setMenuOpen)(JNIEnv *env, jclass c, jboolean open) { SDL_SetAtomicInt(&menu_open, open != JNI_FALSE); }
++
++static void ask(NebulosRequest r) {
++  SDL_SetAtomicInt(&result, 0);
++  SDL_SetAtomicInt(&request, r);
++}
++BRIDGE(void, saveState)(JNIEnv *env, jclass c) { ask(NEBULOS_SAVE); }
++BRIDGE(void, loadState)(JNIEnv *env, jclass c) { ask(NEBULOS_LOAD); }
++// Gives up on a request that was not taken in time.
++BRIDGE(void, cancelState)(JNIEnv *env, jclass c) { SDL_SetAtomicInt(&request, NEBULOS_NONE); }
++// 0 still going, 1 done, -1 failed.
++BRIDGE(jint, stateResult)(JNIEnv *env, jclass c) { return SDL_GetAtomicInt(&result); }
++
++BRIDGE(void, quit)(JNIEnv *env, jclass c) {
++  SDL_Event ev = {.type = SDL_EVENT_QUIT};
++  SDL_PushEvent(&ev);
++}
++
++BRIDGE(void, configure)(JNIEnv *env, jclass c, jboolean four_three, jint items, jboolean fast) {
++  SDL_SetAtomicInt(&view_4_3, four_three != JNI_FALSE);
++  SDL_SetAtomicInt(&item_buttons, items == 4 ? 4 : 2);
++  SDL_SetAtomicInt(&fast_text, fast != JNI_FALSE);
++  SDL_SetAtomicInt(&settings_dirty, 1);
++}
+diff --git a/src/platform/nebulos.h b/src/platform/nebulos.h
+new file mode 100644
+index 0000000..6a37b9d
+--- /dev/null
++++ b/src/platform/nebulos.h
+@@ -0,0 +1,14 @@
++#pragma once
++// Nebulos: the app that embeds this game owns the menu. It holds the game while its menu is open, asks for save states
++// and for the game to quit, and chooses the few settings it offers. Set from the app's threads, read by the game loop.
++#include <stdbool.h>
++
++typedef enum { NEBULOS_NONE, NEBULOS_SAVE, NEBULOS_LOAD } NebulosRequest;
++
++bool nebulos_held(void);               // the menu is open, or a state is waiting to be saved or loaded
++NebulosRequest nebulos_request(void);  // the state asked for, not yet done
++void nebulos_done(bool ok);            // its outcome
++bool nebulos_take_settings(void);      // true once after a setting changed
++bool nebulos_view_4_3(void);
++int nebulos_item_buttons(void);        // 2 (A and B) or 4 (X and Y hold items too)
++bool nebulos_fast_text(void);
+diff --git a/src/sync/http_none.c b/src/sync/http_none.c
+new file mode 100644
+index 0000000..a8a3600
+--- /dev/null
++++ b/src/sync/http_none.c
+@@ -0,0 +1,13 @@
++// Nebulos: no network. Save sync and update checks are never offered; this keeps them from reaching out at all.
++#include "sync/http.h"
++#include <stdio.h>
++#include <string.h>
++
++bool http_available(void) { return false; }
++
++bool http_request(const char *method, const char *url, const char *headers, const uint8_t *body, size_t size, HttpResponse *res) {
++  (void)method; (void)url; (void)headers; (void)body; (void)size;
++  memset(res, 0, sizeof *res);
++  snprintf(res->error, sizeof res->error, "no network in this build");
++  return false;
++}
+diff --git a/src/ui/settings.c b/src/ui/settings.c
+index f5b8e1b..bb26ebf 100644
+--- a/src/ui/settings.c
++++ b/src/ui/settings.c
+@@ -42,7 +42,7 @@ void settings_parse(Settings *s, const char *text) {
+       if (!strcmp(key, "volume")) { int v = atoi(value); if (v >= 0 && v <= 10) s->volume = v; }
+       else if (!strcmp(key, "fullscreen")) s->fullscreen = !strcmp(value, "on");
+       else if (!strcmp(key, "scale")) s->fill = !strcmp(value, "fill");
+-      else if (!strcmp(key, "widescreen")) s->widescreen = !strcmp(value, "16:10") ? WIDE_16_10 : !strcmp(value, "on") ? WIDE_16_9 : WIDE_OFF;
++      else if (!strcmp(key, "widescreen")) s->widescreen = !strcmp(value, "4:3") ? WIDE_4_3 : !strcmp(value, "16:10") ? WIDE_16_10 : !strcmp(value, "on") ? WIDE_16_9 : WIDE_OFF;
+       else if (!strcmp(key, "dim_sides")) s->dim_sides = !strcmp(value, "on");
+       else if (!strcmp(key, "gbc_colours")) s->gbc_colours = !strcmp(value, "on");
+       else if (!strcmp(key, "fast_text")) s->fast_text = !strcmp(value, "on");
+@@ -71,7 +71,7 @@ void settings_parse(Settings *s, const char *text) {
+ 
+ int settings_format(const Settings *s, char *out, size_t size) {
+   int n = snprintf(out, size, "volume=%d\nfullscreen=%s\nfilter=%s\nscale=%s\nwidescreen=%s\ndim_sides=%s\ngbc_colours=%s\nfast_text=%s\nfast_menus=%s\nfast_forward=%d\nquick_swap=%s\nholdable_items=%d\nextra_item_hud=%s\nhaptics=%s\ncontroller_style=%s\n",
+-                   s->volume, s->fullscreen ? "on" : "off", filter_keys[s->filter], s->fill ? "fill" : "pixel", s->widescreen == WIDE_16_10 ? "16:10" : s->widescreen == WIDE_16_9 ? "on" : "off", s->dim_sides ? "on" : "off", s->gbc_colours ? "on" : "off",
++                   s->volume, s->fullscreen ? "on" : "off", filter_keys[s->filter], s->fill ? "fill" : "pixel", s->widescreen == WIDE_4_3 ? "4:3" : s->widescreen == WIDE_16_10 ? "16:10" : s->widescreen == WIDE_16_9 ? "on" : "off", s->dim_sides ? "on" : "off", s->gbc_colours ? "on" : "off",
+                    s->fast_text ? "on" : "off", s->fast_menus ? "on" : "off", s->ff_speed, s->quick_swap ? "on" : "off", s->holdable_items, s->extra_item_hud ? "on" : "off",
+                    s->haptics ? "on" : "off", pad_style_keys[s->pad_style < STYLES ? s->pad_style : STYLE_AUTO]);
+   if (n < (int)size) n += snprintf(out + n, size - n, "item_hud_layout=%s\n", s->split_item_hud ? "bar" : "controller");
+diff --git a/src/ui/settings.h b/src/ui/settings.h
+index d1ae406..31d2412 100644
+--- a/src/ui/settings.h
++++ b/src/ui/settings.h
+@@ -11,7 +11,7 @@
+ typedef enum { FILTER_SHARP, FILTER_SCANLINES, FILTER_LCD, FILTER_CRT,
+                FILTER_XBRZ, FILTER_HQX, FILTERS } ScreenFilter;
+ 
+-typedef enum { WIDE_OFF, WIDE_16_10, WIDE_16_9, WIDE_MODES } WidescreenMode;
++typedef enum { WIDE_OFF, WIDE_16_10, WIDE_16_9, WIDE_4_3, WIDE_MODES } WidescreenMode;
+ 
+ typedef struct {
+   int volume;                   // 0..10
+diff --git a/src/ui/ui.h b/src/ui/ui.h
+index b615e7d..ffd0e03 100644
+--- a/src/ui/ui.h
++++ b/src/ui/ui.h
+@@ -10,6 +10,7 @@
+ #define UI_H 144
+ #define UI_ITEM_BAR_H 16
+ #define UI_W_16_10 230  // nearest even width at the original 144 lines
++#define UI_W_4_3 192    // 4:3 exactly at 144 lines
+ #define UI_GLYPH_W 8
+ #define UI_GLYPH_H 16
+ 
+diff --git a/src/wide/wide.c b/src/wide/wide.c
+index 2a6adcd..73939ea 100644
+--- a/src/wide/wide.c
++++ b/src/wide/wide.c
+@@ -814,6 +814,34 @@ static void center_compact_item_bar(const GBSample *s, uint8_t *rgb) {
+   }
+ }
+ 
++// 4:3, beside a picture with no room to show (a cutscene, a house, the title): where nearly every line of the
++// picture's edge is one flat colour, that colour carries on to the screen's edge; otherwise the side stays black.
++static void carry_flat_edges(const uint8_t *middle, const uint8_t *fill, int top, uint8_t *out) {
++  enum { SIDE = (UI_W_4_3 - FB_W) / 2, FLAT = 8 };
++  for (int right = 0; right < 2; right++) {
++    int flat = 0;
++    bool empty = true;
++    for (int y = top; y < FB_H && empty; y++) {
++      const uint8_t *side = out + ((size_t)y * UI_W_4_3 + (right ? SIDE + FB_W : 0)) * 3;
++      for (int x = 0; x < SIDE; x++)
++        if (memcmp(side + x * 3, fill, 3) && memcmp(side + x * 3, "\xff\xff\xff", 3)) { empty = false; break; }
++    }
++    if (!empty) continue;
++    for (int y = top; y < FB_H; y++) {
++      const uint8_t *edge = middle + ((size_t)y * FB_W + (right ? FB_W - FLAT : 0)) * 3;
++      int x = 1;
++      while (x < FLAT && !memcmp(edge, edge + x * 3, 3)) x++;
++      flat += x == FLAT;
++    }
++    if (flat * 10 < (FB_H - top) * 9) continue;
++    for (int y = top; y < FB_H; y++) {
++      const uint8_t *edge = middle + ((size_t)y * FB_W + (right ? FB_W - 1 : 0)) * 3;
++      uint8_t *side = out + ((size_t)y * UI_W_4_3 + (right ? SIDE + FB_W : 0)) * 3;
++      for (int x = 0; x < SIDE; x++) memcpy(side + x * 3, edge, 3);
++    }
++  }
++}
++
+ void wide_render(const GBSample *s, const WideOptions *o, uint8_t *out) {
+   static uint8_t middle[FB_W * FB_H * 3];
+   static Around a;
+@@ -851,10 +879,12 @@ void wide_render(const GBSample *s, const WideOptions *o, uint8_t *out) {
+   // picture that offers one is taken, so the first menu of a session does not start on the border
+   // colour and jump.
+   if (menu && (settled >= 2 || !menu_rgb_set) && menu_colour(middle, menu_rgb)) menu_rgb_set = true;
+-  const uint8_t *fill = menu && menu_rgb_set ? menu_rgb : o->border;
+-  int viewport = o->compact ? UI_W_16_10 : WIDE_W;
++  static const uint8_t black[3];
++  const uint8_t *fill = menu && menu_rgb_set ? menu_rgb : o->four_three ? black : o->border;
++  int viewport = o->four_three ? UI_W_4_3 : o->compact ? UI_W_16_10 : WIDE_W;
+   int side = (viewport - FB_W) / 2;
+-  bool four_on_top = o->extra_slots == 2 || (o->extra_slots == 4 && o->split_item_hud && icons.show && !menu);
++  // 4:3 has no room to slide the bar along: it stays centred, and the extra slots hang at its two ends (below).
++  bool four_on_top = !o->four_three && (o->extra_slots == 2 || (o->extra_slots == 4 && o->split_item_hud && icons.show && !menu));
+   // The dungeon HUD puts key × count above three money digits. Identify the actual
+   // drawn tiles so transitions and Subrosia's ore-chunk display keep their native artwork.
+   int money_x = 0;
+@@ -925,6 +955,18 @@ void wide_render(const GBSample *s, const WideOptions *o, uint8_t *out) {
+     }
+     memcpy(row + side * 3, middle + (size_t)y * FB_W * 3, FB_W * 3);
+   }
++  if (o->four_three && !menu) carry_flat_edges(middle, fill, bar_shown ? STATUS_BAR_LINES : 0, out);
+   if (o->compact && o->extra_slots == 4 && four_on_top && bar_shown) center_compact_item_bar(s, out);
+   if (o->extra_slots == 4 && bar_shown) draw_six_hud(s, o, &icons, out, viewport);
++  if (o->four_three && o->extra_slots == 2 && bar_shown && icons.show) {
++    // X on the left and Y on the right, each the narrow view's tab: as wide as the strip of room beside the bar.
++    static uint8_t strip[WIDE_STRIP_W * FB_H * 3];
++    for (int e = 0; e < 2; e++) {
++      // (an empty slot is only its letter in the bar: no tab hanging over the room)
++      int height = !icons.on[e] ? STATUS_BAR_LINES : icons.count[e] >= 0 ? STRIP_COUNT_H : STRIP_H;
++      draw_side_slot(s, o, &icons, e, e, false, 0, strip);
++      for (int y = 0; y < height; y++)
++        memcpy(out + ((size_t)y * viewport + (e ? viewport - WIDE_STRIP_W : 0)) * 3, strip + y * WIDE_STRIP_W * 3, WIDE_STRIP_W * 3);
++    }
++  }
+ }
+diff --git a/src/wide/wide.h b/src/wide/wide.h
+index 1c90133..02570db 100644
+--- a/src/wide/wide.h
++++ b/src/wide/wide.h
+@@ -34,12 +34,13 @@ typedef struct {
+   const uint8_t *diamond_order; // slots at top, left, bottom, right, L, R (NULL: Nintendo order)
+   bool split_item_hud;          // widescreen six-slot layout using the four-item status bar
+   const uint8_t *rupee_tile;    // native HUD tile, 8x8 in Game Boy 2bpp format
++  bool four_three;              // 4:3 viewport: 16 pixels of the room each side; X and Y sit in the bar's two ends
+ } WideOptions;
+ 
+ void wide_narrow_status_bar(const GBSample *s, const WideOptions *o, uint8_t *rgb);
+ void wide_narrow_six_hud(const GBSample *s, const WideOptions *o, uint8_t *rgb);
+ 
+-// out: (compact ? UI_W_16_10 : WIDE_W) x FB_H RGB24.
++// out: (four_three ? UI_W_4_3 : compact ? UI_W_16_10 : WIDE_W) x FB_H RGB24.
+ void wide_render(const GBSample *s, const WideOptions *o, uint8_t *out);
+ enum { WIDE_STRIP_W = 16, WIDE_BOX_W = 38 };
+ // Four extra slots across the original width, above the native status bar.
+-- 
+2.54.0 (Apple Git-157)
+
