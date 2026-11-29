@@ -164,3 +164,7 @@ if (want("otherm")) include(":recomp-common", ":core-otherm")
 // :core-ph (Nintendo DS, The Legend of Zelda: Phantom Hourglass): phantom-hourglass-recomp (../ph-src, local branch nebulos-local, never pushed), built by CMake
 // from the module. No game code in the app: the game is built on the device from the user's ROM. See core-ph/README-ph.md.
 if (want("ph")) include(":recomp-common", ":core-ph")
+
+// :core-st (Nintendo DS, The Legend of Zelda: Spirit Tracks): spirit-tracks-recomp (../st-src, local branch nebulos-local, never pushed), built by CMake
+// from the module. No game code in the app: the game is built on the device from the user's ROM. See core-st/README-st.md.
+if (want("st")) include(":recomp-common", ":core-st")

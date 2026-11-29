@@ -135,3 +135,9 @@ build (recomp-common), NDK 28.2.13676358, CMake 3.31.6. No game code is built: t
 never pushed; push URL disabled). Local changes are in `core-mpr/patches` (apply with `git am` on d86293a). Its runtime is the `mpr_main` target of
 `core-smo/src/main/cpp/CMakeLists.txt` (SDL3, FFmpeg, shaderc, libadrenotools and volk are the Switch cores'). No game code is built or bundled: the
 game's own ARM64 code runs from the user's files. See `core-mpr/README-mpr.md`.
+
+## spirit-tracks-recomp (core-st), added 2026-11-29
+
+`../st-src` = https://github.com/dguillot-gh/spirit-tracks-recomp at 6cc87d9 (GPL-3.0), branch `nebulos-local` (local commits, never pushed; push URL
+disabled), submodule `third_party/melonDS` at 906e9eb. Local changes are in `core-st/patches` (apply with `git am` on 6cc87d9). SDL3 is Nebulos' static
+build (recomp-common), NDK 28.2.13676358, CMake 3.31.6. No game code is built: the app builds the game on the device from the player's ROM.

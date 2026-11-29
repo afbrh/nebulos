@@ -173,6 +173,13 @@ class CoreRouterTest {
         assertEquals("dsemu", CoreRouter.choose(System.NDS, "Spirit Tracks", null, "ph", null, ds)!!.id)
     }
 
+    @Test fun theTwoDsZeldaPortsEachClaimTheirOwnGame() {
+        val ds = listOf(Fake("ph", "PH Recomp", setOf(System.NDS)), Fake("st", "ST Recomp", setOf(System.NDS)))
+        assertEquals("st", CoreRouter.choose(System.NDS, "The Legend of Zelda - Spirit Tracks", null, null, null, ds)!!.id)
+        assertEquals("ph", CoreRouter.choose(System.NDS, "The Legend of Zelda - Phantom Hourglass", null, null, null, ds)!!.id)
+        assertNull(CoreRouter.choose(System.NDS, "Some Other DS Game", null, null, null, ds))
+    }
+
     @Test fun primeRemasteredAndPrime4EachGoToTheirOwnPort() {
         val switch = listOf(Fake("mpr", "PrimeRecomp", setOf(System.SWITCH)), Fake("mp4", "Prime 4 runtime", setOf(System.SWITCH)))
         assertEquals("mpr", CoreRouter.choose(System.SWITCH, "Metroid Prime Remastered", null, null, null, switch)!!.id)
