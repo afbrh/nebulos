@@ -2,21 +2,18 @@
 
 Android multi-emulator front end (GPLv3). One ROM library, one controller mapper, one in-game menu
 (Close Game, Change Controller Mapping, Save State, Load State, Set Hotkeys) across embedded cores:
-RetroArch (libretro cores), PPSSPP, Dolphin, PrimeHack, Azahar, WatermelonDS.
-Architecture: see CONTRACT.md and nebulos-api/INTEGRATION.md. Licenses: core-*/LICENSE-NOTES.md, core-retroarch/LICENSES-cores.md.
+PrimeHack, Azahar and WatermelonDS, plus one-game native ports.
+Architecture: see CONTRACT.md and nebulos-api/INTEGRATION.md. Licenses: core-*/LICENSE-NOTES.md.
 
 ## Building
 This repo does NOT contain the emulator sources. Several modules use `includeBuild("../<name>-src/...")`
-against patched local checkouts (cemu-src, eden-src, azahar-src, watermelonds-src, armsx2-src,
-primehack-romcore-src, plus ppsspp-src and dolphin-src as native source dirs). Patches are mirrored under
+against patched local checkouts (azahar-src, watermelonds-src, primehack-romcore-src and the port sources,
+see ENGINE-SOURCES.md). Patches are mirrored under
 `core-*/patches/` where available. Required env:
 JAVA_HOME=<JDK17>/Contents/Home, ANDROID_HOME, VCPKG_ROOT=<cemu-src>/dependencies/vcpkg. Then `./gradlew :app:assembleDebug`.
 
 No ROMs, BIOS, keys or firmware are included. Switch needs your own prod.keys + firmware.
-Known license issues before distributing: Azahar (GPL-2.0-only) vs GPLv3 code; genesis_plus_gx is non-commercial.
-
-## Console scanlines
-NES, SNES, Genesis, Master System, PC Engine, Atari, N64 and PS1 games (libretro cores) default to the Scanlines shader. The in-game menu's Shader row cycles Off / Scanlines (plus the handheld LCD / DMG looks on the Game Boy family); the choice is remembered per system (`retro_shader_<SYSTEM>`). The old CRT and Sharp Pixels picks were removed; a saved one falls back to the default. Details: core-retroarch/LICENSES-cores.md.
+Known license issue before distributing: Azahar (GPL-2.0-only) vs GPLv3 code.
 
 ## Main screen (app shell)
 Controller-first, no popups (inline fold-downs). Top row: SETTINGS gear (upper left), centered tab row `GAMES` + one tab per

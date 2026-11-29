@@ -23,7 +23,6 @@ android {
         versionCode = 21
         versionName = "19"
         ndk { abiFilters += "arm64-v8a" }
-        missingDimensionStrategy("lichiiVersion", "mainline")
     }
     // Release signing: key + passwords live outside the repo (~/.nebulos-signing.properties, falling back to the legacy ~/.romcore-signing.properties); without it the release build is unsigned.
     val signingProps = Properties()
@@ -51,11 +50,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    lint { checkReleaseBuilds = false }   // lintVital trips over core-dolphin's asset staging task wiring
+    lint { checkReleaseBuilds = false }   // lintVital has tripped over cores' asset staging task wiring
     buildFeatures { compose = true; buildConfig = true }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
-        // Several cores (adrenotools users: azahar, dolphin and the Switch ports) load hook libs from nativeLibraryDir.
+        // Several cores (adrenotools users: azahar and the Switch ports) load hook libs from nativeLibraryDir.
         jniLibs.useLegacyPackaging = true
         // Programs shipped as native libraries (:core-otherm's compiler and translator): packed exactly as built.
         jniLibs.keepDebugSymbols += "**/libotm_*.so"
@@ -74,9 +73,9 @@ dependencies {
     implementation(project(":nebulos-api"))
     // Core modules are optional at build time: each is linked in only if its module exists in settings.gradle.kts.
     // CoreBootstrap.kt finds and registers them reflectively, so nothing here is referenced from code directly.
-    // Override with -Pnebulos.cores=none or -Pnebulos.cores=dolphin,azahar to link a subset (e.g. while a core is mid-work).
+    // Override with -Pnebulos.cores=none or -Pnebulos.cores=primehack,azahar to link a subset (e.g. while a core is mid-work).
     val wanted = (findProperty("nebulos.cores") as String?)?.split(",")?.map { it.trim() }
-    listOf("retroarch", "dolphin", "primehack", "lichii", "azahar", "watermelonds", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm").forEach { id ->
+    listOf("primehack", "azahar", "watermelonds", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm").forEach { id ->
         if ((wanted == null || id in wanted) && rootProject.findProject(":core-$id") != null) implementation(project(":core-$id"))
     }
 
@@ -105,7 +104,7 @@ dependencies {
     }
 }
 
-// Lichii (yuzu lineage) is compiled against Material 1.12.0 (newer drops R.attr.colorPrimary -> NoSuchFieldError); other cores ask for
+// The app has shipped one old Material, 1.12.0 (newer drops R.attr.colorPrimary -> NoSuchFieldError); other cores ask for
 // 1.13-1.14. One Material in the APK: force the old one.
 configurations.configureEach {
     resolutionStrategy.force("com.google.android.material:material:1.12.0")

@@ -20,10 +20,7 @@
 # Keep every engine package whole (APK size is dominated by the native libraries, so this costs little).
 -keep class me.magnum.** { *; }
 -keep class org.citra.** { *; }
--keep class com.noryan.lichii.** { *; }
 -keep class org.libsdl.** { *; }
--keep class org.dolphinemu.** { *; }
--keep class com.retroarch.** { *; }
 -keep class dev.twilitrealm.** { *; }
 -keep class dev.encounter.** { *; }
 -keep class com.dishii.** { *; }   # Ship of Harkinian (core-shipwright): JNI looks these up by name
@@ -32,7 +29,7 @@
 -keep class com.botwrecompandroid.** { *; }
 -keep class com.totkrecompandroid.** { *; }
 -keep class com.noryan.recompsdl.** { *; }
-# Looked up by name from native code (FindClass), with no Java reference R8 could see: the yuzu-lineage initJvm (Lichii) asks for kotlin/Pair.
+# Looked up by name from native code (FindClass), with no Java reference R8 could see: a yuzu/Citra-lineage initJvm asks for kotlin/Pair.
 -keep class kotlin.Pair { *; }
 -keep class androidx.core.util.Pair { *; }
 

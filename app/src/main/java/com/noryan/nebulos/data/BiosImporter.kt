@@ -1,8 +1,6 @@
 package com.noryan.nebulos.data
 
 import android.content.Context
-import com.noryan.nebulos.data.FolderSearch.isPs1Bios
-import com.noryan.nebulos.data.FolderSearch.isRetroBios
 import com.noryan.nebulos.data.FolderSearch.isSwitchFirmwareZip
 import com.noryan.nebulos.data.FolderSearch.isSwitchKeys
 import java.io.File
@@ -79,14 +77,6 @@ object BiosImporter {
         // ---- DS / DSi BIOS, firmware and NAND -> WatermelonDS
         lines += CoreSetup.dsBiosImport(ctx, all).also { if (it.any { l -> "IMPORTED" in l }) changed = true }
 
-        // ---- PS1 + other libretro BIOS -> RetroArch system dir
-        val sysDir = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "retroarch/system")
-        val ra = all.filter { isPs1Bios(it) || isRetroBios(it) }
-        if (ra.isNotEmpty()) {
-            var n = 0
-            for (f in ra) if (copy(f, File(sysDir, f.name))) { n++; changed = true }
-            lines += "CONSOLE BIOS: " + if (n > 0) "IMPORTED $n OF ${ra.size}" else "${ra.size} OK"
-        }
         return Result(lines, changed)
     }
 

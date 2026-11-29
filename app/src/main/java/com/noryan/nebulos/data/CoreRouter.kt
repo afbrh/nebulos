@@ -27,7 +27,7 @@ object CoreRouter {
 
     /**
      * Resolves a persisted override [id] against [c]. Exact id first; a bare descriptor id (what older builds stored,
-     * e.g. "retroarch") maps to that engine's default entry for the system, so old overrides keep working.
+     * e.g. a multi-core engine's own id) maps to that engine's default entry for the system, so old overrides keep working.
      */
     fun resolveOverride(id: String?, c: List<CoreChoice>): CoreChoice? {
         if (id == null) return null
@@ -66,8 +66,7 @@ object CoreRouter {
         c.firstOrNull { GameSpecificCores.claims(it.core.id, gameId, title) }?.let { return it }
         if (CoreSetup.isPrimeTitle(title)) c.firstOrNull { it.core.id == "primehack" }?.let { return it }
         // PrimeHack only auto-runs Metroid Prime; Dusklight only Twilight Princess; Wind Waker HD only that game; everything else prefers the general core.
-        // With no general core for a system (Switch, PS2), a game that no one-game core can run has no core at all.
+        // With no general core for a system, a game that no one-game core claims has no automatic core (a PrimeHack override still works).
         return c.firstOrNull { it.core.id != "primehack" && !GameSpecificCores.isGameSpecific(it.core.id) }
-            ?: c.firstOrNull { GameSpecificCores.canRun(it.core.id, gameId, title) }
     }
 }

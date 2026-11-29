@@ -157,4 +157,11 @@ class CoreRouterTest {
         assertEquals("totk", CoreRouter.choose(System.SWITCH, "The Legend of Zelda - Tears of the Kingdom", null, "eden", null, switch)!!.id)
         assertNull(CoreRouter.choose(System.SWITCH, "Some Other Game", null, "eden", null, switch))
     }
+
+    @Test fun primeHackNeverRunsAnotherGameOnItsOwn() {
+        val ph = listOf(prime, dusk)
+        assertEquals("primehack", CoreRouter.choose(System.GAMECUBE, "Metroid Prime", "GM8E01", null, null, ph)!!.id)
+        assertNull(CoreRouter.choose(System.GAMECUBE, "Unknown Game", "GXXE01", null, null, ph))
+        assertEquals("primehack", CoreRouter.choose(System.GAMECUBE, "Unknown Game", "GXXE01", "primehack", null, ph)!!.id)   // picked by hand
+    }
 }

@@ -1,5 +1,7 @@
 # Nebulos architecture contract (all agents read this first)
 
+Note (2026-11-29): the retroarch, dolphin, lichii, eden and armsx2 cores were removed; mentions below are history.
+
 Goal: one Android app (com.noryan.nebulos, GPLv3, repo afbrh/nebulos) that scans a user-chosen ROM folder,
 picks the right embedded "Core" for each file, and runs it with ONE shared controller mapper and ONE shared
 in-game menu. Main menu looks like RomRunner ($HOME/Desktop/claude/romrunner — read its ui/theme and ui/library).

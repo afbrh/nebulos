@@ -3,7 +3,7 @@ dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 rootProject.name = "Nebulos"
 include(":app", ":nebulos-api")
 
-// -Pnebulos.cores=dolphin (or dolphin,azahar ...) includes only those cores; without it every core is included. Needed when only some of the
+// -Pnebulos.cores=azahar (or azahar,primehack ...) includes only those cores; without it every core is included. Needed when only some of the
 // sibling *-src checkouts exist. app/build.gradle.kts reads the same property to link the matching modules.
 val wantedCores = providers.gradleProperty("nebulos.cores").orNull?.split(",")?.map { it.trim() }
 // Parked cores: the code stays in the tree but they are left out of the app (their games run emulated). Built only when named in
@@ -11,16 +11,7 @@ val wantedCores = providers.gradleProperty("nebulos.cores").orNull?.split(",")?.
 val parkedCores = setOf("ico", "sotc", "darkchronicle")
 fun want(id: String) = if (wantedCores == null) id !in parkedCores else id in wantedCores
 // Each core agent adds its own line here when its module first builds:
-// include(":core-retroarch", ":core-dolphin", ":core-primehack",
-//         ":core-azahar", ":core-watermelonds")
-
-// :core-lichii (Switch 2). Lichii, via pavelgajdo/Lichii-Android (Hokkaido), GPLv3: ../lichii-android-src/src/android (:app converted to a library,
-// package relocated to com.noryan.lichii, native library liblichii-android.so) as a composite build.
-if (want("lichii")) include(":core-lichii")
-if (want("lichii")) includeBuild("../lichii-android-src/src/android") {
-    name = "lichii"
-    dependencySubstitution { substitute(module("com.noryan.lichii:app")).using(project(":app")) }
-}
+// include(":core-primehack", ":core-azahar", ":core-watermelonds")
 
 // :core-watermelonds (Nintendo DS/DSi). WatermelonDS (melonDS-android fork) consumed as a composite build; its :app is a library.
 // Local patches (NebulosBridge seam, JDK17/arm64-only) live in ../watermelonds-src (local commits, never pushed upstream).
@@ -30,10 +21,6 @@ if (want("watermelonds")) includeBuild("../watermelonds-src") {
     dependencySubstitution { substitute(module("me.magnum:app")).using(project(":app")) }
 }
 
-// :core-dolphin (GameCube/Wii). Mainline Dolphin: native code from ../dolphin-src (CMake, branch `nebulos`),
-// Java layer package-relocated into this module. See core-dolphin/README-dolphin.md.
-if (want("dolphin")) include(":core-dolphin")
-
 // :core-azahar (3DS). Azahar (Citra lineage, GPL-2.0-only): ../azahar-src/src/android (:app already a library) as a composite build.
 if (want("azahar")) include(":core-azahar")
 if (want("azahar")) includeBuild("../azahar-src/src/android") {
@@ -41,16 +28,9 @@ if (want("azahar")) includeBuild("../azahar-src/src/android") {
     dependencySubstitution { substitute(module("org.azahar_emu:app")).using(project(":app")) }
 }
 
-// :core-retroarch (libretro host). Local RetroArch build (retroarch-src, with the nebulos JNI bridge patch) as a composite build.
-if (want("retroarch")) include(":core-retroarch")
-if (want("retroarch")) includeBuild("../retroarch-src/pkg/android/phoenix") {
-    name = "retroarch"
-    dependencySubstitution { substitute(module("com.retroarch:phoenix")).using(project(":")) }
-}
-
 // :core-primehack (GameCube/Wii, Metroid Prime trilogy). PrimeHack (shiiion/dolphin) via a local Nebulos-patched clone
 // (../primehack-romcore-src; made by core-primehack/tools/relocate_primehack.py + core-primehack/patches). Module coordinates
-// nebulos.primehack:app deliberately differ from org.dolphinemu:app so :core-dolphin can substitute its own.
+// nebulos.primehack:app.
 if (want("primehack")) include(":core-primehack")
 if (want("primehack")) includeBuild("../primehack-romcore-src/Source/Android") {
     name = "primehack"
