@@ -85,17 +85,11 @@ object FolderSearch {
 
     // ---- BIOS recognition ------------------------------------------------------------------------------------------
 
-    /** DS / DSi BIOS, firmware and NAND file names (lower case). */
-    private val DS_BIOS_NAMES = setOf(
-        "bios7.bin", "bios9.bin", "firmware.bin", "dsi_bios7.bin", "dsi_bios9.bin", "dsi_firmware.bin", "dsi_nand.bin"
-    )
-
-    fun isDsBios(f: File): Boolean = f.isFile && f.name.lowercase(Locale.ROOT) in DS_BIOS_NAMES
     fun isSwitchKeys(f: File): Boolean = f.isFile && f.name.lowercase(Locale.ROOT).let { it == "prod.keys" || it == "title.keys" }
     fun isSwitchFirmwareZip(f: File): Boolean = f.isFile && f.extension.equals("zip", true) && f.name.contains("firmware", true)
 
     fun looksLikeBiosFile(f: File): Boolean =
-        isDsBios(f) || isSwitchKeys(f) || isSwitchFirmwareZip(f)
+        isSwitchKeys(f) || isSwitchFirmwareZip(f)
 
     // ---- search ----------------------------------------------------------------------------------------------------
 

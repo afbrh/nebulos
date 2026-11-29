@@ -15,11 +15,6 @@ object CoreSetup {
         return runCatching { m.invoke(o, *a) }.getOrNull()
     }
 
-    // ---- BiosImporter hooks (file level, reflective like the rest) ----
-    @Suppress("UNCHECKED_CAST")
-    fun dsBiosImport(ctx: Context, files: List<java.io.File>): List<String> =
-        call(obj("com.noryan.nebulos.core.watermelonds.WatermelonDsCore"), "importBios", ctx, files) as? List<String> ?: emptyList()
-
     /** Wii U unpacked-title-folder test (code + content + meta); falls back to the same rule if :core-cemu is absent. */
     fun isWiiUTitleFolder(childNames: Collection<String>): Boolean {
         val r = call(obj("com.noryan.nebulos.core.cemu.CemuCore"), "isTitleFolder", childNames) as? Boolean

@@ -549,7 +549,7 @@ private fun SettingsTab(vm: MainViewModel, pickRom: () -> Unit, pickBios: () -> 
                 if (biosDir != null) FocusLine("IMPORT NOW") { vm.runBiosImport() }
                 if (biosNote.isNotEmpty()) Note(biosNote)
                 biosLines.forEach { l -> Note(l) }
-                Note("Copies Switch prod.keys + firmware and DS / DSi BIOS files into the cores. Your files are only read; newer copies are never overwritten.")
+                Note("Copies Switch prod.keys + firmware into the cores. Your files are only read; newer copies are never overwritten.")
             }
         }
         item {

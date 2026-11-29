@@ -5,21 +5,13 @@
 -keepclasseswithmembernames class * { native <methods>; }
 -dontwarn **
 -ignorewarnings
-# Azahar's SettingsFile reads/writes config.ini through ini4j, which instantiates its parser/handlers reflectively
-# (org.ini4j.spi.IniParser/IniBuilder/... via ServiceFinder + META-INF services). R8 stripping them silently dropped
-# every Nebulos default (GL/4x/dual display).
--keep class org.ini4j.** { *; }
--keepclassmembers class * implements org.ini4j.spi.* { <init>(...); }
 # libwwhd.so looks up Native's static reverse-call methods and registers its natives by exact name in JNI_OnLoad.
 -keep class org.wwhdrecomp.app.Native { *; }
 -keep class org.wwhdrecomp.app.Native$Host { *; }
 
-# The embedded engines are reached from native code (JNI FindClass/GetMethodID by exact name) and through reflection / Hilt / manifest
-# class names. R8 in the release build renamed or removed them (DS: ClassNotFoundException me.magnum.melonds.MelonDSApplication;
-# Azahar: SIGABRT looking up DiskShaderCacheProgress$LoadCallbackStage). Debug builds kept the names, which hid it.
+# The embedded engines are reached from native code (JNI FindClass/GetMethodID by exact name) and through reflection / manifest
+# class names. R8 in the release build renamed or removed them, which crashed the engine; debug builds kept the names, which hid it.
 # Keep every engine package whole (APK size is dominated by the native libraries, so this costs little).
--keep class me.magnum.** { *; }
--keep class org.citra.** { *; }
 -keep class org.libsdl.** { *; }
 -keep class dev.twilitrealm.** { *; }
 -keep class dev.encounter.** { *; }
@@ -30,7 +22,7 @@
 -keep class com.totkrecompandroid.** { *; }
 -keep class com.noryan.recompsdl.** { *; }
 -keep class com.phrecomp.ph.** { *; }   # :core-ph: its native code binds these by exact name
-# Looked up by name from native code (FindClass), with no Java reference R8 could see: a yuzu/Citra-lineage initJvm asks for kotlin/Pair.
+# Looked up by name from native code (FindClass), with no Java reference R8 could see: some native initialisers ask for kotlin/Pair.
 -keep class kotlin.Pair { *; }
 -keep class androidx.core.util.Pair { *; }
 

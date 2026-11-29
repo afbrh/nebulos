@@ -41,19 +41,16 @@ open class KeepAliveService : Service() {
     companion object { const val TAG = "NebulosKeepAlive"; const val EXTRA_TITLE = "title"; const val CHANNEL = "nebulos_keepalive"; const val ID = 4107 }
 }
 
-class KeepAliveAzahar : KeepAliveService()
 class KeepAliveDusklight : KeepAliveService()
 class KeepAliveWwhd : KeepAliveService()
 class KeepAlivePrimehack : KeepAliveService()
-class KeepAliveMelonds : KeepAliveService()
 
 object KeepAlive {
-    /** Service for a core process name such as "com.noryan.nebulos:azahar". */
+    /** Service for a core process name such as "com.noryan.nebulos:primehack". */
     fun serviceFor(process: String): Class<out KeepAliveService>? = when (process.substringAfter(':', "")) {
-        "azahar" -> KeepAliveAzahar::class.java
         "dusklight" -> KeepAliveDusklight::class.java
         "wwhd" -> KeepAliveWwhd::class.java
-        "primehack" -> KeepAlivePrimehack::class.java; "melonds" -> KeepAliveMelonds::class.java
+        "primehack" -> KeepAlivePrimehack::class.java
         else -> null
     }
 
@@ -69,5 +66,5 @@ object KeepAlive {
     }
 
     /** Process names that have a service, for the manifest. */
-    val processes = listOf("azahar", "dusklight", "wwhd", "primehack", "melonds")
+    val processes = listOf("dusklight", "wwhd", "primehack")
 }

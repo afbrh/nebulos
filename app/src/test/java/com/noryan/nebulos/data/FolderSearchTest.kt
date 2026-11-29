@@ -111,8 +111,6 @@ class FolderSearchTest {
     @Test fun biosFileRecognition() {
         val d = tmp.newFolder("b")
         fun f(n: String, size: Int) = File(d, n).also { it.writeBytes(ByteArray(size)) }
-        assertTrue(FolderSearch.isDsBios(f("bios7.bin", 16 shl 10)))
-        assertFalse(FolderSearch.isDsBios(f("scph1001.bin", 512 shl 10)))
         assertTrue(FolderSearch.isSwitchKeys(f("prod.keys", 10)))
         assertTrue(FolderSearch.isSwitchFirmwareZip(f("Firmware 19.0.1.zip", 10)))
         assertFalse(FolderSearch.isSwitchFirmwareZip(f("games.zip", 10)))

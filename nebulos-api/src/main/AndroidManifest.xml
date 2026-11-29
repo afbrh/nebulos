@@ -3,13 +3,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <application>
         <service
-            android:name="com.noryan.nebulos.api.keepalive.KeepAliveAzahar"
-            android:process=":azahar"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps a running game alive while the screen is off or the app is in the background" />
-        </service>
-        <service
             android:name="com.noryan.nebulos.api.keepalive.KeepAliveDusklight"
             android:process=":dusklight"
             android:exported="false"
@@ -26,13 +19,6 @@
         <service
             android:name="com.noryan.nebulos.api.keepalive.KeepAlivePrimehack"
             android:process=":primehack"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps a running game alive while the screen is off or the app is in the background" />
-        </service>
-        <service
-            android:name="com.noryan.nebulos.api.keepalive.KeepAliveMelonds"
-            android:process=":melonds"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps a running game alive while the screen is off or the app is in the background" />

@@ -12,11 +12,10 @@ import com.noryan.nebulos.api.CoreRegistry
 object CoreBootstrap {
     private const val TAG = "CoreBootstrap"
     // "ico", "sotc" and "darkchronicle" are parked (settings.gradle.kts parkedCores): not listed, so their games show NO CORE.
-    val CORE_IDS = listOf("primehack", "azahar", "watermelonds", "dusklight", "shipwright", "twoship", "wwhd", "jak", "botw", "totk", "darkcloud", "smo", "galaxy", "sunshine", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph")
+    val CORE_IDS = listOf("primehack", "dusklight", "shipwright", "twoship", "wwhd", "jak", "botw", "totk", "darkcloud", "smo", "galaxy", "sunshine", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph")
 
     private val DISPLAY_CASE = mapOf(
         "primehack" to listOf("PrimeHack", "Primehack"),
-        "watermelonds" to listOf("WatermelonDs", "WatermelonDS", "Watermelonds"),
         "wwhd" to listOf("Wwhd"), "botw" to listOf("Botw"), "totk" to listOf("Totk"), "darkcloud" to listOf("DarkCloud"), "darkchronicle" to listOf("DarkChronicle"), "ico" to listOf("Ico"), "smo" to listOf("Smo"), "galaxy" to listOf("Galaxy"), "sunshine" to listOf("Sunshine"), "dread" to listOf("Dread"), "mp4" to listOf("Mp4"), "sshd" to listOf("Sshd"), "sm64" to listOf("Sm64"), "wonder" to listOf("Wonder"), "smg2" to listOf("Smg2"), "mfusion" to listOf("MFusion"), "nsmbu" to listOf("Nsmbu"), "otherm" to listOf("Otherm")
     )
 
@@ -81,8 +80,7 @@ object CoreBootstrap {
     /** Engine revisions of the local source trees the cores are built from (for cores that don't report one). */
     private val FALLBACK_VERSION = mapOf(
         "primehack" to "PrimeHack 1.0.9-22 (nebulos patches)",
-        "azahar" to "Azahar 95db543",
         "dusklight" to "Dusklight b245c6b (nebulos patches)", "wwhd" to "WindWakerHD-Android-Plus 1.11.1 (nebulos)", "botw" to "BOTWRecompAndroid (nebulos patches)", "totk" to "TOTKDroid (nebulos patches)", "darkcloud" to "Chronicle (Dark Cloud, nebulos patches)", "darkchronicle" to "ChronicleTwo (Dark Chronicle PAL, nebulos patches)", "ico" to "ico-pc (ICO, nebulos patches)", "smo" to "Odyssey Recomp (nebulos patches)", "galaxy" to "Nebula 2.0.0 (Super Mario Galaxy, nebulos patches)", "sunshine" to "SMS PC port (Super Mario Sunshine, nebulos patches)", "dread" to "Dread 2.1.0 on the Odyssey runtime (nebulos patches)", "mp4" to "Prime 4 1.1.0 on the Odyssey runtime (nebulos patches)", "sm3dw" to "3D World v65536 on the Odyssey runtime (nebulos patches)", "las" to "Link's Awakening 1.0.0/1.0.1 on the Odyssey runtime (nebulos patches)", "eow" to "Echoes of Wisdom 1.0.0 on the Odyssey runtime (nebulos patches)", "sshd" to "Skyward Sword HD 1.0.1 on the Odyssey runtime (nebulos patches)", "sm64" to "Ghostship 3.0.0 (Super Mario 64, nebulos patches)", "wonder" to "Wonder 1.0.0 on the Odyssey runtime (nebulos patches)", "smg2" to "Astral Italian 5.4.2 (Super Mario Galaxy 2, nebulos patches)", "zelda3" to "zelda3 45a149d (nebulos patches)", "supermetroid" to "sm c4b8c21 (nebulos patches)", "smw" to "smw eae20c6 (nebulos patches)", "zelda1" to "LegendOfZeldaNESRecomp e74111f (nebulos patches)", "smb1" to "SuperMarioBrosNESRecomp de4218f (nebulos patches)", "albw" to "albw-native-android 5598aa9 (US build)", "msr" to "msr2ds 2.3.0 (nebulos patches)", "mzm" to "metroid-zm-recomp b33c9df (nebulos patches)", "mfusion" to "metroid-fs-recomp 62c52f4 (nebulos patches)", "nsmbu" to "NSMBU Deluxe 32-bit port (nebulos)",
-        "watermelonds" to "WatermelonDS 0.8.0.rc2", "ph" to "phantom-hourglass-recomp (nebulos patches)",
+        "ph" to "phantom-hourglass-recomp (nebulos patches)",
     )
 }

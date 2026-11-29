@@ -2,8 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Lichii (Switch 2) is built for minSdk 33; Nebulos stays at 30 and the Lichii core is simply unusable on older Android. -->
-
     <!-- Lets cores in other processes open ROMs by real path (SAF paths are otherwise unreadable). Optional. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <!-- Security policy: Nebulos never uses the network. INTERNET is stripped from every merged library manifest, so the OS
@@ -35,25 +33,6 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Nebulos">
-
-        <!-- Several cores' libraries declare an androidx FileProvider with their own authority and paths: the app declares one and
-             overrides their attributes, so the merged manifest has exactly one. -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.provider"
-            android:exported="false"
-            android:grantUriPermissions="true"
-            tools:replace="android:authorities,android:exported,android:grantUriPermissions">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths"
-                tools:replace="android:resource" />
-        </provider>
-
-        <!-- Citra ships its own launcher activity; only Nebulos' MainActivity should appear as an app icon. -->
-        <activity android:name="org.citra.citra_emu.ui.main.MainActivity" tools:node="merge">
-            <intent-filter tools:node="removeAll" />
-        </activity>
 
         <activity
             android:name=".MainActivity"

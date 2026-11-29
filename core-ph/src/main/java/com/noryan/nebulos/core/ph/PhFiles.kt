@@ -87,7 +87,7 @@ object PhFiles {
         Log.i(TAG, "game built in ${android.os.SystemClock.elapsedRealtime() - t0} ms (${module.length()} bytes)")
     }
 
-    /** Once, when this core has no save yet: a copy of the DS emulator's save for the same ROM file. The emulator's file is only read. */
+    /** Once, when this core has no save yet: a copy of the save the DS emulator core (since removed) left for the same ROM file. It is only read. */
     private fun importEmulatorSave(ctx: Context, romFile: File, save: File) {
         if (save.exists()) return
         runCatching {
@@ -111,6 +111,5 @@ object PhFiles {
     }
 
     private const val MAX_ROM = 256L shl 20
-    private const val wrongRom = "This is not a supported dump of Phantom Hourglass.\n\nThe port needs the USA or Europe release (clean, or with the D-pad patch). " +
-        "Choose the DS emulator for this game to play other versions."
+    private const val wrongRom = "This is not a supported dump of Phantom Hourglass.\n\nThe port needs the USA or Europe release (clean, or with the D-pad patch)."
 }

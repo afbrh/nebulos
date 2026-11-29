@@ -2,18 +2,17 @@
 
 Android multi-emulator front end (GPLv3). One ROM library, one controller mapper, one in-game menu
 (Close Game, Change Controller Mapping, Save State, Load State, Set Hotkeys) across embedded cores:
-PrimeHack, Azahar and WatermelonDS, plus one-game native ports.
+PrimeHack, plus one-game native ports.
 Architecture: see CONTRACT.md and nebulos-api/INTEGRATION.md. Licenses: core-*/LICENSE-NOTES.md.
 
 ## Building
 This repo does NOT contain the emulator sources. Several modules use `includeBuild("../<name>-src/...")`
-against patched local checkouts (azahar-src, watermelonds-src, primehack-romcore-src and the port sources,
+against patched local checkouts (primehack-romcore-src and the port sources,
 see ENGINE-SOURCES.md). Patches are mirrored under
 `core-*/patches/` where available. Required env:
 JAVA_HOME=<JDK17>/Contents/Home, ANDROID_HOME, VCPKG_ROOT=<cemu-src>/dependencies/vcpkg. Then `./gradlew :app:assembleDebug`.
 
 No ROMs, BIOS, keys or firmware are included. Switch needs your own prod.keys + firmware.
-Known license issue before distributing: Azahar (GPL-2.0-only) vs GPLv3 code.
 
 ## Main screen (app shell)
 Controller-first, no popups (inline fold-downs). Top row: SETTINGS gear (upper left), centered tab row `GAMES` + one tab per

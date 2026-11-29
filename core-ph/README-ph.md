@@ -15,7 +15,7 @@ Not used from the port's Android app: its launcher, on-screen pad, menu, update 
 - ROMs: the USA and Europe dumps the port lists, clean or D-pad patched. A dump that differs only in the unused header area (0x200-0x4000) is
   accepted: that area is zeroed in the core's own copy (`PhRom`); the user's file is never written.
 - First launch builds the game (`files/ph/game`); it is built again after any app update or when the ROM file changes.
-- Saves: `_Nebulos/ph-core/saves/<azee|azep>.sav`. With no save there yet, the DS emulator's save for the same ROM file name is copied (only read).
+- Saves: `_Nebulos/ph-core/saves/<azee|azep>.sav`. With no save there yet, a save the removed WatermelonDS core left for the same ROM file name is copied (only read).
 - Save states: the port's own, copied to the shared Nebulos state folder. Menu rows: Screen (Touch/Top/Both), Corner Map (bottom right, off at first), HD Text.
 - Controls: left stick or D-pad move Link; A/B/X/Y/L/R as the DS; Start taps the game's Menu button; L3 or R2 other screen; L2 or R3 blow into the
   microphone; hold Select to close the lid; the touchscreen is the stylus.

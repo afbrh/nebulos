@@ -3,24 +3,21 @@ package com.noryan.nebulos
 import android.app.Application
 import android.os.Process
 import androidx.room.Room
-import com.noryan.nebulos.core.watermelonds.NebulosHiltApplication
 import com.noryan.nebulos.data.AppDatabase
 import com.noryan.nebulos.data.MIGRATION_2_3
 import com.noryan.nebulos.data.MIGRATION_3_4
 import com.noryan.nebulos.data.Prefs
-import dagger.hilt.android.HiltAndroidApp
 
 /**
  * One Application class serves every process of the app (the main shell and the per-core game processes
- * :azahar, :botw, ...). Only the main process builds the registry/database; core processes stay light.
+ * :botw, :ph, ...). Only the main process builds the registry/database; core processes stay light.
  */
-@HiltAndroidApp
-class NebulosApp : NebulosHiltApplication() {
+class NebulosApp : Application() {
     lateinit var db: AppDatabase; private set
     lateinit var prefs: Prefs; private set
 
     override fun onCreate() {
-        super.onCreate() // WatermelonDS' Hilt/native init for :melonds must run first
+        super.onCreate()
         com.noryan.nebulos.api.crash.NebulosCrashGuard.install(this) // core processes: no silent relaunch after a crash
         if (!isMainProcess()) return
         CoreBootstrap.registerAll()

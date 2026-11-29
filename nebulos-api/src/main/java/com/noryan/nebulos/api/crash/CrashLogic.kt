@@ -92,7 +92,7 @@ object CrashText {
 
     fun coreLabel(core: String): String = when (core) {
         "primehack" -> "PrimeHack"
-        "watermelonds" -> "WatermelonDS"; "" -> "core"; else -> core.replaceFirstChar { it.uppercase() }
+        "" -> "core"; else -> core.replaceFirstChar { it.uppercase() }
     }
 
     /**

@@ -165,11 +165,11 @@ class CoreRouterTest {
         assertEquals("primehack", CoreRouter.choose(System.GAMECUBE, "Unknown Game", "GXXE01", "primehack", null, ph)!!.id)   // picked by hand
     }
 
-    @Test fun phantomHourglassGoesToItsPortAndTheDsEmulatorStaysSelectable() {
-        val ds = listOf(Fake("watermelonds", "WatermelonDS", setOf(System.NDS)), Fake("ph", "PH Recomp", setOf(System.NDS)))
+    @Test fun phantomHourglassGoesToItsPortAndAnotherDsCoreStaysSelectable() {
+        val ds = listOf(Fake("dsemu", "A general DS core", setOf(System.NDS)), Fake("ph", "PH Recomp", setOf(System.NDS)))
         val title = "The Legend of Zelda - Phantom Hourglass"
         assertEquals("ph", CoreRouter.choose(System.NDS, title, null, null, null, ds)!!.id)
-        assertEquals("watermelonds", CoreRouter.choose(System.NDS, title, null, "watermelonds", null, ds)!!.id)
-        assertEquals("watermelonds", CoreRouter.choose(System.NDS, "Spirit Tracks", null, "ph", null, ds)!!.id)
+        assertEquals("dsemu", CoreRouter.choose(System.NDS, title, null, "dsemu", null, ds)!!.id)
+        assertEquals("dsemu", CoreRouter.choose(System.NDS, "Spirit Tracks", null, "ph", null, ds)!!.id)
     }
 }

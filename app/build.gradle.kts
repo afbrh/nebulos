@@ -4,12 +4,9 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp") version "2.3.12"
-    id("com.google.dagger.hilt.android") version "2.60.1"
 }
 
 android {
-    // NebulosApp extends NebulosHiltApplication, which :core-watermelonds provides; a build without that core gets a plain stand-in.
-    if (rootProject.findProject(":core-watermelonds") == null) sourceSets.getByName("main").kotlin.directories.add("src/noWatermelon/java")
     namespace = "com.noryan.nebulos"
     compileSdk = 37
     ndkVersion = "30.0.16248370"   // AGP needs one to find the strip tool for the native libraries
@@ -54,7 +51,7 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
-        // Several cores (adrenotools users: azahar and the Switch ports) load hook libs from nativeLibraryDir.
+        // Several cores (adrenotools users: the Switch ports) load hook libs from nativeLibraryDir.
         jniLibs.useLegacyPackaging = true
         // Programs shipped as native libraries (:core-otherm's compiler and translator): packed exactly as built.
         jniLibs.keepDebugSymbols += "**/libotm_*.so"
@@ -73,9 +70,9 @@ dependencies {
     implementation(project(":nebulos-api"))
     // Core modules are optional at build time: each is linked in only if its module exists in settings.gradle.kts.
     // CoreBootstrap.kt finds and registers them reflectively, so nothing here is referenced from code directly.
-    // Override with -Pnebulos.cores=none or -Pnebulos.cores=primehack,azahar to link a subset (e.g. while a core is mid-work).
+    // Override with -Pnebulos.cores=none or -Pnebulos.cores=primehack,ph to link a subset (e.g. while a core is mid-work).
     val wanted = (findProperty("nebulos.cores") as String?)?.split(",")?.map { it.trim() }
-    listOf("primehack", "azahar", "watermelonds", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph").forEach { id ->
+    listOf("primehack", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph").forEach { id ->
         if ((wanted == null || id in wanted) && rootProject.findProject(":core-$id") != null) implementation(project(":core-$id"))
     }
 
@@ -92,15 +89,17 @@ dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
-    implementation("com.google.dagger:hilt-android:2.60.1")
-    ksp("com.google.dagger:hilt-android-compiler:2.60.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
     // The versions the app has been shipping (until 2026-11-29 a since-removed core asked for them); kept so no core sees an older one.
     constraints {
         listOf("androidx.core:core:1.19.0", "androidx.core:core-ktx:1.19.0", "androidx.compose.runtime:runtime:1.11.4",
             "androidx.compose.ui:ui:1.11.4", "androidx.compose.foundation:foundation:1.11.4", "androidx.compose.animation:animation:1.11.4",
-            "androidx.compose.material:material:1.11.4", "androidx.compose.material:material-ripple:1.11.4").forEach { implementation(it) }
+            "androidx.compose.material:material-ripple:1.11.4", "androidx.compose.material3:material3:1.4.0",
+            "androidx.compose.material:material-icons-core:1.7.8", "androidx.activity:activity:1.13.0", "androidx.activity:activity-ktx:1.13.0",
+            "androidx.activity:activity-compose:1.13.0", "androidx.window:window:1.5.1", "androidx.window:window-core:1.5.1",
+            "androidx.tracing:tracing:1.3.0", "androidx.documentfile:documentfile:1.1.0", "androidx.swiperefreshlayout:swiperefreshlayout:1.2.0",
+            "androidx.exifinterface:exifinterface:1.4.2", "androidx.annotation:annotation-experimental:1.5.1").forEach { implementation(it) }
     }
 }
 
@@ -108,6 +107,8 @@ dependencies {
 // 1.13-1.14. One Material in the APK: force the old one.
 configurations.configureEach {
     resolutionStrategy.force("com.google.android.material:material:1.12.0")
+    // Room's annotation processor: the newer of these were what the build already used (a since-removed processor asked for them).
+    if (name.contains("ksp", ignoreCase = true)) resolutionStrategy.force("com.google.guava:guava:33.6.0-jre", "org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.21", "com.google.devtools.ksp:symbol-processing-api:2.3.12")
     // One Lifecycle version for every core. 2.11.0 is what the app has been shipping; without a pin the cores' requests resolve to an older mix.
     resolutionStrategy.eachDependency { if (requested.group == "androidx.lifecycle") useVersion("2.11.0") }
     // com.atlassian.commonmark:commonmark 0.13 and org.commonmark:commonmark 0.22 ship identical packages.

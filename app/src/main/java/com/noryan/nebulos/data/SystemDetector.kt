@@ -26,7 +26,7 @@ object SystemDetector {
     /** Extensions that need folder/content hints. */
     /** Compressed/disc containers shared by several systems: each core's sniff() decides (cso: PS2, gz: PS2/GC, ...). */
     val AMBIGUOUS = setOf("iso", "bin", "cue", "chd", "img", "mdf", "ciso", "rvz", "wia", "tgc", "zip", "7z", "dol", "elf", "gdi", "cdi",
-        "cso", "zso", "gz", "cia")   // cia: 3DS, unless it is DSiWare (WatermelonDS sniffs that)
+        "cso", "zso", "gz", "cia")   // cia: 3DS, unless a core says it is DSiWare
     /** Detector revision: bump to re-detect already-scanned games after a detection change. */
     const val VERSION = 5
 

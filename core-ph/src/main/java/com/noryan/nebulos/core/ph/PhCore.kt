@@ -10,7 +10,7 @@ import com.noryan.nebulos.api.System
 /**
  * The Legend of Zelda: Phantom Hourglass (Nintendo DS) via phantom-hourglass-recomp (GPL-3.0): the game's ARM9 code statically recompiled, the rest of
  * the DS from melonDS. The game is built on the device from the user's own ROM; nothing from the game is bundled. A ONE-GAME core: it claims the game by
- * title; the ROM's SHA-1 is checked when the game starts. The DS emulator stays selectable per game.
+ * title; the ROM's SHA-1 is checked when the game starts.
  *
  * Runs in its own `:ph` process. Own data folder (`files/ph`), saves in `_Nebulos/ph-core`.
  */
