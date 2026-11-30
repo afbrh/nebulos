@@ -30,4 +30,16 @@ class SystemDetectorDiscTest {
         assertNull(SystemDetector.discKindFromSystemCnf { _, _ -> ByteArray(2048) })
         assertNull(SystemDetector.discKindFromSystemCnf { _, _ -> null })
     }
+
+    @org.junit.Test fun compressedDiscsSayWhichConsoleTheyAre() {
+        fun rvz(magicAt: Int, magic: Int) = ByteArray(0x100).also { h ->
+            "RVZ\u0001".toByteArray(Charsets.ISO_8859_1).copyInto(h)
+            "RM3E01".toByteArray().copyInto(h, 0x58)
+            for (i in 0..3) h[0x58 + magicAt + i] = (magic ushr (24 - 8 * i)).toByte()
+        }
+        val wii = rvz(0x18, 0x5D1C9EA3)
+        val cube = rvz(0x1C, 0xC2339F3D.toInt())
+        org.junit.Assert.assertEquals(com.noryan.nebulos.api.System.WII, SystemDetector.builtinSniff(wii, "rvz", 1L shl 32))
+        org.junit.Assert.assertEquals(com.noryan.nebulos.api.System.GAMECUBE, SystemDetector.builtinSniff(cube, "rvz", 1L shl 30))
+    }
 }

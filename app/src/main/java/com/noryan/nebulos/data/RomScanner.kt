@@ -66,10 +66,11 @@ object RomScanner {
                 val name = r.file.name
                 val ext = name.substringAfterLast('.', "").lowercase()
                 val prev = previous[path]
-                val system = if (r.isDir) System.WIIU else if (reuseSystems && prev != null && prev.system != "OTHER") {
+                val size = if (r.isDir) 0L else r.file.length()
+                // A file whose size changed is detected again: one first seen while still being copied must not keep that answer.
+                val system = if (r.isDir) System.WIIU else if (reuseSystems && prev != null && prev.system != "OTHER" && prev.sizeBytes == size) {
                     runCatching { System.valueOf(prev.system) }.getOrNull()
                 } else null
-                val size = if (r.isDir) 0L else r.file.length()
                 val detected = system ?: SystemDetector.detect(path, ext, r.folders, size) { readHeader(r.file) }
                 if (detected == null) continue
                 // GameCube / Wii discs: remember the 6-char disc ID (routing by game ID, e.g. Twilight Princess -> Dusklight).

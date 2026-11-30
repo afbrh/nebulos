@@ -28,7 +28,7 @@ object SystemDetector {
     val AMBIGUOUS = setOf("iso", "bin", "cue", "chd", "img", "mdf", "ciso", "rvz", "wia", "tgc", "zip", "7z", "dol", "elf", "gdi", "cdi",
         "cso", "zso", "gz", "cia")   // cia: 3DS, unless a core says it is DSiWare
     /** Detector revision: bump to re-detect already-scanned games after a detection change. */
-    const val VERSION = 5
+    const val VERSION = 7   // 7: compressed Wii discs read as GameCube (and 6: games first seen mid-copy kept their wrong console)
 
     /** (normalised folder name -> system); exact match for short names, `contains` for long ones. */
     private val FOLDER_EXACT: List<Pair<Set<String>, System>> = listOf(
@@ -170,7 +170,9 @@ object SystemDetector {
             if (be32(h, 0x18) == 0x5D1C9EA3) return System.WII
             if (be32(h, 0x1C) == 0xC2339F3D.toInt()) return System.GAMECUBE
         }
-        if (h.size >= 4 && ascii(h, 0, 4) == "RVZ\u0001") return System.GAMECUBE // RVZ/WIA: GC vs Wii not known here
+        // RVZ / WIA / CISO keep the disc header further in (0x58 / 0x8000): it says which of the two consoles.
+        com.noryan.nebulos.api.DiscId.fromHeader(h)?.let { return it.system }
+        if (h.size >= 4 && ascii(h, 0, 4) == "RVZ\u0001") return System.GAMECUBE // (a header too short to tell)
         if (h.size >= 4 && ascii(h, 0, 4) == "WBFS") return System.WII
         if (ascii(h, 0x8001, 5) == "CD001") {
             val sysId = ascii(h, 0x8008, 32)?.trim() ?: ""
