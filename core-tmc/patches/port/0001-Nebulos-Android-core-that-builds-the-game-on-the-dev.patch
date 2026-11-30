@@ -1,0 +1,717 @@
+From 4e4b049b5da51f51a431c0fbea9a75d271b44b83 Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 18:33:13 -0600
+Subject: [PATCH] Nebulos: Android core that builds the game on the device from
+ the player's ROM, with a 4:3 view
+
+No game code or BIOS in the app: the device recompiles the ROM (gba_recompile --plain-c) and compiles it with TinyCC.
+The Definitive Edition build is now optional; GBARECOMP_NO_UI leaves out recomp-ui.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ .gitignore                            |   3 +
+ CMakeLists.txt                        |  86 +++++++++--
+ gbarecomp                             |   2 +-
+ nebulos/CMakeLists.txt                |  21 +++
+ nebulos/build.cpp                     |  84 +++++++++++
+ nebulos/nebulos_bridge.cpp            | 205 ++++++++++++++++++++++++++
+ nebulos/nebulos_bridge.h              |   8 +
+ nebulos/rename_sdl.sh                 |  19 +++
+ src/main.cpp                          |  26 ++++
+ src/mods/minish_definitive14_none.cpp |   3 +
+ src/ondevice/include/native_program.h |  17 +++
+ src/ondevice/include/system/setjmp.h  |   3 +
+ src/ondevice/include/system/stdint.h  |  12 ++
+ src/ondevice/module.cpp               |  13 ++
+ src/ondevice/module.h                 |   7 +
+ src/ondevice/stub_program.c           |   4 +
+ 16 files changed, 497 insertions(+), 16 deletions(-)
+ create mode 100644 nebulos/CMakeLists.txt
+ create mode 100644 nebulos/build.cpp
+ create mode 100644 nebulos/nebulos_bridge.cpp
+ create mode 100644 nebulos/nebulos_bridge.h
+ create mode 100755 nebulos/rename_sdl.sh
+ create mode 100644 src/mods/minish_definitive14_none.cpp
+ create mode 100644 src/ondevice/include/native_program.h
+ create mode 100644 src/ondevice/include/system/setjmp.h
+ create mode 100644 src/ondevice/include/system/stdint.h
+ create mode 100644 src/ondevice/module.cpp
+ create mode 100644 src/ondevice/module.h
+ create mode 100644 src/ondevice/stub_program.c
+
+diff --git a/.gitignore b/.gitignore
+index 9d1ccf2..bc2d5a8 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -147,3 +147,6 @@ variants/*/symbols/*_sections.txt
+ # Exact optional-profile inputs and generated derivative code stay local.
+ /patches/
+ /generated/definitive14/
++
++# Nebulos: made by nebulos/rename_sdl.sh and copied toml++ (not committed)
++nebulos/deps/
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 44abb55..67433d1 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -17,6 +17,13 @@ if(NOT EXISTS "${GBARECOMP_ROOT}/CMakeLists.txt")
+         "GBARECOMP_ROOT does not point to a gbarecomp checkout: ${GBARECOMP_ROOT}")
+ endif()
+ 
++# Nebulos: GBARECOMP_NO_UI leaves out recomp-ui altogether (its launcher and the in-game overlay): Nebulos has the menu.
++option(GBARECOMP_NO_UI "Build without recomp-ui's launcher and in-game overlay" OFF)
++if(GBARECOMP_NO_UI)
++    set(GBARECOMP_RUNTIME_UI_ROOT "" CACHE PATH "recomp-ui root used by the live GBA runtime adapter" FORCE)
++    set(GBAGAME_RECOMP_UI OFF CACHE BOOL "" FORCE)
++endif()
++
+ # Expose recomp-ui's shared in-game model to the platform runtime. The game
+ # still owns which capabilities it advertises through RunOptions.
+ set(GBARECOMP_RUNTIME_UI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/recomp-ui"
+@@ -59,30 +66,44 @@ add_executable(verify_rom_hash tools/verify_rom_hash/main.cpp)
+ # The game links separate generated stock and exact DE1.4 native programs.
+ # ROMs, the author patch, and generated sources remain local build inputs.
+ # ─────────────────────────────────────────────────────────────────────
+-if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/definitive14/de14_dispatch_table.cpp"
+-   OR NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/definitive14/de14_rom_data.h")
+-    message(FATAL_ERROR
+-        "The separate Definitive Edition USA1.4 native program is missing. "
+-        "Run tools/generate_definitive14.py with the current gba_recompile, "
+-        "your original USA ROM and exact author USA1.4 IPS; see README.md.")
++# Nebulos: the Definitive Edition hack is optional (it needs the author's separate patch), and the generated program may
++# live anywhere.
++option(MINISH_DEFINITIVE14 "Build in the Definitive Edition USA1.4 program (needs the author's patch)" OFF)
++set(MINISH_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated" CACHE PATH "gba_recompile's output for the player's ROM")
++option(MINISH_NEBULOS "The Nebulos build: a 4:3 view" OFF)
++if(MINISH_NEBULOS)
++    add_compile_definitions(MINISH_NEBULOS=1)
++endif()
++option(MINISH_ONDEVICE "No game code linked in: the program is built on the device (src/ondevice)" OFF)
++if(MINISH_ONDEVICE)
++    set(MINISH_GENERATED_SOURCES src/ondevice/stub_program.c src/ondevice/module.cpp)
++    set_property(SOURCE src/ondevice/stub_program.c APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/ondevice/include")
++else()
++    gbarecomp_collect_generated_sources(MINISH_GENERATED_SOURCES DIRECTORY "${MINISH_GENERATED_DIR}")
++endif()
++if(MINISH_DEFINITIVE14)
++    if(NOT EXISTS "${MINISH_GENERATED_DIR}/definitive14/de14_dispatch_table.cpp")
++        message(FATAL_ERROR "Run tools/generate_definitive14.py first; see README.md.")
++    endif()
++    file(GLOB MINISH_DE14_SOURCES CONFIGURE_DEPENDS "${MINISH_GENERATED_DIR}/definitive14/*.cpp")
++    list(APPEND MINISH_GENERATED_SOURCES ${MINISH_DE14_SOURCES})
+ endif()
+-gbarecomp_collect_generated_sources(MINISH_GENERATED_SOURCES
+-    DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/generated")
+-file(GLOB MINISH_DE14_SOURCES CONFIGURE_DEPENDS
+-    "${CMAKE_CURRENT_SOURCE_DIR}/generated/definitive14/*.cpp")
+-list(APPEND MINISH_GENERATED_SOURCES ${MINISH_DE14_SOURCES})
+ 
+ set(MINISH_RUNTIME_SOURCES
+     src/main.cpp
+     src/game_config.cpp
+     src/minish_extended_view.cpp
+     src/mods/minish_adaptive_view_plugin.cpp
+-    src/mods/minish_definitive14.cpp
+-    src/mods/minish_definitive14_patch.cpp
+     src/mods/minish_diagnostics.cpp
+     ${MINISH_GENERATED_SOURCES}
+ )
+ 
++if(MINISH_DEFINITIVE14)
++    list(APPEND MINISH_RUNTIME_SOURCES src/mods/minish_definitive14.cpp src/mods/minish_definitive14_patch.cpp)
++else()
++    list(APPEND MINISH_RUNTIME_SOURCES src/mods/minish_definitive14_none.cpp)
++endif()
++
+ if(MINISH_ENABLE_ZELDA1_FOREIGN_WORLD)
+     list(APPEND MINISH_RUNTIME_SOURCES
+     src/foreign_worlds/foreign_world.cpp
+@@ -106,7 +127,16 @@ if(MINISH_ENABLE_ZELDA1_FOREIGN_WORLD)
+     )
+ endif()
+ 
+-add_executable(MinishCapRecomp ${MINISH_RUNTIME_SOURCES})
++if(ANDROID AND MINISH_NEBULOS)
++    # The game as a library for the app's SDL activity, and the builder that makes the game's program on the device.
++    add_library(MinishCapRecomp SHARED ${MINISH_RUNTIME_SOURCES} nebulos/nebulos_bridge.cpp)
++    set_target_properties(MinishCapRecomp PROPERTIES OUTPUT_NAME minish_main)
++    target_include_directories(MinishCapRecomp PRIVATE nebulos)
++    target_link_options(MinishCapRecomp PRIVATE -Wl,-u,SDL_main -Wl,-z,max-page-size=16384)
++    target_link_libraries(MinishCapRecomp PRIVATE -Wl,--whole-archive SDL2-static -Wl,--no-whole-archive android log)
++else()
++    add_executable(MinishCapRecomp ${MINISH_RUNTIME_SOURCES})
++endif()
+ 
+ target_include_directories(MinishCapRecomp PRIVATE
+     "${GBARECOMP_ROOT}/src/armv4t"
+@@ -114,10 +144,18 @@ target_include_directories(MinishCapRecomp PRIVATE
+     "${GBARECOMP_ROOT}/src/runtime"
+     "${GBARECOMP_ROOT}/src/debug"
+     src
+-    "${CMAKE_CURRENT_SOURCE_DIR}/generated/definitive14"
++    "${MINISH_GENERATED_DIR}/definitive14"
+ )
++if(MINISH_DEFINITIVE14)
++    target_compile_definitions(MinishCapRecomp PRIVATE MINISH_DEFINITIVE14=1)
++endif()
+ 
+ gbarecomp_target_runtime(MinishCapRecomp)
++if(MINISH_ONDEVICE)
++    target_compile_definitions(MinishCapRecomp PRIVATE MINISH_ONDEVICE=1)
++    set_target_properties(MinishCapRecomp PROPERTIES ENABLE_EXPORTS ON)   # the built game calls back into the engine
++    target_link_libraries(MinishCapRecomp PRIVATE ${CMAKE_DL_LIBS})
++endif()
+ 
+ target_compile_definitions(MinishCapRecomp PRIVATE
+     GBARECOMP_DEFAULT_DEBUG_PORT=19842
+@@ -426,3 +464,21 @@ if(BUILD_TESTING)
+ endif()
+ 
+ gbarecomp_target_link_host_stack(MinishCapRecomp PRIVATE 16777216)
++
++if(ANDROID AND MINISH_NEBULOS)
++    set(NEBULOS_TCC_DIR "" CACHE PATH "TinyCC's source, with config/android/config.h")
++    set(_gc "${GBARECOMP_ROOT}/tools/gba_recompile")
++    # TinyCC by itself: its tcc.h includes "config.h", and the generator has one of its own.
++    add_library(tmctcc STATIC "${NEBULOS_TCC_DIR}/libtcc.c")
++    target_include_directories(tmctcc PRIVATE "${NEBULOS_TCC_DIR}/config/android" "${NEBULOS_TCC_DIR}")
++    set_target_properties(tmctcc PROPERTIES POSITION_INDEPENDENT_CODE ON)
++    add_library(tmcbuild SHARED nebulos/build.cpp "${_gc}/main.cpp" "${_gc}/config.cpp")
++    set_source_files_properties("${_gc}/main.cpp" PROPERTIES COMPILE_DEFINITIONS main=gba_recompile_main)
++    target_include_directories(tmcbuild PRIVATE "${_gc}" "${GBARECOMP_ROOT}/src/armv4t"
++        "$<TARGET_PROPERTY:gba_recompile,INCLUDE_DIRECTORIES>" "${NEBULOS_TCC_DIR}")
++    if(TARGET gbarecomp_tomlplusplus)   # toml++, fetched at build time
++        add_dependencies(tmcbuild gbarecomp_tomlplusplus)
++    endif()
++    target_link_libraries(tmcbuild PRIVATE tmctcc gbarecomp_recompile_core gbarecomp_armv4t gbarecomp_gba log ${CMAKE_DL_LIBS})
++    target_link_options(tmcbuild PRIVATE -Wl,-z,max-page-size=16384)
++endif()
+diff --git a/gbarecomp b/gbarecomp
+index e5d49be..f218192 160000
+--- a/gbarecomp
++++ b/gbarecomp
+@@ -1 +1 @@
+-Subproject commit e5d49bef52de75f9d2207800973c590f24481fa0
++Subproject commit f218192c341677cc210854e31f6e33bf53a09804
+diff --git a/nebulos/CMakeLists.txt b/nebulos/CMakeLists.txt
+new file mode 100644
+index 0000000..c4c348e
+--- /dev/null
++++ b/nebulos/CMakeLists.txt
+@@ -0,0 +1,21 @@
++# Nebulos: the Android build. SDL2 (the renamed copy made by rename_sdl.sh) linked into the game's library, and the
++# game project without recomp-ui, with no game code (MINISH_ONDEVICE).
++cmake_minimum_required(VERSION 3.22)
++project(minish_nebulos C CXX)
++
++set(SDL_SHARED OFF CACHE BOOL "" FORCE)
++set(SDL_STATIC ON CACHE BOOL "" FORCE)
++set(SDL_TEST OFF CACHE BOOL "" FORCE)
++set(SDL2_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
++add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/deps/SDL2" sdl2 EXCLUDE_FROM_ALL)
++if(NOT TARGET SDL2::SDL2)
++    add_library(SDL2::SDL2 ALIAS SDL2-static)
++endif()
++
++set(GBARECOMP_NO_UI ON CACHE BOOL "" FORCE)
++set(MINISH_ONDEVICE ON CACHE BOOL "" FORCE)
++set(MINISH_NEBULOS ON CACHE BOOL "" FORCE)
++set(GBARECOMP_PLAIN_TAIL_ARGS ON CACHE BOOL "" FORCE)
++set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
++set(GBARECOMP_TOMLPP_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/tomlplusplus" CACHE PATH "" FORCE)   # no download while building
++add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/.." game)
+diff --git a/nebulos/build.cpp b/nebulos/build.cpp
+new file mode 100644
+index 0000000..add6e34
+--- /dev/null
++++ b/nebulos/build.cpp
+@@ -0,0 +1,84 @@
++// Nebulos: builds the game's program on the device from the player's ROM: gba_recompile (--plain-c) writes it as C,
++// TinyCC compiles it into one library that calls back into the engine (libminish_main.so).
++#include <android/log.h>
++#include <dirent.h>
++#include <jni.h>
++#include <stdio.h>
++#include <string>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <vector>
++extern "C" {
++#include "libtcc.h"
++}
++
++int gba_recompile_main(int argc, char** argv);   // tools/gba_recompile/main.cpp
++
++namespace {
++#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "TmcBuild", __VA_ARGS__)
++std::string str(JNIEnv* env, jstring s) {
++    const char* c = env->GetStringUTFChars(s, nullptr);
++    std::string out = c;
++    env->ReleaseStringUTFChars(s, c);
++    return out;
++}
++void on_error(void* into, const char* message) {
++    auto* text = static_cast<std::string*>(into);
++    if (text->size() < 600) *text += std::string(message) + "\n";
++}
++std::vector<std::string> files(const std::string& dir, const std::string& end) {
++    std::vector<std::string> out;
++    if (DIR* d = opendir(dir.c_str())) {
++        while (dirent* e = readdir(d)) {
++            const std::string n = e->d_name;
++            if (n.size() > end.size() && n.compare(n.size() - end.size(), end.size(), end) == 0) out.push_back(dir + "/" + n);
++        }
++        closedir(d);
++    }
++    return out;
++}
++void remove_all(const std::string& dir) {
++    for (const auto& f : files(dir, "")) unlink(f.c_str());
++    rmdir(dir.c_str());
++}
++}  // namespace
++
++// build(rom, symbols, reviewed, include, work, engine, out): null when the library was made, otherwise why not.
++extern "C" JNIEXPORT jstring JNICALL Java_com_noryan_nebulos_core_tmc_TmcBuilder_build(
++    JNIEnv* env, jclass, jstring jrom, jstring jsymbols, jstring jreviewed, jstring jinclude, jstring jwork, jstring jengine, jstring jout) {
++    const std::string rom = str(env, jrom), symbols = str(env, jsymbols), reviewed = str(env, jreviewed), include = str(env, jinclude),
++                      work = str(env, jwork), engine = str(env, jengine), out = str(env, jout);
++    auto fail = [&](const std::string& why) { remove_all(work); return env->NewStringUTF(why.c_str()); };
++    remove_all(work);
++    if (mkdir(work.c_str(), 0700) != 0) return fail("cannot make the build folder");
++
++    std::vector<std::string> args = {"gba_recompile", "--rom", rom, "--config", symbols, "--config", reviewed, "--plain-c", "--out", work};
++    std::vector<char*> argv;
++    for (auto& a : args) argv.push_back(a.data());
++    const int rc = gba_recompile_main(static_cast<int>(argv.size()), argv.data());
++    if (rc != 0) return fail("the ROM could not be read as this game (" + std::to_string(rc) + ")");
++    const auto sources = files(work, ".c");
++    if (sources.size() < 2) return fail("nothing was made from the ROM");
++    LOG("translated into %zu files", sources.size());
++
++    const std::string part = out + ".part";
++    std::string errors;
++    TCCState* tcc = tcc_new();
++    if (!tcc) return fail("the compiler did not start");
++    tcc_set_error_func(tcc, &errors, on_error);
++    tcc_set_options(tcc, "-nostdlib -nostdinc -w");
++    tcc_set_lib_path(tcc, include.c_str());
++    tcc_set_output_type(tcc, TCC_OUTPUT_DLL);
++    tcc_define_symbol(tcc, "GBARECOMP_PLAIN_TAIL_ARGS", "1");
++    tcc_add_include_path(tcc, include.c_str());
++    tcc_add_include_path(tcc, work.c_str());
++    bool ok = true;
++    for (const auto& s : sources) ok = ok && tcc_add_file(tcc, s.c_str()) == 0;
++    ok = ok && tcc_add_file(tcc, engine.c_str()) == 0 && tcc_add_file(tcc, "/system/lib64/libc.so") == 0 &&
++         tcc_output_file(tcc, part.c_str()) == 0;
++    tcc_delete(tcc);
++    if (!ok) { unlink(part.c_str()); return fail("compile: " + errors); }
++    if (rename(part.c_str(), out.c_str()) != 0) return fail("cannot store the built game");
++    remove_all(work);
++    return nullptr;
++}
+diff --git a/nebulos/nebulos_bridge.cpp b/nebulos/nebulos_bridge.cpp
+new file mode 100644
+index 0000000..94c3f65
+--- /dev/null
++++ b/nebulos/nebulos_bridge.cpp
+@@ -0,0 +1,205 @@
++// Nebulos: the app side of the game (TmcNative.java).
++//  - ONE SDL2 virtual game controller fed by Nebulos's InputRouter, which the engine reads as any gamepad. Real controllers
++//    are hidden from SDL by SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT (set by the activity).
++//  - Pause while the Nebulos menu is open, quit, and save states: asked for here, done by the game thread (host_poll).
++#include <SDL.h>
++#include <android/log.h>
++#include <errno.h>
++#include <jni.h>
++#include <pthread.h>
++#include <time.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <unistd.h>
++
++#include <atomic>
++#include <string>
++
++#include "mobile_platform.h"
++#include "nebulos_bridge.h"
++
++#define TAG "Minish"
++#define JNI(name) JNICALL Java_com_noryan_nebulos_core_tmc_TmcNative_##name
++#define JNIX extern "C" JNIEXPORT
++
++static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
++static SDL_Joystick *g_joy;
++static int g_dev = -1;
++static bool g_buttons[SDL_CONTROLLER_BUTTON_MAX];
++static Sint16 g_axes[SDL_CONTROLLER_AXIS_MAX] = {0, 0, 0, 0, SDL_JOYSTICK_AXIS_MIN, SDL_JOYSTICK_AXIS_MIN};
++static bool g_thread_started;
++
++// SDL2's virtual joystick assigns button indices in this fixed order (VIRTUAL_JoystickGetGamepadMapping), axes in SDL_GameControllerAxis order
++static const SDL_GameControllerButton k_order[] = {
++    SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_BACK,
++    SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK, SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
++    SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_LEFT,
++    SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
++};
++#define NB ((int)(sizeof k_order / sizeof k_order[0]))
++
++static int index_of(int b) { for (int i = 0; i < NB; i++) if ((int)k_order[i] == b) return i; return -1; }
++
++static bool attach_locked(void) {
++    if (g_joy) return true;
++    if (!SDL_WasInit(SDL_INIT_JOYSTICK)) return false;
++    SDL_VirtualJoystickDesc d;
++    SDL_zero(d);
++    d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
++    d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
++    d.vendor_id = 0x5243; d.product_id = 0x0001;
++    d.naxes = SDL_CONTROLLER_AXIS_MAX; d.nbuttons = NB; d.name = "Nebulos Pad";
++    for (int i = 0; i < NB; i++) d.button_mask |= 1u << (unsigned)k_order[i];
++    for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX; a++) d.axis_mask |= 1u << (unsigned)a;
++    g_dev = SDL_JoystickAttachVirtualEx(&d);
++    if (g_dev < 0) return false;
++    g_joy = SDL_JoystickOpen(g_dev);
++    if (!g_joy) { SDL_JoystickDetachVirtual(g_dev); g_dev = -1; return false; }
++    for (int i = 0; i < NB; i++) SDL_JoystickSetVirtualButton(g_joy, i, g_buttons[k_order[i]]);
++    for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX; a++) SDL_JoystickSetVirtualAxis(g_joy, a, g_axes[a]);
++    __android_log_print(ANDROID_LOG_INFO, TAG, "virtual controller attached (device index %d, game controller: %d)", g_dev, (int)SDL_IsGameController(g_dev));
++    return true;
++}
++
++static void *attach_thread(void *arg) {
++    (void)arg;
++    for (;;) {
++        pthread_mutex_lock(&g_mu);
++        bool ok = attach_locked();
++        pthread_mutex_unlock(&g_mu);
++        if (ok) return NULL;
++        usleep(100 * 1000);
++    }
++}
++
++JNIX void JNI(nativeStart)(JNIEnv *env, jclass c) {
++    (void)env; (void)c;
++    pthread_mutex_lock(&g_mu);
++    bool start = !g_thread_started;
++    g_thread_started = true;
++    pthread_mutex_unlock(&g_mu);
++    if (!start) return;
++    pthread_t t;
++    if (pthread_create(&t, NULL, attach_thread, NULL) == 0) pthread_detach(t);
++}
++
++JNIX void JNI(nativeButton)(JNIEnv *env, jclass c, jint b, jboolean down) {
++    (void)env; (void)c;
++    int i = index_of(b);
++    if (i < 0) return;
++    pthread_mutex_lock(&g_mu);
++    g_buttons[b] = down != JNI_FALSE;
++    if (g_joy) SDL_JoystickSetVirtualButton(g_joy, i, down != JNI_FALSE);
++    pthread_mutex_unlock(&g_mu);
++}
++
++JNIX void JNI(nativeAxis)(JNIEnv *env, jclass c, jint a, jint v) {
++    (void)env; (void)c;
++    if (a < 0 || a >= SDL_CONTROLLER_AXIS_MAX) return;
++    if (v < SDL_JOYSTICK_AXIS_MIN) v = SDL_JOYSTICK_AXIS_MIN;
++    if (v > SDL_JOYSTICK_AXIS_MAX) v = SDL_JOYSTICK_AXIS_MAX;
++    pthread_mutex_lock(&g_mu);
++    g_axes[a] = (Sint16)v;
++    if (g_joy) SDL_JoystickSetVirtualAxis(g_joy, a, (Sint16)v);
++    pthread_mutex_unlock(&g_mu);
++}
++
++JNIX void JNI(nativeReleaseAll)(JNIEnv *env, jclass c) {
++    (void)env; (void)c;
++    pthread_mutex_lock(&g_mu);
++    for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX; i++) g_buttons[i] = false;
++    for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX; a++) g_axes[a] = a >= SDL_CONTROLLER_AXIS_TRIGGERLEFT ? SDL_JOYSTICK_AXIS_MIN : 0;
++    if (g_joy) {
++        for (int i = 0; i < NB; i++) SDL_JoystickSetVirtualButton(g_joy, i, false);
++        for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX; a++) SDL_JoystickSetVirtualAxis(g_joy, a, g_axes[a]);
++    }
++    pthread_mutex_unlock(&g_mu);
++}
++
++// ---- pause, quit, view and save states --------------------------------------------------------------------------------
++static std::atomic<bool> g_paused{false}, g_quit{false}, g_four_three{true};
++static pthread_mutex_t g_req_mu = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t g_req_done = PTHREAD_COND_INITIALIZER;
++static std::string g_req_path, g_taken_path;
++static bool g_req_save, g_req_pending, g_req_taken, g_req_ok;
++static unsigned g_req_serial, g_done_serial;
++
++// Game thread.
++static void host_poll(gbarecomp::RunOptions::HostRequest* r) {
++    r->pause = g_paused.load();
++    r->quit = g_quit.load();
++    pthread_mutex_lock(&g_req_mu);
++    if (g_req_pending) {
++        g_req_pending = false;
++        g_req_taken = true;
++        g_taken_path = g_req_path;
++        (g_req_save ? r->save_state : r->load_state) = g_taken_path.c_str();
++    }
++    pthread_mutex_unlock(&g_req_mu);
++}
++
++static void host_state_done(bool ok) {
++    pthread_mutex_lock(&g_req_mu);
++    g_req_taken = false;
++    g_req_ok = ok;
++    g_done_serial = g_req_serial;
++    pthread_cond_broadcast(&g_req_done);
++    pthread_mutex_unlock(&g_req_mu);
++}
++
++static void presentation(gbarecomp::RunOptions::PresentationRequest* r) { r->native_view = !g_four_three.load(); }
++
++namespace minish {
++void nebulos_attach(gbarecomp::RunOptions& options) {
++    options.touch_pad_default = 0;          // Nebulos has the controls
++    options.host_poll = &host_poll;
++    options.host_state_done = &host_state_done;
++    options.presentation_request = &presentation;
++}
++}  // namespace minish
++
++JNIX void JNI(nativeSetPaused)(JNIEnv*, jclass, jboolean paused) { g_paused = paused != JNI_FALSE; }
++JNIX void JNI(nativeQuit)(JNIEnv*, jclass) { g_quit = true; g_paused = false; }
++JNIX void JNI(nativeSetView)(JNIEnv*, jclass, jboolean four_three) { g_four_three = four_three != JNI_FALSE; }
++
++// Blocking (never on the main thread). false: the game did not take the request in time, or the file could not be read
++// or written.
++JNIX jboolean JNI(nativeState)(JNIEnv* env, jclass, jstring jpath, jboolean save) {
++    const char* path = env->GetStringUTFChars(jpath, nullptr);
++    if (!path) return JNI_FALSE;
++    timespec end;
++    clock_gettime(CLOCK_REALTIME, &end);
++    end.tv_sec += 8;
++    pthread_mutex_lock(&g_req_mu);
++    bool ok = false;
++    if (!g_req_pending && !g_req_taken) {
++        g_req_path = path;
++        g_req_save = save != JNI_FALSE;
++        g_req_pending = true;
++        const unsigned mine = ++g_req_serial;
++        int rc = 0;
++        // once the game thread has taken it, it is waited for: the file is in use
++        while (g_done_serial != mine && (rc != ETIMEDOUT || g_req_taken))
++            if (rc == ETIMEDOUT) pthread_cond_wait(&g_req_done, &g_req_mu);
++            else rc = pthread_cond_timedwait(&g_req_done, &g_req_mu, &end);
++        if (g_done_serial == mine) ok = g_req_ok;
++        else g_req_pending = false;
++    }
++    pthread_mutex_unlock(&g_req_mu);
++    env->ReleaseStringUTFChars(jpath, path);
++    return ok ? JNI_TRUE : JNI_FALSE;
++}
++
++// ---- entry ------------------------------------------------------------------------------------------------------------
++int minish_main(int argc, char** argv);   // src/main.cpp
++
++// SDL's thread is a small Java thread; recompiled guest calls map onto host calls, so the game gets a large stack.
++extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
++    // The engine writes its reports beside the working directory, and its messages to stdout/stderr: the game's folder.
++    if (const char* dir = getenv("MINISH_DATA"))
++        if (chdir(dir) == 0 && freopen("game.log", "w", stderr)) {
++            setvbuf(stderr, nullptr, _IONBF, 0);
++            dup2(fileno(stderr), fileno(stdout));
++        }
++    return gbarecomp::mobile_run_with_stack(&minish_main, argc, argv);
++}
+diff --git a/nebulos/nebulos_bridge.h b/nebulos/nebulos_bridge.h
+new file mode 100644
+index 0000000..adff5d4
+--- /dev/null
++++ b/nebulos/nebulos_bridge.h
+@@ -0,0 +1,8 @@
++// Nebulos: the app that embeds the game owns the menu (com.noryan.nebulos.core.tmc.TmcNative).
++#pragma once
++#include "runtime.h"
++
++namespace minish {
++// Gives the run its hooks into the app: pause, quit and save states, and the view the player chose.
++void nebulos_attach(gbarecomp::RunOptions& options);
++}
+diff --git a/nebulos/rename_sdl.sh b/nebulos/rename_sdl.sh
+new file mode 100755
+index 0000000..d566bd6
+--- /dev/null
++++ b/nebulos/rename_sdl.sh
+@@ -0,0 +1,19 @@
++#!/bin/bash
++# Nebulos: builds nebulos/deps/SDL2 from a pristine SDL2 release-2.32.10 checkout (arg 1, default ../../sm64-sdl2-orig/ i.e. a clone of
++# https://github.com/libsdl-org/SDL.git at tag release-2.32.10) with the Java package renamed org.libsdl.app -> com.noryan.nebulos.core.tmc.sdl
++# (the shared Nebulos APK carries other cores' SDL2 classes, and the JNI names in the native library must follow the Java package).
++set -e
++here="$(cd "$(dirname "$0")" && pwd)"
++orig="${1:-$here/../../sm64-sdl2-orig}"
++dest="$here/deps/SDL2"
++rm -rf "$dest"; mkdir -p "$here/deps"
++cp -R "$orig" "$dest"; rm -rf "$dest/.git"
++cd "$dest"
++grep -rIlE 'org[_/.]libsdl[_/.]app' . | while read -r f; do
++  sed -i '' -e 's#org/libsdl/app#com/noryan/nebulos/core/tmc/sdl#g' -e 's#org_libsdl_app#com_noryan_nebulos_core_tmc_sdl#g' -e 's#org\.libsdl\.app#com.noryan.nebulos.core.tmc.sdl#g' "$f"
++done
++j=android-project/app/src/main/java
++mkdir -p $j/com/noryan/nebulos/core/tmc
++mv $j/org/libsdl/app $j/com/noryan/nebulos/core/tmc/sdl
++rm -rf $j/org
++echo "SDL2 renamed into $dest"
+diff --git a/src/main.cpp b/src/main.cpp
+index 1a18a73..bc4f7e7 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -22,6 +22,14 @@
+ #include "runtime.h"
+ #include "minish_extended_view.h"
+ #include "mods/minish_definitive14.h"
++#if defined(MINISH_NEBULOS) && defined(__ANDROID__)
++#include "nebulos_bridge.h"
++#define main minish_main     // SDL_main (nebulos_bridge.cpp) runs it on a thread with a large stack
++#endif
++#if defined(MINISH_ONDEVICE)
++#include "ondevice/module.h"
++#include <cstdlib>
++#endif
+ 
+ #if defined(GBAGAME_RECOMP_UI)
+ #include "game_launcher_boot.h"
+@@ -72,13 +80,31 @@ int main(int argc, char** argv) {
+     // asset picker treats it as informational next to the SHA-1 gate.
+     opts.builtin_rom_crc32  = 0xABCEBBB1u;
+     opts.mod_game_id        = "minish-cap-us";
++#if defined(MINISH_ONDEVICE)
++    {
++        const char* why = "";
++        opts.builtin_program = minish::load_program(std::getenv("MINISH_MODULE"), &why);
++        if (!opts.builtin_program) { std::fprintf(stderr, "MinishCapRecomp: %s\n", why); return 1; }
++    }
++#endif
++#if defined(MINISH_DEFINITIVE14)
+     minish::configure_definitive14(opts);
++#endif
+     opts.mod_owns_adaptive_view = true;
+     // The adaptive-view implementation remains game-owned, but its activation
+     // is now authoritative in Mods rather than the generic Display settings.
+     opts.max_resize_view_width = 480;
+     opts.resize_driven_view    = true;
+     opts.extended_view_init    = &minish::install_extended_view;
++#if defined(MINISH_NEBULOS)
++    // Nebulos' screen is 4:3: the view grows to 240x180, with room rows above and below. No Mods catalog decides it.
++    opts.mod_owns_adaptive_view = false;
++    opts.max_resize_view_width  = 242;
++    opts.max_resize_view_height = 180;
++#if defined(__ANDROID__)
++    minish::nebulos_attach(opts);
++#endif
++#endif
+     opts.launcher_expose_widescreen = false;
+     opts.launcher_expose_adaptive_view = false;
+     opts.launcher_region    = "USA";
+diff --git a/src/mods/minish_definitive14_none.cpp b/src/mods/minish_definitive14_none.cpp
+new file mode 100644
+index 0000000..5385d01
+--- /dev/null
++++ b/src/mods/minish_definitive14_none.cpp
+@@ -0,0 +1,3 @@
++// Nebulos: the build without the Definitive Edition program (MINISH_DEFINITIVE14 off).
++#include "mods/minish_definitive14.h"
++namespace minish { bool definitive14_active() { return false; } }
+diff --git a/src/ondevice/include/native_program.h b/src/ondevice/include/native_program.h
+new file mode 100644
+index 0000000..17b5987
+--- /dev/null
++++ b/src/ondevice/include/native_program.h
+@@ -0,0 +1,17 @@
++/* The C form of gbarecomp's armv4t/native_program.h, for the program built on the device. */
++#pragma once
++#include <stdint.h>
++typedef struct DispatchEntry { uint32_t addr; uint8_t thumb; uint8_t resume; void (*fn)(void); } DispatchEntry;
++typedef struct RuntimeNativeImageRange { uint32_t offset; uint32_t size; } RuntimeNativeImageRange;
++typedef struct RuntimeNativeImageDependencies { const RuntimeNativeImageRange* ranges; uint32_t count; _Bool complete; } RuntimeNativeImageDependencies;
++struct RuntimeNativeRamTemplate;
++struct RuntimeNativeRamEntry;
++typedef struct RuntimeNativeProgram {
++    const DispatchEntry* dispatch;
++    uint32_t dispatch_count;
++    const struct RuntimeNativeRamTemplate* ram_templates;
++    uint32_t ram_template_count;
++    const struct RuntimeNativeRamEntry* ram_entries;
++    uint32_t ram_entry_count;
++    const RuntimeNativeImageDependencies* image_dependencies;
++} RuntimeNativeProgram;
+diff --git a/src/ondevice/include/system/setjmp.h b/src/ondevice/include/system/setjmp.h
+new file mode 100644
+index 0000000..7f914fc
+--- /dev/null
++++ b/src/ondevice/include/system/setjmp.h
+@@ -0,0 +1,3 @@
++// The engine's headers mention jmp_buf; the translated game never uses one.
++#pragma once
++typedef long jmp_buf[64];
+diff --git a/src/ondevice/include/system/stdint.h b/src/ondevice/include/system/stdint.h
+new file mode 100644
+index 0000000..fb1a948
+--- /dev/null
++++ b/src/ondevice/include/system/stdint.h
+@@ -0,0 +1,12 @@
++// For the compiler on the device (TinyCC, aarch64 Android: long is 64 bits), which brings no stdint.h.
++#pragma once
++typedef signed char int8_t;
++typedef unsigned char uint8_t;
++typedef short int16_t;
++typedef unsigned short uint16_t;
++typedef int int32_t;
++typedef unsigned int uint32_t;
++typedef long int64_t;
++typedef unsigned long uint64_t;
++typedef long intptr_t;
++typedef unsigned long uintptr_t;
+diff --git a/src/ondevice/module.cpp b/src/ondevice/module.cpp
+new file mode 100644
+index 0000000..ee639ed
+--- /dev/null
++++ b/src/ondevice/module.cpp
+@@ -0,0 +1,13 @@
++#include "ondevice/module.h"
++#include "native_program.h"
++#include <dlfcn.h>
++
++namespace minish {
++const RuntimeNativeProgram* load_program(const char* path, const char** error) {
++    void* library = path ? dlopen(path, RTLD_NOW | RTLD_LOCAL) : nullptr;
++    if (!library) { *error = path ? dlerror() : "no game library named"; return nullptr; }
++    auto* program = static_cast<const RuntimeNativeProgram*>(dlsym(library, "gbarecomp_module_program"));
++    if (!program || !program->dispatch || !program->dispatch_count) { *error = "the built game does not fit this app"; return nullptr; }
++    return program;
++}
++}  // namespace minish
+diff --git a/src/ondevice/module.h b/src/ondevice/module.h
+new file mode 100644
+index 0000000..eae33c6
+--- /dev/null
++++ b/src/ondevice/module.h
+@@ -0,0 +1,7 @@
++// The game's program, built on the device from the player's ROM (a shared library of gba_recompile's --plain-c output).
++#pragma once
++struct RuntimeNativeProgram;
++namespace minish {
++// Loads it; null with the reason in `error` when it cannot be used. It stays loaded for the life of the process.
++const RuntimeNativeProgram* load_program(const char* path, const char** error);
++}
+diff --git a/src/ondevice/stub_program.c b/src/ondevice/stub_program.c
+new file mode 100644
+index 0000000..14a7005
+--- /dev/null
++++ b/src/ondevice/stub_program.c
+@@ -0,0 +1,4 @@
++// The engine's linked-in tables, empty: the game's program is built on the device and selected at start.
++#include "native_program.h"
++const DispatchEntry kDispatchTable[] = {{0u, 0u, 0u, 0}};
++const unsigned kDispatchTableLen = 0;
+-- 
+2.54.0 (Apple Git-157)
+

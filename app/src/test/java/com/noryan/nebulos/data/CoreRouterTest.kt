@@ -193,4 +193,11 @@ class CoreRouterTest {
         assertEquals("mp4", CoreRouter.choose(System.SWITCH, "Metroid Prime 4 Beyond (v110)", null, null, null, switch)!!.id)
         assertNull(CoreRouter.choose(System.SWITCH, "Metroid Prime Hunters", null, null, null, switch))
     }
+
+    @Test fun minishCapGoesToItsCore() {
+        val gba = listOf(Fake("tmc", "Minish Cap", setOf(System.GBA)))
+        assertEquals("tmc", CoreRouter.choose(System.GBA, "The Legend of Zelda - The Minish Cap", null, null, null, gba)!!.id)
+        assertNull(CoreRouter.choose(System.GBA, "Metroid Fusion", null, null, null, gba))
+    }
+
 }

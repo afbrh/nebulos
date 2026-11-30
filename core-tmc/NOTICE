@@ -1,0 +1,8 @@
+core-tmc builds MinishCapRecomp (https://github.com/mstan/MinishCapRecomp) on gbarecomp (https://github.com/mstan/gbarecomp), by Matthew Stanley, under
+the PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0) with the additional permissions in each project's
+PERMISSIONS.md. Both allow free distribution only; copies must carry the licence and those permission statements. Symbol names and addresses come from
+the zeldaret/tmc decompilation (no source code of it is used). TinyCC (LGPL-2.1) is in its own library, libtmcbuild.so. The engine's third-party
+components are listed in gbarecomp/THIRD_PARTY_ATTRIBUTION.md; toml++ (MIT). SDL 2 (zlib licence).
+
+No ROM, BIOS, game code, graphics, sound or game data is included: the game is built on the device from the player's own ROM.
+The Legend of Zelda: The Minish Cap is (c) Nintendo / Capcom; this project is not affiliated with or endorsed by them.

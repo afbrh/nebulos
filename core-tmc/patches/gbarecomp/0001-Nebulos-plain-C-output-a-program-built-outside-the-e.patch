@@ -1,0 +1,369 @@
+From f218192c341677cc210854e31f6e33bf53a09804 Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 18:33:13 -0600
+Subject: [PATCH] Nebulos: plain-C output, a program built outside the
+ executable, and host hooks
+
+- gba_recompile --plain-c: the game as C files exporting one RuntimeNativeProgram, for compiling on the player's device.
+- RunOptions::builtin_program and host_poll / host_state_done (an embedding app's menu: pause, quit, save states).
+- GBARECOMP_PLAIN_TAIL_ARGS (no thread-local hand-off variables); GBARECOMP_ONLY_PAD (the one controller to take).
+- BIOS-less mode: RegisterRamReset.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt               |  6 ++++
+ src/armv4t/runtime_arm.h     |  4 ++-
+ src/runtime/bios_hle.cpp     | 31 ++++++++++++++++++-
+ src/runtime/host_window.cpp  |  7 +++++
+ src/runtime/runtime.cpp      | 26 +++++++++++++++-
+ src/runtime/runtime.h        | 16 ++++++++++
+ tools/gba_recompile/main.cpp | 60 +++++++++++++++++++++++-------------
+ 7 files changed, 125 insertions(+), 25 deletions(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 91d7fdd..7f1f2ef 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -306,6 +306,12 @@ function(gbarecomp_stage_mingw_runtime target_name)
+     endforeach()
+ endfunction()
+ 
++# No thread-local hand-off variables, for code built on the device by TinyCC (one guest thread).
++option(GBARECOMP_PLAIN_TAIL_ARGS "No thread-local tail-call hand-off variables" OFF)
++if(GBARECOMP_PLAIN_TAIL_ARGS)
++    add_compile_definitions(GBARECOMP_PLAIN_TAIL_ARGS=1)
++endif()
++
+ set(ARM_RECOMP_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/arm-recomp-core" CACHE PATH
+     "ARM frontend source root")
+ set(RECOMP_SHARED_CORE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/external/shared-cores" CACHE PATH
+diff --git a/src/armv4t/runtime_arm.h b/src/armv4t/runtime_arm.h
+index bc00e5c..a907574 100644
+--- a/src/armv4t/runtime_arm.h
++++ b/src/armv4t/runtime_arm.h
+@@ -215,7 +215,9 @@ void runtime_dispatch_miss(uint32_t target_pc);
+ // first thing by the callee; nothing may run between. Thread-local so a
+ // second thread entering the runtime (TCP server, worker) can never observe
+ // or clobber the guest thread's hand-off.
+-#if defined(__cplusplus)
++#if defined(GBARECOMP_PLAIN_TAIL_ARGS)   // one guest thread, and code from a compiler without thread-local storage
++#  define GBARECOMP_TAIL_ARG_TLS
++#elif defined(__cplusplus)
+ #  define GBARECOMP_TAIL_ARG_TLS thread_local
+ #else
+ #  define GBARECOMP_TAIL_ARG_TLS _Thread_local
+diff --git a/src/runtime/bios_hle.cpp b/src/runtime/bios_hle.cpp
+index 270f44f..a0f4d15 100644
+--- a/src/runtime/bios_hle.cpp
++++ b/src/runtime/bios_hle.cpp
+@@ -565,8 +565,37 @@ int dispatch(uint32_t swi) {
+     return 1;
+ }
+ 
++// RegisterRamReset, for play without a firmware image (GBATEK, "BIOS Reset Functions"): R0 chooses what to clear.
++void do_register_ram_reset() {
++    const uint32_t flags = R(0);
++    wr16(0x04000000u, 0x0080u);                                      // always: the screen blanked
++    auto clear = [](uint32_t from, uint32_t to) { for (uint32_t a = from; a < to; a += 4) wr32(a, 0); };
++    auto clear_io = [](uint32_t from, uint32_t to) { for (uint32_t a = from; a < to; a += 2) wr16(0x04000000u + a, 0); };
++    if (flags & 0x01u) clear(0x02000000u, 0x02040000u);              // on-board RAM
++    if (flags & 0x02u) clear(0x03000000u, 0x03007E00u);              // on-chip RAM but its last 0x200 bytes
++    if (flags & 0x04u) clear(0x05000000u, 0x05000400u);              // palette
++    if (flags & 0x08u) clear(0x06000000u, 0x06018000u);              // video RAM
++    if (flags & 0x10u) clear(0x07000000u, 0x07000400u);              // sprite memory
++    if (flags & 0x20u) { clear_io(0x120u, 0x12Cu); wr16(0x04000134u, 0x8000u); }       // serial
++    if (flags & 0x40u) {                                             // sound
++        clear_io(0x60u, 0x86u);
++        wr16(REG_SOUNDBIAS, 0x0200u);
++        clear_io(0x90u, 0xA0u);
++    }
++    if (flags & 0x80u) {                                             // everything else
++        clear_io(0x04u, 0x56u);
++        wr16(0x04000020u, 0x0100u); wr16(0x04000026u, 0x0100u);      // BG2 and BG3 unscaled
++        wr16(0x04000030u, 0x0100u); wr16(0x04000036u, 0x0100u);
++        clear_io(0xB0u, 0xE0u);
++        clear_io(0x100u, 0x110u);
++        wr16(0x04000200u, 0); wr16(0x04000202u, 0xFFFFu);            // interrupts off and acknowledged
++        wr16(0x04000204u, 0); wr16(0x04000208u, 0);
++    }
++}
++
+ int dispatch_native(uint32_t swi) {
+-    if (!dispatch(swi)) return 0;
++    if (swi == SWI_REGISTER_RAM_RESET) { do_register_ram_reset(); runtime_tick(45); }
++    else if (!dispatch(swi)) return 0;     // Halt and the waits are served at the vector (bios_interrupt_hle.cpp)
+     gbarecomp::active_bus()->latch_bios_prefetch(0x188u, false);
+     return 1;
+ }
+diff --git a/src/runtime/host_window.cpp b/src/runtime/host_window.cpp
+index ea6455e..124d374 100644
+--- a/src/runtime/host_window.cpp
++++ b/src/runtime/host_window.cpp
+@@ -580,6 +580,13 @@ bool open_game_controller(Backend* b, int device_index) {
+     if (!b || b->controller || device_index < 0 ||
+         !SDL_IsGameController(device_index))
+         return false;
++    // An embedding app that owns the real controllers names the one pad the game may take ("vvvv:pppp", hex).
++    if (const char* only = std::getenv("GBARECOMP_ONLY_PAD")) {
++        char id[16];
++        std::snprintf(id, sizeof id, "%04x:%04x", SDL_JoystickGetDeviceVendor(device_index),
++                      SDL_JoystickGetDeviceProduct(device_index));
++        if (std::strcmp(id, only) != 0) return false;
++    }
+ 
+     SDL_GameController* controller = SDL_GameControllerOpen(device_index);
+     if (!controller) return false;
+diff --git a/src/runtime/runtime.cpp b/src/runtime/runtime.cpp
+index 7c7be99..32f4be1 100644
+--- a/src/runtime/runtime.cpp
++++ b/src/runtime/runtime.cpp
+@@ -1444,7 +1444,7 @@ bool has_recompiled_bios() {
+ int run_game(int argc, char** argv, const RunOptions& opts) {
+     const auto player_dir = player_config_directory(
+         opts, argc > 0 && argv ? argv[0] : nullptr);
+-    runtime_select_native_program(nullptr);
++    runtime_select_native_program(opts.builtin_program);
+     // Game runners install this before entering run_game(). Clear it on every
+     // return path so a later game launched in the same process cannot call a
+     // stale game-specific copied-code dispatcher.
+@@ -4239,6 +4239,30 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
+             // accumulated wall-clock lag catching up.
+             if (!host_paused && pacer) pacer->reset();
+         }
++        if (opts.host_poll) {   // the embedding app's menu
++            RunOptions::HostRequest app;
++            opts.host_poll(&app);
++            if (app.quit) host_quit = true;
++            if (host_paused != app.pause) {
++                host_paused = app.pause;
++                if (!host_paused && pacer) pacer->reset();
++            }
++            if (app.save_state || app.load_state) {
++                std::string e;
++                const bool ok = app.save_state ? do_savestate_save(app.save_state, e)
++                                               : do_savestate_load(app.load_state, e);
++                if (ok && app.load_state) {     // as a slot load below: the restored machine redispatches
++                    runtime_request_present_unwind();
++                    last_presented_frame = ppu.frame_count() - 1;
++                    if (pacer) pacer->reset();
++                    rewind_history.clear();
++                    next_rewind_capture_frame = ppu.frame_count();
++                }
++                if (!ok)
++                    std::fprintf(stderr, "[gbarecomp:runtime] state for the app failed: %s\n", e.c_str());
++                if (opts.host_state_done) opts.host_state_done(ok);
++            }
++        }
+ #if defined(GBARECOMP_RUNTIME_UI)
+         // Fold a menu request into the hotkey path so save/load has exactly
+         // one implementation regardless of how the player asked for it.
+diff --git a/src/runtime/runtime.h b/src/runtime/runtime.h
+index ed3675f..35a4852 100644
+--- a/src/runtime/runtime.h
++++ b/src/runtime/runtime.h
+@@ -13,6 +13,8 @@
+ #include <string>
+ #include "../armv4t/native_program.h"
+ 
++struct RuntimeNativeProgram;   // armv4t/native_program.h
++
+ namespace gbarecomp {
+ struct GbaNetplayLaunch;
+ struct ViewGeometry;
+@@ -63,6 +65,9 @@ struct ExtendedViewFrameInfo {
+ // constants from GbaBios, empty ROM hash that forces the user to
+ // provide --config or --rom-sha1).
+ struct RunOptions {
++    // A program built outside the executable (on the player's device) to run instead of the linked-in tables.
++    const struct ::RuntimeNativeProgram* builtin_program = nullptr;
++
+     // Optional adapter installed by games that link gbarecomp_netplay.
+     std::shared_ptr<GbaNetplayLaunch> netplay;
+     const char*   builtin_game_name = nullptr;
+@@ -138,6 +143,17 @@ struct RunOptions {
+     };
+     void (*presentation_request)(PresentationRequest* request) = nullptr;
+ 
++    // An app that embeds the game and owns its menu (Nebulos). host_poll is called on the game thread at every host
++    // pump: what the app asks for now. A state file asked for is saved or loaded there, and host_state_done told.
++    struct HostRequest {
++        bool pause = false;
++        bool quit = false;
++        const char* save_state = nullptr;
++        const char* load_state = nullptr;
++    };
++    void (*host_poll)(HostRequest* request) = nullptr;
++    void (*host_state_done)(bool ok) = nullptr;
++
+     // Resume the suspend state written when the OS backgrounded the app, if
+     // the process was killed before returning to the foreground (mobile).
+     bool resume_suspend_state_on_launch = false;
+diff --git a/tools/gba_recompile/main.cpp b/tools/gba_recompile/main.cpp
+index 66f8772..313fe53 100644
+--- a/tools/gba_recompile/main.cpp
++++ b/tools/gba_recompile/main.cpp
+@@ -81,6 +81,10 @@ using gbarecomp::FunctionSeed;
+ 
+ namespace {
+ 
++// --plain-c: the whole program as C, exporting one RuntimeNativeProgram (gbarecomp_module_program) instead of
++// registering itself from constructors; compiled on the player's device and loaded there.
++bool g_plain_c = false;
++
+ struct Cli {
+     std::string rom_path;       // --rom (cart mode)
+     std::string bios_path;      // --bios (BIOS mode); mutually exclusive
+@@ -101,6 +105,7 @@ struct Cli {
+     bool bios_mode = false;     // set when --bios is parsed
+     bool emit_symbol_map = true; // --no-symbol-map opts out (debug aid)
+     bool native_regions = false; // --native-regions: experimental static regions
++    bool plain_c = false;        // --plain-c: C files for a compiler on the player's device
+ };
+ 
+ void print_usage() {
+@@ -180,6 +185,7 @@ Cli parse_cli(int argc, char** argv) {
+         else if (a == "--rom-base")     parse_hex(next(), c.rom_base);
+         else if (a == "--no-symbol-map") c.emit_symbol_map = false;
+         else if (a == "--native-regions") c.native_regions = true;
++        else if (a == "--plain-c") { c.plain_c = true; c.emit_symbol_map = false; g_plain_c = true; }
+         else if (a == "--symbol-map")    c.emit_symbol_map = true;
+         else if (a == "--codegen-shards") {
+             const char* v = next();
+@@ -390,7 +396,7 @@ OutputNames names_for_mode(bool bios_mode, const std::string& prefix) {
+     return {
+         prefix + "recompiled.h",
+         prefix + "recompiled.cpp",
+-        prefix + "dispatch_table.cpp",
++        prefix + (g_plain_c ? "dispatch_table.c" : "dispatch_table.cpp"),
+         prefix + "kDispatchTable",
+         prefix + "kDispatchTableLen",
+         "recompiled cart code",
+@@ -545,8 +551,8 @@ void write_header(const std::string& dir,
+         "// Total functions: %zu\n"
+         "\n"
+         "#pragma once\n\n"
+-        "extern \"C\" {\n",
+-        names.description.c_str(), funcs.size());
++        "%s",
++        names.description.c_str(), funcs.size(), g_plain_c ? "" : "extern \"C\" {\n");
+     for (const auto& fn : funcs) {
+         std::fprintf(f, "void %s(void);  /* 0x%08X %s */\n",
+                      fn.name.c_str(), fn.addr,
+@@ -557,7 +563,7 @@ void write_header(const std::string& dir,
+         if (!t.cart_function.name.empty())
+             std::fprintf(f,"void %s(void);\n",t.cart_function.name.c_str());
+     }
+-    std::fprintf(f, "}  /* extern \"C\" */\n");
++    if (!g_plain_c) std::fprintf(f, "}  /* extern \"C\" */\n");
+     std::fclose(f);
+     commit_generated_file(temp, path);
+ }
+@@ -576,11 +582,12 @@ void write_dispatch_table(const std::string& dir,
+         "// the corresponding generated C function pointer. The\n"
+         "// runtime calls runtime_dispatch(addr) which binary-searches\n"
+         "// this table by address and current CPSR.T mode.\n\n"
+-        "#include <cstdint>\n"
++        "#include %s\n"
+         "#include \"native_program.h\"\n"
+         "#include \"%s\"\n\n"
+-        "extern \"C\" const DispatchEntry %s[] = {\n",
+-        names.header.c_str(), names.table_symbol.c_str());
++        "%s const DispatchEntry %s[] = {\n",
++        g_plain_c ? "<stdint.h>" : "<cstdint>",
++        names.header.c_str(), g_plain_c ? "static" : "extern \"C\"", names.table_symbol.c_str());
+     const auto entries =
+         gbarecomp::build_dispatch_table_entries(funcs);
+     for (const auto& entry : entries) {
+@@ -591,10 +598,10 @@ void write_dispatch_table(const std::string& dir,
+                      entry.resume ? 1u : 0u,
+                      fn.name.c_str());
+     }
+-    std::fprintf(f,
+-        "};\n"
+-        "extern \"C\" const unsigned %s = %zu;\n",
+-        names.table_len_symbol.c_str(), entries.size());
++    std::fprintf(f, "};\n");
++    if (!g_plain_c)
++        std::fprintf(f, "extern \"C\" const unsigned %s = %zu;\n",
++                     names.table_len_symbol.c_str(), entries.size());
+     const bool cartridge = names.table_symbol.find("kBiosDispatchTable") == std::string::npos;
+     if (cartridge) {
+         // Mirror every source span scanned by the emitter, including the
+@@ -640,18 +647,20 @@ void write_dispatch_table(const std::string& dir,
+                 merged.back().second = std::max(merged.back().second, range.second);
+             else merged.push_back(range);
+         }
+-        std::fprintf(f, "namespace {\nconst RuntimeNativeImageRange image_ranges[] = {\n");
++        std::fprintf(f, g_plain_c ? "static const RuntimeNativeImageRange image_ranges[] = {\n"
++                                  : "namespace {\nconst RuntimeNativeImageRange image_ranges[] = {\n");
+         for (auto range : merged)
+             std::fprintf(f, "{%uu, %uu},\n", range.first, range.second - range.first);
+         if (merged.empty()) std::fprintf(f, "{0u, 0u},\n");
+-        std::fprintf(f, "};\nconst RuntimeNativeImageDependencies image_dependencies = {image_ranges, %zuu, %s};\n",
+-                     merged.size(), complete ? "true" : "false");
+-        if (names.table_symbol == "kDispatchTable")
++        std::fprintf(f, "};\n%sconst RuntimeNativeImageDependencies image_dependencies = {image_ranges, %zuu, %s};\n",
++                     g_plain_c ? "static " : "", merged.size(), g_plain_c ? (complete ? "1" : "0") : (complete ? "true" : "false"));
++        if (!g_plain_c && names.table_symbol == "kDispatchTable")
+             std::fprintf(f, "struct RegisterImageDependencies { RegisterImageDependencies() { runtime_register_native_image_dependencies(&image_dependencies); } } register_image_dependencies;\n");
+-        std::fprintf(f, "} // namespace\n");
++        if (!g_plain_c) std::fprintf(f, "} // namespace\n");
+     }
++    std::size_t ram_entry_total = 0;
+     if (!ram_templates.empty()) {
+-        std::fprintf(f, "\n#include \"runtime_arm.h\"\nnamespace {\n");
++        std::fprintf(f, "\n#include \"runtime_arm.h\"\n%s", g_plain_c ? "" : "namespace {\n");
+         struct RamEntry { uint64_t key; uint32_t index, offset; };
+         std::vector<RamEntry> ram_entries;
+         for (std::size_t i = 0; i < ram_templates.size(); ++i) {
+@@ -678,11 +687,11 @@ void write_dispatch_table(const std::string& dir,
+         std::fprintf(f, "const RuntimeNativeRamTemplate ram_templates[] = {\n");
+         for (std::size_t i = 0; i < ram_templates.size(); ++i) {
+             const auto& t = ram_templates[i];
+-            const auto masks=t.masks.empty() ? std::string("nullptr") : "ram_masks_"+std::to_string(i);
++            const auto masks=t.masks.empty() ? std::string(g_plain_c ? "0" : "nullptr") : "ram_masks_"+std::to_string(i);
+             std::fprintf(f, "{ram_bytes_%zu, %zuu, %uu, %s, %s, %s},\n", i,
+                 t.bytes.size(), t.function.mode == CpuMode::Thumb ? 1u : 0u,
+                 t.function.name.c_str(),t.cart_function.name.empty()
+-                    ? "nullptr" : t.cart_function.name.c_str(),masks.c_str());
++                    ? (g_plain_c ? "0" : "nullptr") : t.cart_function.name.c_str(),masks.c_str());
+         }
+         std::fprintf(f, "};\nconst RuntimeNativeRamEntry ram_entries[] = {\n");
+         std::sort(ram_entries.begin(), ram_entries.end(), [&](const auto& a, const auto& b) {
+@@ -696,7 +705,10 @@ void write_dispatch_table(const std::string& dir,
+         for (const auto& e : ram_entries)
+             std::fprintf(f, "{0x%llXull, %uu, %uu},\n",
+                          static_cast<unsigned long long>(e.key), e.index, e.offset);
+-        if (names.table_symbol == "kDispatchTable") {
++        ram_entry_total = ram_entries.size();
++        if (g_plain_c) {
++            std::fprintf(f, "};\n");
++        } else if (names.table_symbol == "kDispatchTable") {
+             std::fprintf(f,
+                 "};\nstruct RegisterNativeRam { RegisterNativeRam() {\n"
+                 "runtime_register_native_ram_templates(ram_templates, %zuu, "
+@@ -713,7 +725,11 @@ void write_dispatch_table(const std::string& dir,
+                 names.table_len_symbol.c_str(), ram_templates.size(), ram_entries.size());
+         }
+     }
+-    if (ram_templates.empty() && names.table_symbol != "kDispatchTable" &&
++    if (g_plain_c) {
++        std::fprintf(f, "const RuntimeNativeProgram gbarecomp_module_program = {\n%s, %zuu, %s, %zuu, %s, %zuu, &image_dependencies};\n",
++                     names.table_symbol.c_str(), entries.size(), ram_templates.empty() ? "0" : "ram_templates",
++                     ram_templates.size(), ram_templates.empty() ? "0" : "ram_entries", ram_entry_total);
++    } else if (ram_templates.empty() && names.table_symbol != "kDispatchTable" &&
+         names.table_symbol.find("kBiosDispatchTable") == std::string::npos) {
+         const auto prefix = names.table_symbol.substr(0,
+             names.table_symbol.size() - std::string("kDispatchTable").size());
+@@ -947,7 +963,7 @@ void write_body(const std::string& dir,
+             std::snprintf(
+                 filename, sizeof(filename), "%s", names.body.c_str());
+         } else {
+-            std::snprintf(filename, sizeof(filename), "%s_%03u.cpp",
++            std::snprintf(filename, sizeof(filename), g_plain_c ? "%s_%03u.c" : "%s_%03u.cpp",
+                           stem.c_str(), shard);
+         }
+         expected.insert(filename);
+-- 
+2.54.0 (Apple Git-157)
+
