@@ -192,6 +192,10 @@ class CoreRouterTest {
         assertEquals("mpr", CoreRouter.choose(System.SWITCH, "Metroid Prime Remastered", null, null, null, switch)!!.id)
         assertEquals("mp4", CoreRouter.choose(System.SWITCH, "Metroid Prime 4 Beyond (v110)", null, null, null, switch)!!.id)
         assertNull(CoreRouter.choose(System.SWITCH, "Metroid Prime Hunters", null, null, null, switch))
+        assertEquals("mpr", CoreRouter.choose(System.SWITCH, "Metroid Prime", null, null, null, switch)!!.id)
+        assertEquals("mpr", CoreRouter.choose(System.SWITCH, "Metroid Prime (USA)", null, null, null, switch)!!.id)
+        assertNull(CoreRouter.choose(System.SWITCH, "Metroid Prime Trilogy", null, null, null, switch))
+        assertNull(CoreRouter.choose(System.SWITCH, "Metroid Prime 2 - Echoes", null, null, null, switch))
     }
 
     @Test fun minishCapGoesToItsCore() {

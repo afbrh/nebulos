@@ -25,7 +25,8 @@ object MprCore : CoreDescriptor {
     const val GAME_TITLE = "Metroid Prime Remastered"
     const val STATE_UNAVAILABLE_REASON = "Metroid Prime Remastered (native port) uses the game's own saves."
 
-    private val TITLE = Regex("metroid\\W*prime\\W*remaster", RegexOption.IGNORE_CASE)
+    // "Metroid Prime Remastered", or just "Metroid Prime" (bracketed tags allowed): on the Switch that name can only be the Remastered.
+    private val TITLE = Regex("metroid\\W*prime(\\W*remaster|\\s*([(\\[].*)?$)", RegexOption.IGNORE_CASE)
     fun isPrimeRemasteredTitle(title: String): Boolean = TITLE.containsMatchIn(title)
 
     override fun launchIntent(ctx: Context, request: LaunchRequest): Intent =

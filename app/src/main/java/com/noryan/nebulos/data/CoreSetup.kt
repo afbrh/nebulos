@@ -265,7 +265,8 @@ object GameSpecificCores {
     fun isLinksAwakening(title: String?): Boolean = title != null && Regex("link.?s\\W*awakening", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     fun isSuperMario3dWorld(title: String?): Boolean = title != null && Regex("3d\\W*world|bowser", RegexOption.IGNORE_CASE).containsMatchIn(title)
-    fun isPrimeRemastered(title: String?): Boolean = title != null && Regex("metroid\\W*prime\\W*remaster", RegexOption.IGNORE_CASE).containsMatchIn(title)
+    /** Metroid Prime Remastered: also under the plain name "Metroid Prime" (asked only about Switch games, so no GameCube disc gets here). */
+    fun isPrimeRemastered(title: String?): Boolean = title != null && Regex("metroid\\W*prime(\\W*remaster|\\s*([(\\[].*)?$)", RegexOption.IGNORE_CASE).containsMatchIn(title)
     fun isMetroidPrime4(title: String?): Boolean = title != null && Regex("metroid\\W*prime\\W*4", RegexOption.IGNORE_CASE).containsMatchIn(title)
     /** Super Mario Bros. Wonder (Switch; its own core, the Odyssey runtime), recognised by title. */
     fun isSuperMarioWonder(title: String?): Boolean = title != null && Regex("mario\\W*bros\\W*wonder", RegexOption.IGNORE_CASE).containsMatchIn(title)
