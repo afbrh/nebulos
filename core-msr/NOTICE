@@ -1,0 +1,14 @@
+Three files in this module are adapted from msr2ds (https://github.com/gminustwo/msr2ds, commit 7efa466), the Android app in its native/android
+folder, and changed for Nebulos on 2026-11-29:
+
+    src/main/java/com/noryan/nebulos/core/msr/MsrActivity.java
+    src/main/java/com/noryan/nebulos/core/msr/MsrRelaunchActivity.java   (from RelaunchActivity.java)
+    src/main/java/com/noryan/nebulos/core/msr/GpuDrivers.java
+
+That folder's license, GPL-3.0-or-later, applies to them; its text is in LICENSE here. It comes from Woohoo! Flight School
+(https://github.com/thefixinhixon/woohoo-flight-school), and msr2ds offers the rest of native/ under the same terms.
+
+The program this module builds from msr2ds (not part of this repository) also holds files under GPL-2.0-or-later (src/, tools/), Dear ImGui and AMD
+FidelityFX FSR 1 (MIT), volk (MIT), libadrenotools (BSD 2-Clause), SDL 2 (zlib), zstd (BSD) and libpng. A shared build of it needs its source.
+
+No game code or data is included. Metroid: Samus Returns is (c) Nintendo; this project is not affiliated with or endorsed by Nintendo.

@@ -4,7 +4,7 @@ The [msr2ds](https://github.com/gminustwo/msr2ds) native port, part of Nebulos s
 `io.github.gminustwo.msrnative`). It keeps its own in-game menu and controls; Quit in that menu returns to Nebulos. There is no Nebulos Back menu.
 
 ## The port
-- Source: `../../msr-src`, msr2ds 2.3.0 (commit 7efa466, GPL-2.0), local branch `nebulos-local`, never pushed.
+- Source: `../../msr-src`, msr2ds 2.3.0 (commit 7efa466; `native/` GPL-3.0-or-later, `src/` and `tools/` GPL-2.0-or-later), local branch `nebulos-local`, never pushed.
 - The program is built by this module (`libmsr_main.so` with SDL2 inside, Java package renamed; `libmsr_adrenotools.so` and its hooks). The Turnip
   driver is the one in `:recomp-common`.
 - The game's code is **not** in the app. `msr-src/nebulos/build.sh <your US .cci>` recompiles it on the Mac
@@ -29,5 +29,8 @@ Title, file select, a new game's story screens (about 59 FPS), the menu, quick s
 gameplay past the story screens, quick load, sound by ear, sleep.
 
 ## Sharing
-Personal use only: keep `msr` out of public releases (the library built from the game holds game code; the program is GPL-2.0, so a shared build
-would need its source).
+Personal use only: keep `msr` out of public releases (the library built from the game holds game code; the program is GPL, as a whole
+GPL-3.0-or-later, so a shared build would need its source).
+
+## Licence
+The Java files adapted from msr2ds are GPL-3.0-or-later: see `NOTICE` and `LICENSE`.

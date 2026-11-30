@@ -1,3 +1,4 @@
+// Adapted from msr2ds (native/android: MsrActivity.java), GPL-3.0-or-later; changed for Nebulos on 2026-11-29. See core-msr/NOTICE and core-msr/LICENSE.
 package com.noryan.nebulos.core.msr;
 
 import android.app.AlertDialog;

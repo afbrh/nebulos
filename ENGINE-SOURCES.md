@@ -95,14 +95,15 @@ See `core-smb1/README-smb1.md`.
 
 ## A Link Between Worlds native port (core-albw), added 2026-11-27
 
-Its own app (org.albw.port), built from `../albw-src`: wylew/albw-native-android 5598aa9 (fork of spacestate1/albw-native, MIT for the port's own code;
+Run inside Nebulos since 2026-11-29 as a 32-bit program, built from `../albw-src`: wylew/albw-native-android 5598aa9 (fork of spacestate1/albw-native, MIT for the port's own code;
 the decompiled sources from albw-decomp-ai have no license), local branch `nebulos-local` (never pushed), adapted to the US game. Holds game code: never
 publish it. See `core-albw/README-albw.md`.
 
 ## Samus Returns native port (core-msr), added 2026-11-27
 
-Its own app (io.github.gminustwo.msrnative), built from `../msr-src`: gminustwo/msr2ds 2.3.0 (commit 7efa466, GPL-2.0), local branch `nebulos-local`
-(never pushed). The app holds no game code; the library recompiled from the user's own US dump is copied to the device. See `core-msr/README-msr.md`.
+Built into Nebulos since 2026-11-29 from `../msr-src`: gminustwo/msr2ds 2.3.0 (commit 7efa466; `native/` GPL-3.0-or-later, `src/` and `tools/`
+GPL-2.0-or-later), local branch `nebulos-local` (never pushed). The app holds no game code; the library recompiled from the user's own US dump is
+copied to the device. The Java files adapted from it are covered by `core-msr/NOTICE`. See `core-msr/README-msr.md`.
 
 ## Metroid: Zero Mission and Fusion native ports (core-mzm, core-mfusion), added 2026-11-27
 

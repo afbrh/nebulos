@@ -2,7 +2,7 @@ plugins {
     id("com.android.library")
 }
 
-// :core-msr (Nintendo 3DS: Metroid: Samus Returns). The native port msr2ds (GPL-2.0) from ../../msr-src (local branch `nebulos-local`, never pushed):
+// :core-msr (Nintendo 3DS: Metroid: Samus Returns). The native port msr2ds (GPL-3.0-or-later and GPL-2.0-or-later) from ../../msr-src (local branch `nebulos-local`, never pushed):
 // its program is built here (libmsr_main.so with SDL2 inside, and libadrenotools for the Turnip driver it carries). The library recompiled from the
 // user's game is NOT part of the app (msr-src/nebulos/build.sh makes it, push.sh puts it on the device). Run msr-src/nebulos/rename_sdl.sh and
 // build.sh once before building this. See README-msr.md.
