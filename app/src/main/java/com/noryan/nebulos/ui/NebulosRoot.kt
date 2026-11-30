@@ -287,9 +287,14 @@ private fun headingOf(g: com.noryan.nebulos.data.GameEntity): String? = if (g.sy
 
 internal fun seriesOf(title: String): String? = SERIES.firstOrNull { title.startsWith(it.first, ignoreCase = true) }?.second
 
+private val OTHER_M = Regex("^metroid\\W*other\\W*m\\b", RegexOption.IGNORE_CASE)
+
+/** Where a title's series sits in the flat list: A-Z by series, except that Other M (still a Metroid game) comes straight after the Metroid Prime series, by the user's choice. */
+internal fun listPlace(title: String): String = if (OTHER_M.containsMatchIn(title)) "metroid prime~" else (seriesOf(title) ?: title).lowercase()
+
 /** One flat list ordered A-Z by series (a game outside a series counts by its own title); inside a series, by release ([ReleaseOrder]). */
 private val BY_SERIES_THEN_RELEASE = compareBy<com.noryan.nebulos.data.GameEntity>(
-    { (seriesOf(it.title) ?: it.title).lowercase() },
+    { listPlace(it.title) },
     { g -> seriesOf(g.title)?.let { ReleaseOrder.rank(it, g.title) } ?: 0 },
     { it.title.lowercase() },
 )
