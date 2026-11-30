@@ -176,3 +176,7 @@ if (want("oracles")) include(":recomp-common", ":core-oracles")
 // :core-tmc (Game Boy Advance, The Minish Cap): MinishCapRecomp + gbarecomp (../minish-src, local branch nebulos-local, never pushed), built by CMake
 // from the module. No game code in the app: the device recompiles the user's ROM. See core-tmc/README-tmc.md.
 if (want("tmc")) include(":recomp-common", ":core-tmc")
+
+// :core-zelda2 (NES, Zelda II): NESRecomp's cycle runtime (../zelda2-src, local branch nebulos-local, never pushed), built by CMake from the module.
+// No game code in the app: the device recompiles the user's ROM. See core-zelda2/README-zelda2.md.
+if (want("zelda2")) include(":recomp-common", ":core-zelda2")

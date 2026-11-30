@@ -24,6 +24,7 @@
 -keep class com.phrecomp.ph.** { *; }   # :core-ph: its native code binds these by exact name
 -keep class com.strecomp.st.** { *; }   # :core-st: the same
 -keep class org.oracles.** { *; }   # :core-oracles: the same
+-keep class com.noryan.nebulos.core.zelda2.** { *; }   # incl. the renamed SDL2 Java glue
 -keep class com.noryan.nebulos.core.tmc.** { *; }   # incl. the renamed SDL2 Java glue (JNI looks these classes up by name)
 # Looked up by name from native code (FindClass), with no Java reference R8 could see: some native initialisers ask for kotlin/Pair.
 -keep class kotlin.Pair { *; }

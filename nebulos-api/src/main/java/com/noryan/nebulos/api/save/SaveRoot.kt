@@ -94,7 +94,7 @@ object SaveRoot {
     }
 
     /** Core ids whose folders carry the [CORE_SUFFIX]; older Nebulos versions named them after the standalone app (`dolphin`, `watermelonds`...). */
-    val CORE_IDS = listOf("retroarch", "ppsspp", "dolphin", "primehack", "cemu", "eden", "azahar", "watermelonds", "armsx2", "dusklight", "shipwright", "twoship", "wwhd", "ph", "st", "oracles", "tmc")
+    val CORE_IDS = listOf("retroarch", "ppsspp", "dolphin", "primehack", "cemu", "eden", "azahar", "watermelonds", "armsx2", "dusklight", "shipwright", "twoship", "wwhd", "ph", "st", "oracles", "tmc", "zelda2")
     /** Appended to a core id so Nebulos's folders never share a name with the standalone emulator's own folders. */
     const val CORE_SUFFIX = "-core"
 

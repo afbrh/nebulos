@@ -200,4 +200,11 @@ class CoreRouterTest {
         assertNull(CoreRouter.choose(System.GBA, "Metroid Fusion", null, null, null, gba))
     }
 
+    @Test fun eachZeldaOnNesGoesToItsOwnCore() {
+        val nes = listOf(Fake("zelda1", "Zelda", setOf(System.NES)), Fake("zelda2", "Zelda II", setOf(System.NES)))
+        assertEquals("zelda1", CoreRouter.choose(System.NES, "The Legend of Zelda", null, null, null, nes)!!.id)
+        assertEquals("zelda2", CoreRouter.choose(System.NES, "The Legend of Zelda II - The Adventure of Link", null, null, null, nes)!!.id)
+        assertEquals("zelda2", CoreRouter.choose(System.NES, "Zelda II - The Adventure of Link (USA)", null, null, null, nes)!!.id)
+        assertNull(CoreRouter.choose(System.NES, "Super Mario Bros. 3", null, null, null, nes))
+    }
 }
