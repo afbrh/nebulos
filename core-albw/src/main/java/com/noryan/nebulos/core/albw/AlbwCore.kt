@@ -8,25 +8,32 @@ import com.noryan.nebulos.api.LaunchRequest
 import com.noryan.nebulos.api.System
 
 /**
- * The Legend of Zelda: A Link Between Worlds (Nintendo 3DS) as a native port (decompiled game code; no emulation), run by its own app, org.albw.port:
- * the port is 32-bit and cannot live in Nebulos's 64-bit process. Nebulos only starts it. The app reads its own copy of the user's US game
- * (`Android/data/org.albw.port/files/rom.3ds`), keeps its own saves there and has its own menu (L3+R3). A ONE-GAME core: [isLinkBetweenWorldsTitle]
- * claims the game by title; the 3DS emulator stays selectable per game.
+ * The Legend of Zelda: A Link Between Worlds (Nintendo 3DS) as a native port (decompiled game code; no emulation). The port is 32-bit: it runs in a
+ * program of its own that Nebulos starts and shows (see [AlbwActivity]). The game's library is not part of the app (see [AlbwFiles]). A ONE-GAME core:
+ * [isLinkBetweenWorldsTitle] claims the game by title; the ROM's product code is checked at start.
+ *
+ * Runs in its own `:albw` process. Saves and the port's save states are in `_Nebulos/albw-core`.
  */
 object AlbwCore : CoreDescriptor {
     override val id = "albw"
-    override val displayName = "ALBW native port (separate app)"
+    override val displayName = "A Link Between Worlds (native port)"
     override val systems = setOf(System.N3DS)
     override val version: String get() = "albw-native-android 5598aa9 (US build, nebulos patches)"
-    override val extensions = setOf("cci", "3ds", "cia")
+    override val extensions = setOf("cci", "3ds")
 
-    private const val PACKAGE = "org.albw.port"
+    const val EXTRA_ROM_PATH = "nebulos.albw.path"
+    const val GAME_TITLE = "A Link Between Worlds"
+    const val STATE_UNAVAILABLE_REASON = "Use the game's own save states: L3 + L1 saves, L3 + R1 loads."
 
     private val TITLE = Regex("link\\W+between\\W+worlds", RegexOption.IGNORE_CASE)
     fun isLinkBetweenWorldsTitle(title: String): Boolean = TITLE.containsMatchIn(title)
 
     override fun launchIntent(ctx: Context, request: LaunchRequest): Intent =
-        Intent().setClassName(PACKAGE, "$PACKAGE.AlbwActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Intent(ctx, AlbwActivity::class.java).apply {
+            putExtra(EXTRA_ROM_PATH, request.romPath)
+            putExtra("nebulos.title", GAME_TITLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
 
     fun register() { CoreRegistry.register(this) }
 }

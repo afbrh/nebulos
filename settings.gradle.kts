@@ -142,11 +142,11 @@ if (want("zelda1")) include(":recomp-common", ":core-zelda1")
 // from the user's ROM, so it is left out of public releases.
 if (want("smb1")) include(":recomp-common", ":core-smb1")
 
-// :core-albw (3DS, A Link Between Worlds): starts the native port's own app (org.albw.port, built from ../albw-src); no game code here.
-if (want("albw")) include(":core-albw")
+// :core-albw (3DS, A Link Between Worlds): the 32-bit native port (../albw-src, local branch nebulos-local, never pushed) run as a program inside Nebulos; no game code here.
+if (want("albw")) include(":recomp-common", ":core-albw")
 
-// :core-msr (3DS, Metroid: Samus Returns): starts the native port's own app (io.github.gminustwo.msrnative, built from ../msr-src); no game code here.
-if (want("msr")) include(":core-msr")
+// :core-msr (3DS, Metroid: Samus Returns): the native port (../msr-src, local branch nebulos-local, never pushed); no game code here.
+if (want("msr")) include(":recomp-common", ":core-msr")
 
 // :core-mzm / :core-mfusion (GBA, Metroid: Zero Mission / Fusion): native ports of the decompilations (../mzm-src, ../mf-src, local branch
 // nebulos-local, never pushed). No game data in them; read from the user's ROM at run time.

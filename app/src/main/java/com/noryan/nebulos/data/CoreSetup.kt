@@ -219,10 +219,10 @@ object GameSpecificCores {
     /** The Legend of Zelda: The Minish Cap (GBA; tmc core), recognised by title; the ROM's SHA-1 is checked when the game starts. */
     fun isMinishCap(title: String?): Boolean = title != null && Regex("minish\\W*cap", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    /** The Legend of Zelda: A Link Between Worlds (3DS; the native port's own app, albw core), recognised by title. */
+    /** The Legend of Zelda: A Link Between Worlds (3DS; 32-bit native port, albw core), recognised by title. */
     fun isLinkBetweenWorlds(title: String?): Boolean = title != null && Regex("link\\W+between\\W+worlds", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    /** Metroid: Samus Returns (3DS; the native port's own app, msr core), recognised by title (not Metroid II: Return of Samus). */
+    /** Metroid: Samus Returns (3DS; native port, msr core), recognised by title (not Metroid II: Return of Samus). */
     fun isSamusReturns(title: String?): Boolean = title != null && Regex("samus\\W+returns", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** Metroid: Zero Mission (GBA; mzm core), recognised by title; the ROM's SHA-1 is checked when the game starts. */
