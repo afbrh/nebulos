@@ -297,6 +297,7 @@ private val BY_SERIES_THEN_RELEASE = compareBy<com.noryan.nebulos.data.GameEntit
     { listPlace(it.title) },
     { g -> seriesOf(g.title)?.let { ReleaseOrder.rank(it, g.title) } ?: 0 },
     { it.title.lowercase() },
+    { if (it.system == "WIIU") 1 else 0 },   // two files of one name (Twilight Princess): the GameCube original, then the HD remake
 )
 
 /** Name of the tab that holds every game that is not part of a series. */

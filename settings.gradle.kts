@@ -188,3 +188,7 @@ if (want("echoes")) include(":recomp-common", ":core-echoes")
 // :core-corruption (Wii, Metroid Prime 3: Corruption RM3E01): the metroprime3staticrecomp port, workspace ../mp3-src (holds game code: personal use only, never publish);
 // translate with ../mp3-research/prepare.sh, build with build_android.sh, then package.sh.
 if (want("corruption")) include(":recomp-common", ":core-corruption")
+
+// :core-tphd (Wii U, Twilight Princess HD): source ../tphd-src (holds game code: personal use only, never publish); translate with its tools/recomp,
+// build with ../tphd-research/build_android.sh and package.sh.
+if (want("tphd")) include(":recomp-common", ":core-tphd")

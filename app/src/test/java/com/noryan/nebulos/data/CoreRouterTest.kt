@@ -187,6 +187,13 @@ class CoreRouterTest {
         assertNull(CoreRouter.choose(System.GBC, "Some Other Game Boy Game", null, null, null, gbc))
     }
 
+    @Test fun theTwoTwilightPrincessesGoToTheirOwnPorts() {
+        val cores = listOf(Fake("dusklight", "Dusklight", setOf(System.GAMECUBE)), Fake("tphd", "TPHD recomp", setOf(System.WIIU)), Fake("wwhd", "WWHD", setOf(System.WIIU)))
+        assertEquals("tphd", CoreRouter.choose(System.WIIU, "The Legend of Zelda - Twilight Princess", null, null, null, cores)!!.id)
+        assertEquals("wwhd", CoreRouter.choose(System.WIIU, "The Legend of Zelda - The Wind Waker", null, null, null, cores)!!.id)
+        assertEquals("dusklight", CoreRouter.choose(System.GAMECUBE, "The Legend of Zelda - Twilight Princess", "GZ2E01", null, null, cores)!!.id)
+    }
+
     @Test fun onlyTheUsaPrime3DiscGoesToItsRecomp() {
         val wii = listOf(Fake("primehack", "PrimeHack", setOf(System.WII)), Fake("corruption", "Prime 3 recomp", setOf(System.WII)))
         assertEquals("corruption", CoreRouter.choose(System.WII, "Metroid Prime 3 - Corruption", "RM3E01", null, null, wii)!!.id)

@@ -1,0 +1,10 @@
+package com.noryan.nebulos.core.tphd;
+
+/** JNI side of the SDL virtual gamepad (runtime/src/android/nebulos_vpad.c, built into libtphd_main.so). Indices are SDL_GamepadButton / SDL_GamepadAxis. */
+public final class TphdPad {
+    private TphdPad() {}
+    public static native void nativeStart();
+    public static native void nativeButton(int sdlButton, boolean down);
+    public static native void nativeAxis(int sdlAxis, int value);
+    public static native void nativeReleaseAll();
+}

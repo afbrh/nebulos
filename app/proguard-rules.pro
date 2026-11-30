@@ -76,3 +76,7 @@
 # :core-corruption (the renamed SDL3 Java glue: JNI looks these classes up by name)
 -keep class dev.corruption.** { *; }
 -keep class com.noryan.nebulos.core.corruption.** { *; }
+
+# :core-tphd (the renamed SDL3 Java glue: JNI looks these classes up by name)
+-keep class dev.tphd.** { *; }
+-keep class com.noryan.nebulos.core.tphd.** { *; }

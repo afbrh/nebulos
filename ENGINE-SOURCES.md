@@ -161,3 +161,8 @@ never publish or push it, and leave `echoes` out of public releases (`-Pnebulos.
 `../mp3-src/recomp` = https://github.com/bonllavier/metroprime3staticrecomp at 2a57280 (v0.1.8, GPL-3.0), local branch `nebulos-local`, push disabled; nod at
 6a54b418 in `recomp/.tools/tools/nod-source`; helper scripts in `../mp3-research`. The built library holds translated game code: personal use only,
 never publish, leave `corruption` out of public releases.
+
+## twilight-princess-hd-recomp (core-tphd), added 2026-11-30
+
+`../tphd-src` = https://github.com/AsadSi/twilight-princess-hd-recomp at 1f208ec (MPL-2.0), local branch `nebulos-local`, push disabled; helper scripts and
+libraries in `../tphd-research`. The built library holds translated game code: personal use only, never publish, leave `tphd` out of public releases.
