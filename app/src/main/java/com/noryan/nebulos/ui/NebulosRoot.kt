@@ -270,13 +270,14 @@ private class Category(val name: String, val rows: List<ListRow>) {
 }
 
 /** Series that fold into one heading in the list: title prefix -> heading. A series with a single game stays a plain line. */
-private val SERIES = listOf("metroid" to "Metroid", "the legend of zelda" to "The Legend of Zelda", "super mario" to "Super Mario",
+private val SERIES = listOf("metroid prime" to "Metroid Prime", "metroid - prime" to "Metroid Prime", "metroid" to "Metroid",   // (the first prefix that fits wins)
+    "the legend of zelda" to "The Legend of Zelda", "super mario" to "Super Mario",
     "sly " to "Sly Cooper", "jak " to "Jak and Daxter", "ratchet " to "Ratchet & Clank",
     "pokemon" to "Pokemon", "pokémon" to "Pokemon", "dark cloud" to "Dark Cloud", "god of war" to "God of War")
 
 /** A game's line inside its series heading: the series part before " - " is dropped ("The Legend of Zelda - A Link to the Past" -> "A Link to the Past"). */
 internal fun titleInSeries(title: String): String =
-    if (title.startsWith("super mario land", ignoreCase = true) || title.startsWith("super mario world 2", ignoreCase = true)) title   // Land and Yoshi's Island keep their whole name
+    if (title.startsWith("super mario land", ignoreCase = true) || title.startsWith("super mario world 2", ignoreCase = true) || title.startsWith("metroid prime", ignoreCase = true)) title   // Land, Yoshi's Island and the Primes keep their whole name
     else if (seriesOf(title) != null && " - " in title) title.substringAfter(" - ").trim().ifEmpty { title } else title
 
 /** Every PlayStation 2 game folds into this one heading, whatever its series. */
@@ -284,7 +285,7 @@ private const val PS2_HEADING = "PS2"
 
 private fun headingOf(g: com.noryan.nebulos.data.GameEntity): String? = if (g.system == "PS2") PS2_HEADING else seriesOf(g.title)
 
-private fun seriesOf(title: String): String? = SERIES.firstOrNull { title.startsWith(it.first, ignoreCase = true) }?.second
+internal fun seriesOf(title: String): String? = SERIES.firstOrNull { title.startsWith(it.first, ignoreCase = true) }?.second
 
 /** One flat list ordered A-Z by series (a game outside a series counts by its own title); inside a series, by release ([ReleaseOrder]). */
 private val BY_SERIES_THEN_RELEASE = compareBy<com.noryan.nebulos.data.GameEntity>(
@@ -297,9 +298,9 @@ private val BY_SERIES_THEN_RELEASE = compareBy<com.noryan.nebulos.data.GameEntit
 private const val OTHER_TAB = "Other"
 
 /** Tabs that always come first, in this order, when the library has them. */
-private val PINNED_TABS = listOf("The Legend of Zelda", "Metroid", "Super Mario", PS2_HEADING)
+private val PINNED_TABS = listOf("The Legend of Zelda", "Metroid", "Metroid Prime", "Super Mario", PS2_HEADING)
 
-/** Tabs: Zelda, Metroid, Mario, PS2 (always in that order), then any other series with the most games first (ties by name), then OTHER with every game that is not part of one. */
+/** Tabs: Zelda, Metroid, Metroid Prime, Mario, PS2 (always in that order), then any other series with the most games first (ties by name), then OTHER with every game that is not part of one. */
 private fun categoriesOf(games: List<com.noryan.nebulos.data.GameEntity>, layout: com.noryan.nebulos.data.ListLayout = com.noryan.nebulos.data.ListLayout.OPTIMIZED,
                          isNative: (com.noryan.nebulos.data.GameEntity) -> Boolean = { false }): List<Category> {
     when (layout) {

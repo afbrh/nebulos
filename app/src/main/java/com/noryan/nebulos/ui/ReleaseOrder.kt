@@ -7,7 +7,9 @@ package com.noryan.nebulos.ui
  */
 internal object ReleaseOrder {
     private val ORDER: Map<String, List<String>> = mapOf(
-        "Metroid" to listOf("=metroid", "zero mission", "metroid - ii", "samus returns", "super metroid", "fusion", "prime trilogy", "hunters", "other m", "federation force", "dread", "prime 4"),
+        "Metroid" to listOf("=metroid", "zero mission", "metroid - ii", "samus returns", "super metroid", "fusion", "other m", "dread"),
+        // its own series; "prime" is the shortest fragment, so it places the first game (also its Remastered) and any later one's longer fragment wins
+        "Metroid Prime" to listOf("prime", "echoes", "prime 2", "hunters", "prime 3", "corruption", "trilogy", "federation force", "prime 4"),
         "The Legend of Zelda" to listOf(
             "=the legend of zelda", "zelda ii", "adventure of link", "a link to the past", "awakening dx", "awakening", "ocarina of time", "ocarina of time 3d", "mask",
             "mask 3d", "oracle of seasons", "oracle of ages", "four swords", "wind waker", "wind waker hd", "four swords adventures", "minish cap",

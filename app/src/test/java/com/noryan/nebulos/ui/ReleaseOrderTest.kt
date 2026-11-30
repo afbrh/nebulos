@@ -8,8 +8,8 @@ class ReleaseOrderTest {
         titles.sortedWith(compareBy({ ReleaseOrder.rank(series, it) }, { it.lowercase() }))
 
     @Test fun metroidInReleaseOrder() = assertEquals(
-        listOf("Metroid", "Metroid - Zero Mission", "Metroid - II Return of Samus", "Metroid - Samus Returns", "Metroid - Super Metroid", "Metroid - Fusion", "Metroid - Prime Trilogy", "Metroid - Other M", "Metroid - Dread"),
-        sorted("Metroid", "Metroid - Dread", "Metroid", "Metroid - Fusion", "Metroid - Samus Returns", "Metroid - Other M", "Metroid - Zero Mission", "Metroid - Super Metroid", "Metroid - Prime Trilogy", "Metroid - II Return of Samus"))
+        listOf("Metroid", "Metroid - Zero Mission", "Metroid - II Return of Samus", "Metroid - Samus Returns", "Metroid - Super Metroid", "Metroid - Fusion", "Metroid - Other M", "Metroid - Dread"),
+        sorted("Metroid", "Metroid - Dread", "Metroid", "Metroid - Fusion", "Metroid - Samus Returns", "Metroid - Other M", "Metroid - Zero Mission", "Metroid - Super Metroid", "Metroid - II Return of Samus"))
 
     @Test fun pokemonFireRedIsNotRed() = assertEquals(
         listOf("Pokemon - Red Version", "Pokemon - FireRed", "Pokemon - FireRed Version", "Pokemon - Silver Version", "Pokemon - Ruby Version", "Pokemon - Emerald", "Pokemon - Brilliant Diamond"),
@@ -46,9 +46,12 @@ class ReleaseOrderTest {
         assertEquals("Super Mario Bros 3", titleInSeries("Super Mario Bros 3"))
     }
 
-    @Test fun metroidSpinOffsSitByReleaseDate() {
-        val titles = listOf("Metroid - Dread", "Metroid Prime - Federation Force", "Metroid - Other M", "Metroid Prime - Hunters", "Metroid - Prime Trilogy", "Metroid - Fusion")
-        val sorted = titles.sortedBy { ReleaseOrder.rank("Metroid", it) }
-        assertEquals(listOf("Metroid - Fusion", "Metroid - Prime Trilogy", "Metroid Prime - Hunters", "Metroid - Other M", "Metroid Prime - Federation Force", "Metroid - Dread"), sorted)
+    @Test fun metroidPrimeIsItsOwnSeriesInReleaseOrder() {
+        val titles = listOf("Metroid Prime", "Metroid Prime 2 - Echoes", "Metroid Prime Hunters", "Metroid Prime 3 - Corruption", "Metroid - Prime Trilogy", "Metroid Prime - Federation Force", "Metroid Prime 4 - Beyond")
+        titles.forEach { assertEquals(it, "Metroid Prime", seriesOf(it)) }
+        assertEquals(titles, sorted("Metroid Prime", *titles.reversed().toTypedArray()))
+        assertEquals(0, ReleaseOrder.rank("Metroid Prime", "Metroid Prime Remastered"))
+        assertEquals("Metroid", seriesOf("Metroid - Other M"))
+        assertEquals("Metroid Prime 2 - Echoes", titleInSeries("Metroid Prime 2 - Echoes"))
     }
 }
