@@ -9,12 +9,27 @@ in `files/oracles/<game>/libgame.so`). Whatever that module does not cover runs 
 - `src/ondevice/plan/<game>.plan`: addresses only (where each routine starts, jump-back points, code copied to RAM). Made on a computer by
   `tools/ondevice_plan.py` from the port's address lists, code map and the ROM.
 - `src/ondevice/translate.cpp` (in `liborabuild.so`, with TinyCC from `../../ph-src/third_party/tinycc`, LGPL): the on-device translator, giving the same C
-  as the port's `tools/transliterate.py` (with four small changes listed in `ondevice_plan.py`).
+  as the port's `tools/transliterate.py` (with the changes listed in `ondevice_plan.py`).
 - `src/ondevice/module.[ch]`: the engine loads the module, takes its routine table, and answers "are the threads parked" for save states.
 - Left out of the app: all of `src/game` but `syms.c`, `cyc.c` and headers (addresses, symbol names, cycle counts).
-- Check: `tools/ondevice_check/check.sh AGES.gbc SEASONS.gbc 2000` on a computer: both translators write the same C for 43,934 routines, and both whole
+- Check: `tools/ondevice_check/check.sh AGES.gbc SEASONS.gbc 2000` on a computer: both translators write the same C for 43,936 routines, and both whole
   console-verified movies (289,518 and 321,712 frames) match the original code at every checkpoint, with a state save and reload every 2,000 frames
   (passed 2026-11-29).
+
+## X and Y items, fast text (always on)
+The port's own extras, back without its game code. `src/game/features.c` (the port author's logic, working on the game's memory) is compiled into the
+engine. Where the port wired it into its rewritten routines, the plans mark the address and the built game looks in on the engine
+(`src/ondevice/patches.c`, six small changes at eight places in Seasons and ten in Ages): a call before one instruction that adjusts a register, or, at
+two conditional branches, the flags that branch goes by. With an extra off, nothing changes. `func_4553__getLinkWalkingAnimation`, which the port's code
+map leaves out, is translated too, since one of the places is inside it.
+
+- In the inventory, X or Y takes the highlighted item; in play it uses that item while held. The status bar shows both at its ends.
+- Each line of a text box appears at once.
+- The choice of items is kept in `item_buttons` beside the battery save.
+
+Compared with the original port (its hand-written code) on 2026-11-29: from 193 points of the Ages movie and 214 of the Seasons movie, 3,000 frames of
+scripted random play each, with the extras on and off, the machine's state matched every 10 frames at every point but a few. All 13 that did not (some with
+the extras off) started from a saved snapshot, and each matched exactly when reached by playing the movie instead. The harness was a temporary one.
 
 ## What the app still carries
 Addresses, symbol names and tile/room table locations from the community disassembly (`syms.c`, `hooks.h`, `wide/room.c`, the plans). A search of the
@@ -22,8 +37,8 @@ app's Oracle libraries and build files for runs of ROM bytes finds only plain co
 goes with any copy that is shared.
 
 ## Off in this build
-X/Y item slots, quick swap, fast text and fast menus (they lived in the hand-written code). Off-screen sprite reporting too, so a character partly beyond
-the original 160 pixels may be missing from a side strip. European ROMs (no plan).
+Quick swap and fast menus (in the engine, not switched on: not asked for). Off-screen sprite reporting (it lived in the hand-written code), so a character
+partly beyond the original 160 pixels may be missing from a side strip. European ROMs (no plan).
 
 ## Local changes to oracles-src
 - `CMakeLists.txt`: `NEBULOS_SDL3_STATIC`, `NEBULOS_VPAD_SOURCE` (the Nebulos build: `liboracles_main.so`, `src/sync/http_none.c`: no network),
@@ -37,7 +52,7 @@ the original 160 pixels may be missing from a side strip. European ROMs (no plan
 - Data: `files/oracles/<ages|seasons>`; battery saves `_Nebulos/oracles-core/saves/<game>/sram.sav`. With no save there yet, the
   removed emulator's `.srm` for the same ROM name (`retroarch-core/saves/mGBA`) is copied (only read).
 - Menu rows: View (4:3 / Original), shared by both games.
-- Controls: buttons by their printed letters (A is A, B is B), Start and Select as the game's, left stick or D-pad, hold R2 to fast-forward.
+- Controls: buttons by their printed letters (A is A, B is B; X and Y hold an item each), Start and Select as the game's, left stick or D-pad, hold R2 to fast-forward.
 
 ## The 4:3 view
 The game draws 160 pixels; the port's room renderer adds 16 pixels each side from the neighbouring rooms. Title, file select and other full-screen

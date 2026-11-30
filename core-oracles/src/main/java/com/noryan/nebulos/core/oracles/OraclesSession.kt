@@ -18,7 +18,8 @@ import java.io.File
  * [com.noryan.nebulos.api.CoreSession] of the Oracles core (own process). The game is held while the menu is open; save states are the port's own,
  * copied between a folder of the game's and the shared Nebulos state folder.
  *
- * Controls: buttons go to the SDL virtual controller by position (A is A, B is B). Start and Select are the game's. Holding R2 fast-forwards.
+ * Controls: buttons go to the SDL virtual controller by position (A is A, B is B). X and Y hold an item each: pressed on the highlighted item in the
+ * inventory they take it, in play they use it. Start and Select are the game's. Holding R2 fast-forwards.
  * The left stick moves like the D-pad.
  */
 class OraclesSession(private val activity: Activity, context: Context, romPath: String) :
@@ -30,8 +31,8 @@ class OraclesSession(private val activity: Activity, context: Context, romPath: 
 
     private val fourThree get() = prefs.getBoolean(FOUR_THREE, true)
 
-    /** Once the game's library is loaded, and after a change in the menu. The port's item slots and fast text are not in this build. */
-    fun applySettings() = call { NebulosBridge.configure(fourThree, 2, false) }
+    /** Once the game's library is loaded, and after a change in the menu. Item buttons on X and Y and fast text are always on. */
+    fun applySettings() = call { NebulosBridge.configure(fourThree) }
 
     // ---- menu rows ----
     override val optionLabel = "View"

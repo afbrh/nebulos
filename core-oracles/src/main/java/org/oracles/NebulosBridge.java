@@ -21,5 +21,5 @@ public final class NebulosBridge {
     public static native void quit();
 
     /** The menu's choices: the 4:3 view, 2 or 4 item buttons, text that appears a line at a time. */
-    public static native void configure(boolean fourThree, int itemButtons, boolean fastText);
+    public static native void configure(boolean fourThree);
 }
