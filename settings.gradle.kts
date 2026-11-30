@@ -184,3 +184,7 @@ if (want("zelda2")) include(":recomp-common", ":core-zelda2")
 // :core-echoes (GameCube, Metroid Prime 2 Echoes G2ME01 / G2MP01): the Echoes native port, work copy ../prime-research/echoes-core-src (holds game code: personal use only, never publish);
 // native libs by ../prime-research/echoes-core-src/build_native.sh (after ./rename_sdl.sh).
 if (want("echoes")) include(":recomp-common", ":core-echoes")
+
+// :core-corruption (Wii, Metroid Prime 3: Corruption RM3E01): the metroprime3staticrecomp port, workspace ../mp3-src (holds game code: personal use only, never publish);
+// translate with ../mp3-research/prepare.sh, build with build_android.sh, then package.sh.
+if (want("corruption")) include(":recomp-common", ":core-corruption")

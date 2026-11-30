@@ -155,3 +155,9 @@ Nebulos' static build (recomp-common), NDK 28.2.13676358, CMake 3.31.6.
 `../prime-research/echoes-core-src`: a work copy of a backup of the Metroid Prime 2 Echoes port (the author's repository is gone), with our edits in
 `../prime-research/echoes-core-nebulos.patch`; native libraries built by its `build_native.sh` (NDK 29.0.14206865). It holds game code: personal use only,
 never publish or push it, and leave `echoes` out of public releases (`-Pnebulos.cores=...` without it).
+
+## metroprime3staticrecomp (core-corruption), added 2026-11-30
+
+`../mp3-src/recomp` = https://github.com/bonllavier/metroprime3staticrecomp at 2a57280 (v0.1.8, GPL-3.0), local branch `nebulos-local`, push disabled; nod at
+6a54b418 in `recomp/.tools/tools/nod-source`; helper scripts in `../mp3-research`. The built library holds translated game code: personal use only,
+never publish, leave `corruption` out of public releases.

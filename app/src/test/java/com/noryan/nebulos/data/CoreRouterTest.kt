@@ -187,6 +187,13 @@ class CoreRouterTest {
         assertNull(CoreRouter.choose(System.GBC, "Some Other Game Boy Game", null, null, null, gbc))
     }
 
+    @Test fun onlyTheUsaPrime3DiscGoesToItsRecomp() {
+        val wii = listOf(Fake("primehack", "PrimeHack", setOf(System.WII)), Fake("corruption", "Prime 3 recomp", setOf(System.WII)))
+        assertEquals("corruption", CoreRouter.choose(System.WII, "Metroid Prime 3 - Corruption", "RM3E01", null, null, wii)!!.id)
+        assertEquals("primehack", CoreRouter.choose(System.WII, "Metroid Prime Trilogy", "R3ME01", null, null, wii)!!.id)
+        assertEquals("primehack", CoreRouter.choose(System.WII, "Metroid Prime 3 - Corruption", "RM3P01", null, null, wii)!!.id)
+    }
+
     @Test fun primeRemasteredAndPrime4EachGoToTheirOwnPort() {
         val switch = listOf(Fake("mpr", "PrimeRecomp", setOf(System.SWITCH)), Fake("mp4", "Prime 4 runtime", setOf(System.SWITCH)))
         assertEquals("mpr", CoreRouter.choose(System.SWITCH, "Metroid Prime Remastered", null, null, null, switch)!!.id)

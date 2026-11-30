@@ -72,3 +72,7 @@
 -keep class org.metroidprime2.port.** { *; }
 -keep class dev.echoes.** { *; }
 -keep class com.noryan.nebulos.core.echoes.** { *; }
+
+# :core-corruption (the renamed SDL3 Java glue: JNI looks these classes up by name)
+-keep class dev.corruption.** { *; }
+-keep class com.noryan.nebulos.core.corruption.** { *; }
