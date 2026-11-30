@@ -180,3 +180,7 @@ if (want("tmc")) include(":recomp-common", ":core-tmc")
 // :core-zelda2 (NES, Zelda II): NESRecomp's cycle runtime (../zelda2-src, local branch nebulos-local, never pushed), built by CMake from the module.
 // No game code in the app: the device recompiles the user's ROM. See core-zelda2/README-zelda2.md.
 if (want("zelda2")) include(":recomp-common", ":core-zelda2")
+
+// :core-echoes (GameCube, Metroid Prime 2 Echoes G2ME01 / G2MP01): the Echoes native port, work copy ../prime-research/echoes-core-src (holds game code: personal use only, never publish);
+// native libs by ../prime-research/echoes-core-src/build_native.sh (after ./rename_sdl.sh).
+if (want("echoes")) include(":recomp-common", ":core-echoes")

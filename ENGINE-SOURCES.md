@@ -149,3 +149,9 @@ build (recomp-common), NDK 28.2.13676358, CMake 3.31.6. No game code is built: t
 disabled); its `ref/oracles-disasm` submodule is not needed. Local changes are in `core-oracles/patches` (apply with `git am` on 3744aaf). The app is
 built WITHOUT the game code: the device translates the user's ROM and compiles it with TinyCC (`../ph-src/third_party/tinycc`). SDL3 is
 Nebulos' static build (recomp-common), NDK 28.2.13676358, CMake 3.31.6.
+
+## Echoes native port (core-echoes), restored 2026-11-30
+
+`../prime-research/echoes-core-src`: a work copy of a backup of the Metroid Prime 2 Echoes port (the author's repository is gone), with our edits in
+`../prime-research/echoes-core-nebulos.patch`; native libraries built by its `build_native.sh` (NDK 29.0.14206865). It holds game code: personal use only,
+never publish or push it, and leave `echoes` out of public releases (`-Pnebulos.cores=...` without it).

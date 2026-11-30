@@ -67,3 +67,8 @@
 # :core-smg2 (renamed SDL3 / Aurora Java glue: JNI looks these classes up by name)
 -keep class dev.smg2.** { *; }
 -keep class com.noryan.nebulos.core.smg2.** { *; }
+
+# :core-echoes (the port's Java, and its renamed SDL3 / Aurora glue: JNI looks these classes up by name)
+-keep class org.metroidprime2.port.** { *; }
+-keep class dev.echoes.** { *; }
+-keep class com.noryan.nebulos.core.echoes.** { *; }
