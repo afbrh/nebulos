@@ -42,46 +42,15 @@ class CoreRouterTest {
         assertEquals("retroarch:nestopia", CoreRouter.autoChoice(System.NES, "Mario", CoreRouter.candidates(System.NES, cores))!!.id)
     }
 
-    // ---- Twilight Princess -> Dusklight (routing by disc game ID) ----
+    // ---- GameCube: PrimeHack only auto-runs Metroid Prime ----
     private val prime = Fake("primehack", "PrimeHack", setOf(System.GAMECUBE, System.WII))
-    private val dusk = Fake("dusklight", "Dusklight (Twilight Princess)", setOf(System.GAMECUBE))
-    private val gc = listOf(other, prime, dusk)   // registry order of the real app: dolphin, primehack, dusklight
-
-    @Test fun twilightPrincessGameCubeIdsAutoRouteToDusklight() {
-        for (id in listOf("GZ2E01", "GZ2P01", "GZ2J01")) {
-            assertEquals(id, "dusklight", CoreRouter.autoChoice(System.GAMECUBE, "Whatever", CoreRouter.candidates(System.GAMECUBE, gc), id)!!.id)
-        }
-    }
+    private val gc = listOf(other, prime)
 
     @Test fun otherDiscsKeepTheirRouting() {
         val c = CoreRouter.candidates(System.GAMECUBE, gc)
         assertEquals("dolphin", CoreRouter.autoChoice(System.GAMECUBE, "Super Mario Sunshine", c, "GMSE01")!!.id)
         assertEquals("dolphin", CoreRouter.autoChoice(System.GAMECUBE, "Unknown Game", c, null)!!.id)
         assertEquals("primehack", CoreRouter.autoChoice(System.GAMECUBE, "Metroid Prime", c, "GM8E01")!!.id)
-        // a title that merely says Twilight Princess is not enough: only the disc ID routes (the Wii release is not claimed)
-        assertEquals("dolphin", CoreRouter.autoChoice(System.GAMECUBE, "The Legend of Zelda - Twilight Princess", c, "RZDE01")!!.id)
-        assertEquals("dolphin", CoreRouter.autoChoice(System.GAMECUBE, "The Legend of Zelda - Twilight Princess", c, null)!!.id)
-    }
-
-    @Test fun overrideStillWinsAndDusklightCannotHijackOtherGames() {
-        // per-game override to Dolphin beats the Dusklight default
-        assertEquals("dolphin", CoreRouter.choose(System.GAMECUBE, "TP", "GZ2E01", "dolphin", null, gc)!!.id)
-        // per-system override to Dolphin beats it too
-        assertEquals("dolphin", CoreRouter.choose(System.GAMECUBE, "TP", "GZ2P01", null, "dolphin", gc)!!.id)
-        // no override: Dusklight
-        assertEquals("dusklight", CoreRouter.choose(System.GAMECUBE, "TP", "GZ2J01", null, null, gc)!!.id)
-        // choosing Dusklight for the whole system must not break other GameCube games
-        assertEquals("dolphin", CoreRouter.choose(System.GAMECUBE, "Sunshine", "GMSE01", null, "dusklight", gc)!!.id)
-        assertEquals("dusklight", CoreRouter.choose(System.GAMECUBE, "TP", "GZ2E01", null, "dusklight", gc)!!.id)
-        // ... and a stale per-game Dusklight override on a non-TP disc falls back to automatic
-        assertEquals("dolphin", CoreRouter.choose(System.GAMECUBE, "Sunshine", "GMSE01", "dusklight", null, gc)!!.id)
-    }
-
-    @Test fun pickerOffersDusklightOnlyForTwilightPrincess() {
-        assertEquals(listOf("dolphin", "primehack", "dusklight"), CoreRouter.candidatesFor(System.GAMECUBE, "GZ2E01", gc).map { it.id })
-        assertEquals(listOf("dolphin", "primehack"), CoreRouter.candidatesFor(System.GAMECUBE, "GMSE01", gc).map { it.id })
-        assertEquals(listOf("dolphin", "primehack"), CoreRouter.candidatesFor(System.GAMECUBE, null, gc).map { it.id })
-        assertEquals("Dusklight (Twilight Princess)", CoreRouter.candidatesFor(System.GAMECUBE, "GZ2E01", gc).last().displayName)
     }
 
     // ---- Wind Waker HD -> wwhd core (routing by title; a .wua has no cheap disc ID) ----
@@ -159,7 +128,7 @@ class CoreRouterTest {
     }
 
     @Test fun primeHackNeverRunsAnotherGameOnItsOwn() {
-        val ph = listOf(prime, dusk)
+        val ph = listOf(prime)
         assertEquals("primehack", CoreRouter.choose(System.GAMECUBE, "Metroid Prime", "GM8E01", null, null, ph)!!.id)
         assertNull(CoreRouter.choose(System.GAMECUBE, "Unknown Game", "GXXE01", null, null, ph))
         assertEquals("primehack", CoreRouter.choose(System.GAMECUBE, "Unknown Game", "GXXE01", "primehack", null, ph)!!.id)   // picked by hand
@@ -193,11 +162,10 @@ class CoreRouterTest {
         assertEquals("longshot", CoreRouter.choose(System.SWITCH2, "The Legend of Zelda - Ocarina of Time", null, null, null, cores)!!.id)
     }
 
-    @Test fun theTwoTwilightPrincessesGoToTheirOwnPorts() {
-        val cores = listOf(Fake("dusklight", "Dusklight", setOf(System.GAMECUBE)), Fake("tphd", "TPHD recomp", setOf(System.WIIU)), Fake("wwhd", "WWHD", setOf(System.WIIU)))
+    @Test fun theTwoWiiUZeldasGoToTheirOwnPorts() {
+        val cores = listOf(Fake("tphd", "TPHD recomp", setOf(System.WIIU)), Fake("wwhd", "WWHD", setOf(System.WIIU)))
         assertEquals("tphd", CoreRouter.choose(System.WIIU, "The Legend of Zelda - Twilight Princess", null, null, null, cores)!!.id)
         assertEquals("wwhd", CoreRouter.choose(System.WIIU, "The Legend of Zelda - The Wind Waker", null, null, null, cores)!!.id)
-        assertEquals("dusklight", CoreRouter.choose(System.GAMECUBE, "The Legend of Zelda - Twilight Princess", "GZ2E01", null, null, cores)!!.id)
     }
 
     @Test fun onlyTheUsaPrime3DiscGoesToItsRecomp() {

@@ -13,7 +13,6 @@
 # class names. R8 in the release build renamed or removed them, which crashed the engine; debug builds kept the names, which hid it.
 # Keep every engine package whole (APK size is dominated by the native libraries, so this costs little).
 -keep class org.libsdl.** { *; }
--keep class dev.twilitrealm.** { *; }
 -keep class dev.encounter.** { *; }
 -keep class com.dishii.** { *; }   # Ship of Harkinian (core-shipwright): JNI looks these up by name
 -keep class com.twoshipfork.** { *; }   # 2 Ship 2 Harkinian (core-twoship)

@@ -2,8 +2,8 @@
 
 [twilight-princess-hd-recomp](https://github.com/AsadSi/twilight-princess-hd-recomp) (commit 1f208ec, MPL-2.0, a fork of ZeldaWWHDRecomp), a static
 recompilation: NOT an emulator. Upstream builds for macOS; Android is ours (work in `../../tphd-src`, local branch `nebulos-local`, never pushed).
-**The built library holds the game's translated code: personal use only, never publish; leave `tphd` out of public releases.** The GameCube
-Twilight Princess stays with core-dusklight.
+**The built library holds the game's translated code: personal use only, never publish; leave `tphd` out of public releases.**
+It is the only Twilight Princess core (the GameCube Dusklight core was removed on 2026-12-01).
 
 ## Build (this Mac)
 1. `code/Zelda.rpx` from the user's `.wua` into `../../tphd-src/game/code/` (SHA-256 28922198...12a9), then

@@ -31,11 +31,10 @@ object CoreSetup {
 }
 
 /**
- * One-game cores: Dusklight (Twilight Princess) is recognised by its GameCube disc ID, Wind Waker HD by its title (a Wii U `.wua` has no
+ * One-game cores: Dark Cloud is recognised by its disc ID, Wind Waker HD by its title (a Wii U `.wua` has no
  * cheap disc ID). Each core's own descriptor decides (reflective, optional modules); the plain rules below are the fallback.
  */
 object GameSpecificCores {
-    private val TP_GC_IDS = setOf("GZ2E01", "GZ2P01", "GZ2J01")
     private val MM_TITLE = Regex("majora", RegexOption.IGNORE_CASE)
     private val OOT_TITLE = Regex("ocarina\\s*of\\s*time", RegexOption.IGNORE_CASE)
     private val WWHD_TITLE = Regex("wind\\s*waker", RegexOption.IGNORE_CASE)   // only reached for Wii U games (candidates are per system), where it is always the HD version
@@ -43,20 +42,10 @@ object GameSpecificCores {
     /** Cores that can only run particular discs, id -> predicate on the 6-char disc game ID (null = unknown ID). */
     private val JAK_SERIALS = setOf("SCUS-97124", "SCES-50361", "SCPS-15021", "SCPS-56003", "SCUS-97265", "SCES-51608", "SCPS-15057",
         "SCKA-20010", "SCUS-97330", "SCUS-97516", "SCKA-20040", "SCES-52460")
-    private val matchers: Map<String, (String?) -> Boolean> = mapOf("smg2" to ::isSuperMarioGalaxy2, "dusklight" to ::isTwilightPrincess, "jak" to ::isJakAndDaxter, "sotc" to ::isShadowOfTheColossus, "darkcloud" to ::isDarkCloud, "darkchronicle" to ::isDarkChronicle, "ico" to ::isIco, "galaxy" to ::isSuperMarioGalaxy, "sunshine" to ::isSuperMarioSunshine, "echoes" to ::isMetroidPrime2Echoes, "corruption" to ::isMetroidPrime3)
+    private val matchers: Map<String, (String?) -> Boolean> = mapOf("smg2" to ::isSuperMarioGalaxy2, "jak" to ::isJakAndDaxter, "sotc" to ::isShadowOfTheColossus, "darkcloud" to ::isDarkCloud, "darkchronicle" to ::isDarkChronicle, "ico" to ::isIco, "galaxy" to ::isSuperMarioGalaxy, "sunshine" to ::isSuperMarioSunshine, "echoes" to ::isMetroidPrime2Echoes, "corruption" to ::isMetroidPrime3)
 
     /** Cores that can only run particular games recognised by name, id -> predicate on the game's title. */
     private val titleMatchers: Map<String, (String?) -> Boolean> = mapOf("tphd" to ::isTwilightPrincessHd, "longshot" to ::isOcarinaSwitch2, "wwhd" to ::isWindWakerHd, "shipwright" to ::isOcarinaOfTime, "twoship" to ::isMajorasMask, "botw" to ::isBotw, "totk" to ::isTotk, "smo" to ::isSmo, "dread" to ::isMetroidDread, "mp4" to ::isMetroidPrime4, "sm3dw" to ::isSuperMario3dWorld, "las" to ::isLinksAwakening, "sshd" to ::isSkywardSwordHd, "wonder" to ::isSuperMarioWonder, "eow" to ::isEchoesOfWisdom, "sm64" to ::isSuperMario64, "zelda3" to ::isLinkToThePast, "supermetroid" to ::isSuperMetroid, "smw" to ::isSuperMarioWorld, "zelda1" to ::isOriginalZelda, "smb1" to ::isOriginalMarioBros, "albw" to ::isLinkBetweenWorlds, "msr" to ::isSamusReturns, "mzm" to ::isZeroMission, "mfusion" to ::isMetroidFusion, "nsmbu" to ::isNsmbuDeluxe, "otherm" to ::isMetroidOtherM, "ph" to ::isPhantomHourglass, "st" to ::isSpiritTracks, "oracles" to ::isOracleGame, "tmc" to ::isMinishCap, "zelda2" to ::isZelda2, "mpr" to ::isPrimeRemastered)
-
-    fun isTwilightPrincess(gameId: String?): Boolean {
-        if (gameId == null) return false
-        val r = runCatching {
-            Class.forName("com.noryan.nebulos.core.dusklight.DusklightCore").let { c ->
-                c.getMethod("isTwilightPrincessGameId", String::class.java).invoke(c.getField("INSTANCE").get(null), gameId) as? Boolean
-            }
-        }.getOrNull()
-        return r ?: (gameId in TP_GC_IDS)
-    }
 
     /** Jak and Daxter trilogy PS2 discs (OpenGOAL core), recognised by the serial the scanner reads from SYSTEM.CNF. */
     fun isJakAndDaxter(serial: String?): Boolean {
@@ -168,7 +157,7 @@ object GameSpecificCores {
         return r ?: (gameId.uppercase() == "RM3E01")
     }
 
-    /** Twilight Princess HD (Wii U; recompiled core), recognised by title: only Wii U games are asked, so the GameCube disc stays with Dusklight. */
+    /** Twilight Princess HD (Wii U; recompiled core), recognised by title: only Wii U games are asked. */
     fun isTwilightPrincessHd(title: String?): Boolean = title != null && Regex("twilight\\W*princess", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** Ocarina of Time, Switch 2 (Longshot), recognised by title: only Switch 2 games are asked, so the N64 ROM stays with Ship of Harkinian. */
@@ -291,7 +280,7 @@ object GameSpecificCores {
     fun isTotk(title: String?): Boolean = title != null && Regex("tears\\s*of\\s*the\\s*kingdom", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** Cores that run a game as a native port / recompilation instead of emulating the console (their games are tinted cyan in the list). */
-    private val NATIVE_PORTS = setOf("smg2", "darkcloud", "darkchronicle", "ico", "smo", "jak", "sotc", "botw", "totk", "wwhd", "dusklight", "shipwright", "twoship", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "zelda2")
+    private val NATIVE_PORTS = setOf("smg2", "darkcloud", "darkchronicle", "ico", "smo", "jak", "sotc", "botw", "totk", "wwhd", "shipwright", "twoship", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "zelda2")
     fun isNativePort(coreId: String) = coreId in NATIVE_PORTS
 
     fun isGameSpecific(coreId: String) = coreId in matchers || coreId in titleMatchers

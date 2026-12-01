@@ -34,7 +34,7 @@ object CoreRouter {
         return c.firstOrNull { it.id == id } ?: c.firstOrNull { it.core.id == id }
     }
 
-    /** Candidates for one game: [candidates] minus game-specific cores (Dusklight, Wind Waker HD) that cannot run this game. */
+    /** Candidates for one game: [candidates] minus game-specific cores (Wind Waker HD and the like) that cannot run this game. */
     fun candidatesFor(s: System, gameId: String?, cores: List<CoreDescriptor> = CoreRegistry.all(), title: String? = null): List<CoreChoice> =
         candidates(s, cores).filter { GameSpecificCores.canRun(it.core.id, gameId, title) }
 
@@ -45,7 +45,7 @@ object CoreRouter {
     }
 
     /**
-     * Per-game override > per-system override > automatic. A game-specific core (Dusklight) only counts as an override when
+     * Per-game override > per-system override > automatic. A game-specific core only counts as an override when
      * it can actually run the game, so choosing it for the whole system never breaks other GameCube games.
      */
     fun choose(sys: System, title: String, gameId: String?, gameOverride: String?, systemOverride: String?,
@@ -58,14 +58,14 @@ object CoreRouter {
     }
 
     /**
-     * Automatic choice: a game-specific core whose game this is (Twilight Princess GameCube disc IDs -> Dusklight) wins, then
+     * Automatic choice: a game-specific core whose game this is (by disc ID or title) wins, then
      * PrimeHack for Metroid Prime titles, then the general core. [gameId] is the 6-char disc ID read by the scanner (null = unknown).
      */
     fun autoChoice(sys: System, title: String, c: List<CoreChoice> = candidates(sys), gameId: String? = null): CoreChoice? {
         if (c.isEmpty()) return null
         c.firstOrNull { GameSpecificCores.claims(it.core.id, gameId, title) }?.let { return it }
         if (CoreSetup.isPrimeTitle(title)) c.firstOrNull { it.core.id == "primehack" }?.let { return it }
-        // PrimeHack only auto-runs Metroid Prime; Dusklight only Twilight Princess; Wind Waker HD only that game; everything else prefers the general core.
+        // PrimeHack only auto-runs Metroid Prime; Wind Waker HD only that game; everything else prefers the general core.
         // With no general core for a system, a game that no one-game core claims has no automatic core (a PrimeHack override still works).
         return c.firstOrNull { it.core.id != "primehack" && !GameSpecificCores.isGameSpecific(it.core.id) }
     }

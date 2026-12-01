@@ -1,14 +1,14 @@
 # Engine source trees: how to recreate them
 
-Nebulos builds against local, patched checkouts of every emulator engine, placed next to this repo (`../dusklight-src` and so on, see
+Nebulos builds against local, patched checkouts of every emulator engine, placed next to this repo (`../jak-android-src` and so on, see
 `settings.gradle.kts`). They are NOT in this repo and must never be pushed to the upstream projects. This file records how each one
 was rebuilt on 2026-11-08 after the original machine was lost, so it can be done again. Patch files live in each `core-*/patches`
 folder (`patches-rebuilt` where an older, partial set already existed).
 
 Build environment used: Android Gradle Plugin 9.2.1, Kotlin 2.4.0, Gradle 9.4.1, JDK 17, cmake 3.31.6 + ninja from the Android SDK.
-NDKs: 27.3.13750724 (PrimeHack, Wind Waker HD LLVM), 29.0.14206865 (Dusklight),
+NDKs: 27.3.13750724 (PrimeHack, Wind Waker HD LLVM), 29.0.14206865,
 30.0.16248370 (the app's `ndkVersion` so native libraries get stripped). `glslangValidator` must be on the PATH; Rust
-(rustup, target aarch64-linux-android) is needed by Dusklight and others.
+(rustup, target aarch64-linux-android) is needed by several engines.
 
 A build with only some engines present: `./gradlew -Pnebulos.cores=primehack :app:assembleRelease` (settings.gradle.kts and
 app/build.gradle.kts read the same property; `app/src/noWatermelon` supplies a stand-in Application base class when WatermelonDS is absent).
@@ -16,7 +16,6 @@ app/build.gradle.kts read the same property; `app/src/noWatermelon` supplies a s
 | Engine | Upstream and base | Patches | State |
 |---|---|---|---|
 | primehack-romcore-src | shiiion/dolphin, branch `nebulos` | `core-primehack/patches` | Survived intact (only file modes were flipped; `git config core.fileMode false`). |
-| dusklight-src | TwilitRealm/dusklight b245c6bef8, aurora 08122911e8, borealis 8a1c87eb89 | `core-dusklight/patches` | README recipe followed; dusklight 0003 skipped (already contained in 0002). |
 | jak-android-src | open-goal/jak-project 4172dfe7 + local branch `android-port` (never pushed; origin is upstream) | the branch itself (`git log android-port`); `core-jak/native/build.sh` builds it | Android arm64 port (GLES 3.2 renderer, AAudio, NDK 27) + Nebulos embed layer (`game/nebulos_embed.cpp`). See `core-jak/README-jak.md`. |
 | wwhd-src | Nycolazs/WindWakerHD-Android-Plus tag v1.11.1 | `core-wwhd/patches` | One CMake fix for Mac hosts. LLVM 20.1.8 built at `../wwhd-llvm/install`. JNI symbols match (48/48). |
 

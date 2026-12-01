@@ -73,7 +73,7 @@ object RomScanner {
                 } else null
                 val detected = system ?: SystemDetector.detect(path, ext, r.folders, size) { readHeader(r.file) }
                 if (detected == null) continue
-                // GameCube / Wii discs: remember the 6-char disc ID (routing by game ID, e.g. Twilight Princess -> Dusklight).
+                // GameCube / Wii discs: remember the 6-char disc ID (routing by game ID, e.g. Metroid Prime 3 -> its recomp).
                 // Reused while the file is unchanged (same size) so rescans do not touch every image again.
                 val gameId = if (r.isDir || (detected != System.GAMECUBE && detected != System.WII && detected != System.PS2)) null
                 else if (prev != null && prev.sizeBytes == size && prev.gameId != null) prev.gameId

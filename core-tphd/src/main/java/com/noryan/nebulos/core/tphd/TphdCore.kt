@@ -25,7 +25,7 @@ object TphdCore : CoreDescriptor {
     const val STATE_UNAVAILABLE_REASON = "Twilight Princess HD (recompiled) uses the game's own saves."
 
     private val TITLE = Regex("twilight\\W*princess", RegexOption.IGNORE_CASE)
-    /** Asked only about Wii U games: the GameCube disc of the same name belongs to Dusklight. */
+    /** Asked only about Wii U games. */
     fun isTwilightPrincessHdTitle(title: String): Boolean = TITLE.containsMatchIn(title)
 
     override fun launchIntent(ctx: Context, request: LaunchRequest): Intent =

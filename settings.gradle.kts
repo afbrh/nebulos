@@ -22,16 +22,6 @@ if (want("primehack")) includeBuild("../primehack-romcore-src/Source/Android") {
     dependencySubstitution { substitute(module("nebulos.primehack:app")).using(project(":app")) }
 }
 
-// :core-dusklight (GameCube, The Legend of Zelda: Twilight Princess ONLY). Dusklight (CC0-1.0, decomp-based native port)
-// from ../dusklight-src (local branch `nebulos-local`, never pushed): its platforms/android module is a library
-// consumed as a composite build; native lib libdusklight_main.so, SDL3 Java package dev.twilitrealm.dusksdl.
-// Native build: see core-dusklight/README-dusklight.md (cmake --preset android-arm64 in ../dusklight-src, NDK 29).
-if (want("dusklight")) include(":core-dusklight")
-if (want("dusklight")) includeBuild("../dusklight-src/platforms/android") {
-    name = "dusklight"
-    dependencySubstitution { substitute(module("dev.twilitrealm:app")).using(project(":app")) }
-}
-
 // :core-jak (PS2, Jak and Daxter trilogy). OpenGOAL native port from ../jak-android-src (local branch `android-port`, never pushed);
 // native libs are produced by core-jak/native/build.sh (NDK 27). See core-jak/README-jak.md.
 if (want("jak")) include(":core-jak")
