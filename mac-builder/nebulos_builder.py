@@ -9,6 +9,8 @@ prebuilt app, signs it with this Mac's key and copies everything to the device. 
     nebulos_builder.py compare REFERENCE_PACKAGE                        check prepared data against what a device made itself
     nebulos_builder.py library --roms DIR [--existing-data CORE,...]    write and copy the game list (any game found in DIR)
     nebulos_builder.py romcopy --roms DIR [CORE ...]                    copy the games a core reads on every launch
+    nebulos_builder.py mp4-prepare --roms DIR --keys PROD_KEYS          Metroid Prime 4 1.1.0: base + update merged (needs ~56 GB free)
+    nebulos_builder.py mp4-push                                         copy Prime 4 (its RomFS goes to the card)
 
     --package ID picks the app (default: the trial app com.noryan.nebulos.trial).
 """
@@ -355,6 +357,78 @@ def cmd_library(a):
         log(f"  {e['core']:12} {e['title']}")
 
 
+MP4_ID, MP4_FILE = "010019A01E2F2000", "Metroid Prime 4 - Beyond.xci"
+MP4_BUILD_ID = bytes.fromhex("8275fbe1ec5191c2")
+
+
+def cmd_mp4_prepare(a):
+    """The same steps as Mp4XciDump.kt: the cartridge's two program NCAs (base + 1.1.0 update), the update applied over the base."""
+    if not a.keys or not Path(a.keys).is_file():
+        die("Prime 4 needs --keys (your own prod.keys)")
+    rom = Path(a.roms) / MP4_FILE
+    if not rom.is_file():
+        die(f"{rom} is not there")
+    free = shutil.disk_usage(WORK).free
+    if free < 56 * 2**30:
+        die(f"about 56 GB must be free while preparing; {free / 2**30:.0f} GB are")
+    hactool = SOURCES / "hactool-src/hactool"
+    tmp = TMP / "mp4"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    dump = STAGE / "internal/native-dumps" / MP4_ID
+    romfs = STAGE / "card/Nebulos-gamedata" / MP4_ID / "romfs"
+    for d in (dump, romfs.parent):
+        shutil.rmtree(d, ignore_errors=True)
+    dump.mkdir(parents=True)
+    romfs.parent.mkdir(parents=True)
+    part = romfs.parent / "romfs.part"
+    quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)    # hactool prints key values: never shown or kept
+    t0 = time.time()
+    try:
+        log("reading the program NCAs from the XCI ...")
+        run([hactool, "-k", a.keys, "--disablekeywarns", "-t", "xci", f"--securedir={tmp}", rom], **quiet)
+        progs = sorted((p for p in tmp.iterdir() if p.name.endswith(".nca") and not p.name.endswith(".cnmt.nca") and p.stat().st_size > 20 * 2**20),
+                       key=lambda p: -p.stat().st_size)
+        if len(progs) < 2:
+            die("this XCI has no update: the core runs 1.1.0, which needs it")
+        base, patch = progs[0], progs[1]
+        log(f"  base {base.stat().st_size / 1e9:.1f} GB, update {patch.stat().st_size / 1e9:.2f} GB; merging ({time.time() - t0:.0f} s so far) ...")
+        run([hactool, "-k", a.keys, "--disablekeywarns", "-t", "nca", f"--basenca={base}", f"--exefsdir={dump / 'exefs'}", f"--romfsdir={part}", patch], **quiet)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    main = dump / "exefs/main"
+    if not main.is_file() or main.read_bytes()[0x40:0x48] != MP4_BUILD_ID:
+        shutil.rmtree(dump, ignore_errors=True)
+        die("this XCI's update is not Metroid Prime 4: Beyond 1.1.0 (the only version the core runs)")
+    part.rename(romfs)
+    (romfs.parent / "romfs.complete").write_text("1.1.0")
+    (dump / "romfs").mkdir()
+    (dump / "nebulos-dump.json").write_text(json.dumps({"ok": True, "displayVersion": "1.1.0", "version": "1.1.0", "source": "XCI base + update (hactool)"}))
+    files = sum(1 for p in romfs.rglob("*") if p.is_file())
+    size = sum(p.stat().st_size for p in romfs.rglob("*") if p.is_file())
+    log(f"done in {time.time() - t0:.0f} s: {files} RomFS files, {size / 1e9:.1f} GB")
+
+
+def cmd_mp4_push(a):
+    internal, card = folders(a.serial)
+    no_game_running(a.serial)
+    vol = card.split("/Android/")[0]
+    dump_local, romfs_local = STAGE / "internal/native-dumps" / MP4_ID, STAGE / "card/Nebulos-gamedata" / MP4_ID
+    if not (romfs_local / "romfs.complete").is_file():
+        die("run mp4-prepare first")
+    free = int(shell(a.serial, f"df -k {vol} | tail -1").split()[3]) * 1024
+    need = sum(p.stat().st_size for p in romfs_local.rglob("*") if p.is_file())
+    if free < need + 2 * 2**30:
+        die(f"the card has {free / 2**30:.0f} GB free; {need / 2**30:.0f} GB are needed")
+    remote_dump, remote_romfs = f"{internal}/native-dumps/{MP4_ID}", f"{vol}/Nebulos-gamedata/{MP4_ID}"
+    (dump_local / "romfs.override").write_text(f"{remote_romfs}/romfs")       # the runtime reads the RomFS where it is
+    for local, remote in ((dump_local, remote_dump), (romfs_local, remote_romfs)):
+        t = time.time()
+        make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
+        adb(a.serial, "push", f"{local}/.", remote, capture=True)
+        log(f"copied {local.name}: {sum(p.stat().st_size for p in local.rglob('*') if p.is_file()) / 1e9:.2f} GB in {time.time() - t:.0f} s")
+
+
 def cmd_compare(a):
     """Odyssey and Twilight Princess HD: every file the reference install made on the device against the Mac's."""
     card = [line.split()[-1] for line in shell(a.serial, "sm list-volumes public").splitlines() if " mounted " in line]
@@ -393,6 +467,8 @@ def main():
     s = sub.add_parser("compare"); s.add_argument("reference"); s.set_defaults(f=cmd_compare)
     s = sub.add_parser("library"); s.add_argument("--roms", required=True); s.add_argument("--existing-data", help="cores whose prepared data is already on the device"); s.set_defaults(f=cmd_library)
     s = sub.add_parser("romcopy"); s.add_argument("--roms", required=True); s.add_argument("cores", nargs="*"); s.set_defaults(f=cmd_romcopy)
+    s = sub.add_parser("mp4-prepare"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.set_defaults(f=cmd_mp4_prepare)
+    s = sub.add_parser("mp4-push"); s.set_defaults(f=cmd_mp4_push)
     p.add_argument("--package", default="com.noryan.nebulos.trial")
     a = p.parse_args()
     global PACKAGE
