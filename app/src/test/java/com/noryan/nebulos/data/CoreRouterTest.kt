@@ -187,6 +187,12 @@ class CoreRouterTest {
         assertNull(CoreRouter.choose(System.GBC, "Some Other Game Boy Game", null, null, null, gbc))
     }
 
+    @Test fun theTwoOcarinasOfTimeGoToTheirOwnPorts() {
+        val cores = listOf(Fake("shipwright", "Ship of Harkinian", setOf(System.N64)), Fake("longshot", "Longshot", setOf(System.SWITCH2)))
+        assertEquals("shipwright", CoreRouter.choose(System.N64, "The Legend of Zelda - Ocarina of Time", null, null, null, cores)!!.id)
+        assertEquals("longshot", CoreRouter.choose(System.SWITCH2, "The Legend of Zelda - Ocarina of Time", null, null, null, cores)!!.id)
+    }
+
     @Test fun theTwoTwilightPrincessesGoToTheirOwnPorts() {
         val cores = listOf(Fake("dusklight", "Dusklight", setOf(System.GAMECUBE)), Fake("tphd", "TPHD recomp", setOf(System.WIIU)), Fake("wwhd", "WWHD", setOf(System.WIIU)))
         assertEquals("tphd", CoreRouter.choose(System.WIIU, "The Legend of Zelda - Twilight Princess", null, null, null, cores)!!.id)

@@ -166,3 +166,9 @@ never publish, leave `corruption` out of public releases.
 
 `../tphd-src` = https://github.com/AsadSi/twilight-princess-hd-recomp at 1f208ec (MPL-2.0), local branch `nebulos-local`, push disabled; helper scripts and
 libraries in `../tphd-research`. The built library holds translated game code: personal use only, never publish, leave `tphd` out of public releases.
+
+## Longshot (core-longshot), added 2026-11-30
+
+`../longshot-src` = https://git.magicbean.dev/MagicBeanDev/Longshot at 67efc4d (GPL-3.0) plus the Mac port, local branch `android`, never pushed; Android
+build scripts, SDL copy, driver loader and the patched Turnip in `../longshot-android`. The built libraries hold translated game code: personal use only,
+never publish, leave `longshot` out of public releases.

@@ -80,3 +80,7 @@
 # :core-tphd (the renamed SDL3 Java glue: JNI looks these classes up by name)
 -keep class dev.tphd.** { *; }
 -keep class com.noryan.nebulos.core.tphd.** { *; }
+
+# :core-longshot (the renamed SDL3 Java glue: JNI looks these classes up by name)
+-keep class dev.longshot.** { *; }
+-keep class com.noryan.nebulos.core.longshot.** { *; }
