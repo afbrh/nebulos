@@ -24,6 +24,8 @@ Twilight Princess stays with core-dusklight.
   Start = items, D-pad up = map, D-pad down = Collection / Save / Options.
 - Never swap the engine's Pro Controller switch for a fixed choice: `WWHD_PRO_CONTROLLER` (set to anything, even "0") only offers it, the game
   reads the GamePad until it is chosen, and it waits for a KPAD connection report (`runtime/src/hle/padscore.cpp`, `system_stubs.cpp`).
+- 4:3 HUD (`runtime/src/aspect.cpp`, `draw_wide`): upstream only widens it; on a narrower screen each compact HUD piece in the top or bottom
+  third moves out to the screen edge, and the minimap and item counts with it.
 - 4:3 fix (`runtime/src/aspect.cpp`, `hook_02A95A78`): the field map's clip rectangle ignored the taller screen and sat 120 px too high.
 
 ## Status (2026-11-30, on the Nova)
