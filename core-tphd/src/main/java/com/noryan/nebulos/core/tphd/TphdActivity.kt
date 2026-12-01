@@ -59,7 +59,7 @@ class TphdActivity : SDLActivity() {
         h.setLoadingText("Starting Twilight Princess HD")
         Thread({
             try {
-                gameDir = TphdFiles.ensure(this, rom) { _, text -> runOnUiThread { hooks?.setLoadingText(text) } }.absolutePath
+                gameDir = TphdFiles.ensure(this, rom, intent.getStringExtra(com.noryan.nebulos.api.EXTRA_DATA_DIR)) { _, text -> runOnUiThread { hooks?.setLoadingText(text) } }.absolutePath
                 prepared.countDown()
                 runOnUiThread {
                     h.setLoadingText("Starting Twilight Princess HD")

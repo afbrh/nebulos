@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Lets cores in other processes open ROMs by real path (SAF paths are otherwise unreadable). Optional. -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+    <uses-permission android:name="${storagePermission}" tools:ignore="ScopedStorage" />
     <!-- Security policy: Nebulos never uses the network. INTERNET is stripped from every merged library manifest, so the OS
          refuses socket creation for all of its processes. verifyNoNetworkPermission (build.gradle.kts) fails the build if it returns. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
@@ -29,7 +29,7 @@
         android:isGame="true"
         tools:remove="android:banner,android:fullBackupContent,android:dataExtractionRules,android:networkSecurityConfig,android:enableOnBackInvokedCallback"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Nebulos">
@@ -47,7 +47,7 @@
             <!-- Lets Nebulos be chosen as the device's home screen (Settings > Apps > Default apps > Home app). -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
+                <category android:name="${homeCategory}" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>

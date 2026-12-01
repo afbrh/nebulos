@@ -120,6 +120,9 @@ data class SubCore(
 /** Intent extra (Boolean): launch the game fresh, without auto-loading the Save State slot. Set by the home screen's START GAME when the game has a save state. */
 const val EXTRA_FRESH_START = "nebulos.fresh_start"
 
+/** Launch extra: the folder a computer put this game's prepared files in (computer-prepared libraries). */
+const val EXTRA_DATA_DIR = "nebulos.data_dir"
+
 /** [subCoreId]: a [SubCore.id] of the descriptor to run, or null = the descriptor's own choice for this ROM. */
 data class LaunchRequest(val romPath: String, val romUri: String?, val system: System, val resumeState: Boolean = false,
                          val subCoreId: String? = null)

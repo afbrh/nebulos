@@ -71,7 +71,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The device's launcher apps list (X on the home screen). */
     /** The NEW COLLECTION / EDIT GAMES screen; null = closed. */
     val editor = MutableStateFlow<CollectionEditor?>(null)
-    val accessGranted = MutableStateFlow(Environment.isExternalStorageManager())
+    // A computer-prepared library (PreparedLibrary) reads no ROMs folder: it needs no All files access.
+    val accessGranted = MutableStateFlow(Environment.isExternalStorageManager() || PreparedLibrary.active(getApplication()))
     val romDir = MutableStateFlow(prefs.romDir)
     val listLayout = MutableStateFlow(com.noryan.nebulos.data.ListLayout.parse(prefs.listLayout))
     fun setListLayout(l: com.noryan.nebulos.data.ListLayout) { listLayout.value = l; prefs.listLayout = l.name }
@@ -160,13 +161,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissCrashNotice() { crashNotice.value = null }
 
     fun refreshAccess() {
-        val g = Environment.isExternalStorageManager()
+        val g = Environment.isExternalStorageManager() || PreparedLibrary.active(getApplication())
         if (g == accessGranted.value) return
         accessGranted.value = g
         if (g) begin()
     }
 
     private fun begin() {
+        if (PreparedLibrary.active(getApplication())) {
+            setup.value = Setup.Ready
+            rescan()
+            resolveSaveRoot()
+            return
+        }
         val rd = prefs.romDir
         if (rd != null && File(rd).isDirectory) {
             setup.value = Setup.Ready
@@ -257,6 +264,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ctx: Context = getApplication()
         saveJob = viewModelScope.launch {
             saveStatus.value = "SEARCHING"
+            // a computer-prepared library says where its saves go; nothing else is searched for
+            if (PreparedLibrary.active(ctx)) {
+                val listed = withContext(Dispatchers.IO) { PreparedLibrary.load(ctx)?.saves?.let(::File)?.takeIf { SaveRoot.ensureLayout(it) } }
+                saveOthers.value = emptyList()
+                if (listed != null) useSaveRoot(listed.path) else saveStatus.value = "WAITING FOR THE COMPUTER"
+                return@launch
+            }
             val persisted = withContext(Dispatchers.IO) { SaveRoot.persisted(ctx)?.let(::File)?.takeIf { it.isDirectory }?.let(SaveDiscovery::describe) }
             val dec = withContext(Dispatchers.IO) { SaveDiscovery.decide(persisted, SaveDiscovery.search(roots())) }
             when (dec) {
@@ -369,14 +383,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun rescan() {
-        val root = romDir.value?.let(::File) ?: return
+        val computerPrepared = PreparedLibrary.active(getApplication())
+        val root = romDir.value?.let(::File)
+        if (root == null && !computerPrepared) return
         if (scanning.value) return
         viewModelScope.launch {
             scanning.value = true; scanProgress.value = 0; status.value = "SCANNING"
             try {
                 val prev = withContext(Dispatchers.IO) { dao.all() }
                 val prevMap = HashMap<String, GameEntity>().also { m -> prev.forEach { m[it.realPath ?: it.uri] = it } }
-                val res = RomScanner.scan(root, prevMap, prefs.detectVersion == SystemDetector.VERSION) { scanProgress.value = it }
+                val res = if (computerPrepared) {
+                    val list = withContext(Dispatchers.IO) { PreparedLibrary.load(getApplication()) }?.entities(prevMap).orEmpty()
+                    ScanResult(list, trustworthy = list.isNotEmpty())
+                } else RomScanner.scan(root!!, prevMap, prefs.detectVersion == SystemDetector.VERSION) { scanProgress.value = it }
                 withContext(Dispatchers.IO) {
                     val (existing, fresh) = res.games.partition { it.id != 0L }
                     dao.updateAll(existing); dao.insertAll(fresh)
@@ -477,7 +496,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var started = false
             try {
                 // Idempotent copy of the user's BIOS / keys / firmware into the cores before they start.
-                if (prefs.biosDir != null) withContext(Dispatchers.IO) { runCatching { BiosImporter.import(ctx, File(prefs.biosDir!!)) } }
+                if (prefs.biosDir != null && !PreparedLibrary.active(ctx)) withContext(Dispatchers.IO) { runCatching { BiosImporter.import(ctx, File(prefs.biosDir!!)) } }
                 if (core.id in LaunchMemory.HEAVY_CORES) {
                     val steps = ArrayList<String>()
                     var last = ""
@@ -487,7 +506,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         launchProgress.value = LaunchProgress(g.title, fraction, message, steps.takeLast(6).toList())
                     }
                 }
-                val r = RomResolver.resolve(ctx, g)
+                // A game prepared on a computer has no ROM on the device: its core takes the listed path as a name.
+                val listed = withContext(Dispatchers.IO) { PreparedLibrary.load(ctx)?.entry(g.realPath) }
+                val r = if (listed?.prepared == true) RomResolver.Resolved(listed.path, "real") else RomResolver.resolve(ctx, g)
                 if (r == null) { toast(ctx, "Can't open ROM file"); return@launch }
                 if (r.kind == "fd") { toast(ctx, "Turn on ALL FILES ACCESS in SETTINGS so this core can open the ROM"); return@launch }
                 // Real path: cores get the path alone (a null uri makes them use it). Only a cache copy keeps a uri fallback.
@@ -498,6 +519,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val gameKey = withContext(Dispatchers.IO) { SaveRoot.gameKey(ctx, g.realPath ?: g.uri) }
                 val intent = SaveRoot.stamp(ctx, NebulosCrashGuard.stamp(core.launchIntent(ctx, req), core.id, g.title), gameKey)
                 if (fresh) intent.putExtra(com.noryan.nebulos.api.EXTRA_FRESH_START, true)
+                listed?.dataDir?.let { intent.putExtra(com.noryan.nebulos.api.EXTRA_DATA_DIR, it) }
                 crashNotice.value = null
                 withContext(Dispatchers.IO) { dao.markPlayed(g.id, java.lang.System.currentTimeMillis()) }
                 if (ctx !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

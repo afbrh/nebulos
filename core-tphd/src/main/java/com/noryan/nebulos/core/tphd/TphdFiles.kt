@@ -23,10 +23,12 @@ internal object TphdFiles {
     }
 
     /** Blocks (call off the main thread). Returns the game folder, unpacking first when it is not complete. */
-    fun ensure(ctx: Context, rom: String, progress: (Float, String) -> Unit): File {
-        val dir = gameDir(ctx, rom)
+    fun ensure(ctx: Context, rom: String, preparedDir: String?, progress: (Float, String) -> Unit): File {
+        // preparedDir: the game folder a computer unpacked and copied (then there is no `.wua` on the device)
+        val dir = preparedDir?.let(::File) ?: gameDir(ctx, rom)
         val done = File(dir.parentFile, "game.complete")
         if (done.isFile && File(dir, "code/Zelda.rpx").isFile) return dir
+        if (preparedDir != null) throw Failure("The game's files are not complete:\n${dir.path}\nCopy them again from the computer.")
         val source = File(rom)
         if (!source.isFile) throw Failure("The game file was not found:\n$rom")
         val tool = File(ctx.applicationInfo.nativeLibraryDir, "libtphd_extract.so")

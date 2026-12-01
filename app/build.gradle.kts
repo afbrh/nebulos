@@ -20,6 +20,15 @@ android {
         versionCode = 21
         versionName = "19"
         ndk { abiFilters += "arm64-v8a" }
+        // -Pnebulos.trial: the Mac builder's trial app, installed beside Nebulos (own id, folders and saves). It is not offered as
+        // a home screen, so installing it leaves the device's home choice alone.
+        val trial = project.hasProperty("nebulos.trial")
+        if (trial) applicationIdSuffix = ".trial"
+        manifestPlaceholders["appLabel"] = if (trial) "Nebulos Trial" else "@string/app_name"
+        manifestPlaceholders["homeCategory"] = if (trial) "com.noryan.nebulos.category.NOT_HOME" else "android.intent.category.HOME"
+        // The trial cannot reach the ROMs folder or the real saves at all: it shows only what the computer put in its own folders.
+        manifestPlaceholders["storagePermission"] = if (trial) "com.noryan.nebulos.permission.NOT_REQUESTED" else "android.permission.MANAGE_EXTERNAL_STORAGE"
+        buildConfigField("boolean", "COMPUTER_LIBRARY_ONLY", trial.toString())
     }
     // Release signing: key + passwords live outside the repo (~/.nebulos-signing.properties, falling back to the legacy ~/.romcore-signing.properties); without it the release build is unsigned.
     val signingProps = Properties()
@@ -53,6 +62,9 @@ android {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
         // Several cores (adrenotools users: the Switch ports) load hook libs from nativeLibraryDir.
         jniLibs.useLegacyPackaging = true
+        // -Pnebulos.base: the app as it may be downloaded. Libraries made from the user's own game are left out; the Mac builder
+        // adds them (mac-builder/nebulos_builder.py apk).
+        if (project.hasProperty("nebulos.base")) jniLibs.excludes += "**/libtphd_main.so"
         // Programs shipped as native libraries (:core-otherm's compiler and translator): packed exactly as built.
         jniLibs.keepDebugSymbols += "**/libotm_*.so"
         jniLibs.pickFirsts += listOf(

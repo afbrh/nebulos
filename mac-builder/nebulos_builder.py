@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Nebulos Mac builder (trial): prepares games on the Mac from the user's own files, adds the pieces made from them to a
+prebuilt app, signs it with this Mac's key and copies everything to the device. Nothing it makes may be shared.
+
+    nebulos_builder.py prepare --roms DIR --keys PROD_KEYS [GAME ...]   games: odyssey tphd minish (default: all)
+    nebulos_builder.py apk --base APK                                   add the per-user libraries, align, sign
+    nebulos_builder.py install                                          install the signed app and start it once
+    nebulos_builder.py push [GAME ...]                                  copy prepared data and the game list
+    nebulos_builder.py compare REFERENCE_PACKAGE                        check prepared data against what a device made itself
+"""
+import argparse, hashlib, json, os, secrets, shutil, subprocess, sys, time, zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SOURCES = Path(os.environ.get("NEBULOS_SOURCES", HERE.parent.parent))
+WORK = Path(os.environ.get("NEBULOS_BUILDER_WORK", SOURCES / "nebulos-mac-builder-work"))
+STAGE, TOOLS, TMP = WORK / "stage", WORK / "tools", WORK / "tmp"
+SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+ADB = str(SDK / "platform-tools/adb")
+PACKAGE = "com.noryan.nebulos.trial"
+
+SMO_ID, SMO_BUILD_ID = "0100000000010000", bytes.fromhex("3ca12dfaaf9c82da")
+TPHD_ID = "000500001019e500_v81"
+TMC_SHA1 = "b4bd50e4131b027c334547b4524e2dbbd4227130"
+
+# id -> (file name in the ROMs folder, console, which device storage holds its data)
+GAMES = {
+    "odyssey": ("Super Mario Odyssey.xci", "SWITCH", "internal"),
+    "tphd": ("The Legend of Zelda - Twilight Princess.wua", "WIIU", "card"),
+    "minish": ("The Legend of Zelda - The Minish Cap.gba", "GBA", "internal"),
+}
+# libraries made from the user's own game: left out of the downloaded app, added here
+USER_LIBS = {"tphd": [SOURCES / "tphd-research/jniLibs/arm64-v8a/libtphd_main.so"]}
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def die(msg):
+    sys.exit("error: " + msg)
+
+
+def run(args, **kw):
+    r = subprocess.run([str(a) for a in args], **kw)
+    if r.returncode:
+        die(f"{Path(str(args[0])).name} failed (exit {r.returncode})")
+    return r
+
+
+def digest(path, algo="md5"):
+    h = hashlib.new(algo)
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def rom_path(roms, game):
+    p = Path(roms) / GAMES[game][0]
+    if not p.is_file():
+        die(f"{p} is not there")
+    return p
+
+
+# ---- preparers -------------------------------------------------------------------------------------------------------
+
+def prepare_odyssey(rom, keys):
+    """The same steps as SmoXciDump.kt: the cartridge's base program NCA, as loose exefs/ and romfs/, version 1.0.0."""
+    if not keys or not Path(keys).is_file():
+        die("Odyssey needs --keys (your own prod.keys)")
+    hactool = SOURCES / "hactool-src/hactool"
+    tmp = TMP / "odyssey"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    out = STAGE / "internal/native-dumps" / SMO_ID
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    # hactool prints key values: its output is never shown or kept
+    quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        run([hactool, "-k", keys, "--disablekeywarns", "-t", "xci", f"--securedir={tmp}", rom], **quiet)
+        ncas = [p for p in tmp.iterdir() if p.name.endswith(".nca") and not p.name.endswith(".cnmt.nca")]
+        if not ncas:
+            die("no game data in the XCI")
+        base = max(ncas, key=lambda p: p.stat().st_size)
+        run([hactool, "-k", keys, "--disablekeywarns", "-t", "nca", f"--exefsdir={out / 'exefs'}", f"--romfsdir={out / 'romfs'}", base], **quiet)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    main = out / "exefs/main"
+    if not main.is_file() or main.read_bytes()[0x40:0x48] != SMO_BUILD_ID:
+        die("this is not Super Mario Odyssey 1.0.0 (the only version the core runs)")
+    (out / "nebulos-dump.json").write_text(json.dumps(
+        {"ok": True, "displayVersion": "1.0.0", "version": "1.0.0", "source": "XCI base program (hactool)"}))
+
+
+def prepare_tphd(rom, keys):
+    """The same program the device runs (libtphd_extract.so), built for the Mac."""
+    tool = TOOLS / "wwhd-extract"
+    if not tool.is_file():
+        die("run build_extractors.sh first")
+    parent = STAGE / "card/tphd-gamedata" / TPHD_ID
+    shutil.rmtree(parent, ignore_errors=True)
+    parent.mkdir(parents=True)
+    part = parent / "game.part"
+    run([tool, "--title", TPHD_ID, "extract", rom, part], stdout=subprocess.DEVNULL)
+    if not (part / "code/Zelda.rpx").is_file():
+        die("the archive holds no Twilight Princess HD program")
+    part.rename(parent / "game")
+    (parent / "game.complete").write_text(TPHD_ID)
+
+
+def prepare_minish(rom, keys):
+    """The core builds the game on the device from the ROM: a private copy for it."""
+    if digest(rom, "sha1") != TMC_SHA1:
+        die("this is not the supported Minish Cap dump (USA)")
+    out = STAGE / "internal/gamefiles"
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(rom, out / rom.name)
+
+
+PREPARERS = {"odyssey": prepare_odyssey, "tphd": prepare_tphd, "minish": prepare_minish}
+
+
+def cmd_prepare(a):
+    for g in a.games or list(GAMES):
+        t = time.time()
+        log(f"preparing {g} ...")
+        PREPARERS[g](rom_path(a.roms, g), a.keys)
+        info = json.loads((WORK / "prepared.json").read_text()) if (WORK / "prepared.json").is_file() else {}
+        info[g] = {"romSize": rom_path(a.roms, g).stat().st_size, "seconds": round(time.time() - t, 1)}
+        (WORK / "prepared.json").write_text(json.dumps(info, indent=1))
+        log(f"  done in {info[g]['seconds']} s")
+
+
+# ---- the app ---------------------------------------------------------------------------------------------------------
+
+def newest(folder):
+    found = sorted((p for p in folder.iterdir() if p.is_dir()), key=lambda p: [int(x) for x in p.name.split(".") if x.isdigit()])
+    if not found:
+        die(f"nothing in {folder}")
+    return found[-1]
+
+
+def java_env():
+    env = dict(os.environ)
+    if "JAVA_HOME" not in env:
+        jdk = next(iter(sorted((Path.home() / "android-dev").glob("jdk-17*"))), None)
+        if jdk:
+            env["JAVA_HOME"] = str(jdk / "Contents/Home" if (jdk / "Contents/Home").is_dir() else jdk)
+    if "JAVA_HOME" in env:
+        env["PATH"] = env["JAVA_HOME"] + "/bin:" + env["PATH"]
+    return env
+
+
+def signing_key(env):
+    """This Mac's own key, made once. Updates must be signed with the same one, or the device refuses them."""
+    keys = WORK / "keys"
+    store, secret = keys / "this-mac.keystore", keys / "this-mac.password"
+    if not store.is_file():
+        keys.mkdir(parents=True, exist_ok=True)
+        os.chmod(keys, 0o700)
+        fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.write(fd, secrets.token_urlsafe(24).encode())
+        os.close(fd)
+        run(["keytool", "-genkeypair", "-keystore", store, "-storepass:file", secret, "-keypass:file", secret, "-alias", "nebulos",
+             "-keyalg", "RSA", "-keysize", "3072", "-validity", "10000", "-dname", "CN=Nebulos built on this Mac"], env=env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.chmod(store, 0o600)
+    return store, secret
+
+
+def cmd_apk(a):
+    base, env = Path(a.base), java_env()
+    tools = newest(SDK / "build-tools")
+    strip = next(iter((newest(SDK / "ndk") / "toolchains/llvm/prebuilt").glob("*/bin/llvm-strip")))
+    libs = [p for group in USER_LIBS.values() for p in group]
+    out = WORK / "app"
+    out.mkdir(parents=True, exist_ok=True)
+    unaligned, aligned, final = out / "unaligned.apk", out / "aligned.apk", out / "nebulos.apk"
+    add = {}
+    for lib in libs:
+        stripped = out / lib.name
+        run([strip, "--strip-unneeded", "-o", stripped, lib])
+        add[f"lib/arm64-v8a/{lib.name}"] = stripped
+    with zipfile.ZipFile(base) as src, zipfile.ZipFile(unaligned, "w") as dst:
+        for item in src.infolist():
+            if item.filename in add:
+                die(f"the base app already holds {item.filename}: it is not a clean base")
+            with src.open(item) as r, dst.open(item, "w") as w:
+                shutil.copyfileobj(r, w, 1 << 20)
+        for name, path in add.items():
+            dst.write(path, name, compress_type=zipfile.ZIP_DEFLATED)
+    run([tools / "zipalign", "-f", "-p", "4", unaligned, aligned])
+    store, secret = signing_key(env)
+    run([tools / "apksigner", "sign", "--ks", store, "--ks-pass", f"file:{secret}", "--ks-key-alias", "nebulos", "--out", final, aligned], env=env)
+    run([tools / "apksigner", "verify", final], env=env)
+    for p in (unaligned, aligned):
+        p.unlink()
+    log(f"signed app: {final} ({final.stat().st_size / 1e6:.0f} MB, added: {', '.join(Path(n).name for n in add)})")
+
+
+# ---- the device ------------------------------------------------------------------------------------------------------
+
+def adb(serial, *args, capture=False, check=True):
+    cmd = [ADB] + (["-s", serial] if serial else []) + [str(x) for x in args]
+    r = subprocess.run(cmd, capture_output=capture, text=True)
+    if check and r.returncode:
+        die(f"adb {args[0]} failed: {(r.stderr or r.stdout or '').strip()[:300]}")
+    return (r.stdout or "").strip() if capture else ""
+
+
+def shell(serial, command, check=True):
+    return adb(serial, "shell", command, capture=True, check=check)
+
+
+def no_game_running(serial):
+    busy = shell(serial, "ps -A -o NAME | grep -E '^com\\.noryan\\.nebulos(\\.trial)?:'", check=False)
+    if busy:
+        die(f"a game is running on the device ({busy.split()[0]}); close it first")
+
+
+def folders(serial):
+    card = [line.split()[-1] for line in shell(serial, "sm list-volumes public").splitlines() if " mounted " in line]
+    internal = f"/storage/emulated/0/Android/data/{PACKAGE}/files"
+    return internal, (f"/storage/{card[0]}/Android/data/{PACKAGE}/files" if card else None)
+
+
+def cmd_install(a):
+    apk = WORK / "app/nebulos.apk"
+    if not apk.is_file():
+        die("run the apk step first")
+    tools = newest(SDK / "build-tools")
+    badging = subprocess.run([str(tools / "aapt2"), "dump", "packagename", str(apk)], capture_output=True, text=True).stdout.strip()
+    if badging != PACKAGE:
+        die(f"refusing to install {badging!r}: the trial only installs {PACKAGE}")
+    no_game_running(a.serial)
+    adb(a.serial, "install", "--no-incremental", "-r", apk)       # a whole install: nothing is fetched from the Mac later
+    # the first start creates the app's folders, on both storages
+    shell(a.serial, f"am start -n {PACKAGE}/com.noryan.nebulos.MainActivity")
+    time.sleep(6)
+
+
+def library(serial, games):
+    internal, card = folders(serial)
+    prepared = json.loads((WORK / "prepared.json").read_text())
+    entries = []
+    for g in games:
+        name, system, where = GAMES[g]
+        e = {"title": Path(name).stem, "file": name, "system": system, "size": prepared[g]["romSize"]}
+        if g == "minish":
+            e["path"] = f"{internal}/gamefiles/{name}"          # a real file: the core reads it
+        else:
+            e["path"] = f"{internal}/library/{name}"            # a name only: the game runs from its prepared data
+            e["prepared"] = True
+        if g == "tphd":
+            e["dataDir"] = f"{card}/tphd-gamedata/{TPHD_ID}/game"
+        entries.append(e)
+    return {"version": 1, "saves": f"{internal}/_Nebulos", "games": entries}
+
+
+def make_folders(serial, root, relative):
+    """In an app's external folder the device's `adb push` may not create folders itself ("secure_mkdirs failed"): make them first."""
+    paths = "".join(f"{root}/{r}\0" if r else f"{root}\0" for r in relative)
+    r = subprocess.run([ADB] + (["-s", serial] if serial else []) + ["shell", "xargs -0 mkdir -p"], input=paths, text=True, capture_output=True)
+    if r.returncode:
+        die(f"could not make folders under {root}: {r.stderr.strip()[:300]}")
+
+
+def cmd_push(a):
+    games = a.games or list(GAMES)
+    no_game_running(a.serial)
+    internal, card = folders(a.serial)
+    roots = {"internal": internal, "card": card}
+    for g in games:
+        where = GAMES[g][2]
+        if roots[where] is None:
+            die("this game goes on the SD card and none is mounted")
+        sub = {"odyssey": f"native-dumps/{SMO_ID}", "tphd": f"tphd-gamedata/{TPHD_ID}", "minish": "gamefiles"}[g]
+        local, remote = STAGE / where / sub, f"{roots[where]}/{sub}"
+        size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
+        log(f"copying {g}: {size / 1e9:.2f} GB to {where} storage ...")
+        t = time.time()
+        make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
+        adb(a.serial, "push", f"{local}/.", remote, capture=True)
+        log(f"  done in {time.time() - t:.0f} s")
+    listing = WORK / "nebulos-library.json"
+    listing.write_text(json.dumps(library(a.serial, [g for g in GAMES if g in json.loads((WORK / 'prepared.json').read_text())]), indent=1))
+    adb(a.serial, "push", listing, f"{internal}/nebulos-library.json", capture=True)
+    log("game list written")
+    # the app reads the list when it starts; never close a game someone started while the copy ran
+    if shell(a.serial, f"ps -A -o NAME | grep -F '{PACKAGE}:'", check=False):
+        log("a game is open in the trial app: close it, then reopen the app to see the new list")
+    else:
+        shell(a.serial, f"am force-stop {PACKAGE}")
+
+
+def cmd_compare(a):
+    """Odyssey and Twilight Princess HD: every file the reference install made on the device against the Mac's."""
+    card = [line.split()[-1] for line in shell(a.serial, "sm list-volumes public").splitlines() if " mounted " in line]
+    pairs = {
+        "odyssey": (STAGE / "internal/native-dumps" / SMO_ID, f"/storage/emulated/0/Android/data/{a.reference}/files/native-dumps/{SMO_ID}"),
+        "tphd": (STAGE / "card/tphd-gamedata" / TPHD_ID / "game", f"/storage/{card[0]}/Nebulos-gamedata/{TPHD_ID}/game" if card else None),
+    }
+    failed = False
+    for g, (local, remote) in pairs.items():
+        if not local.is_dir() or remote is None:
+            continue
+        log(f"comparing {g} (this reads every file on the device) ...")
+        device = {}
+        for line in shell(a.serial, f"cd '{remote}' && find . -type f -exec md5sum {{}} +").splitlines():
+            md5, name = line.split(maxsplit=1)
+            device[name.removeprefix("./")] = md5
+        mine = {str(p.relative_to(local)): digest(p) for p in local.rglob("*") if p.is_file()}
+        missing, extra = sorted(set(device) - set(mine)), sorted(set(mine) - set(device))
+        differ = sorted(n for n in set(mine) & set(device) if mine[n] != device[n])
+        log(f"  {len(mine)} files on the Mac, {len(device)} on the device: {len(differ)} differ, {len(missing)} only on the device, {len(extra)} only on the Mac")
+        for kind, names in (("differs", differ), ("device only", missing), ("Mac only", extra)):
+            for n in names[:8]:
+                log(f"    {kind}: {n}")
+        failed |= bool(differ or missing or extra)
+    sys.exit(1 if failed else 0)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--serial", help="adb serial of the device")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("prepare"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("games", nargs="*", choices=[[], *GAMES]); s.set_defaults(f=cmd_prepare)
+    s = sub.add_parser("apk"); s.add_argument("--base", required=True); s.set_defaults(f=cmd_apk)
+    s = sub.add_parser("install"); s.set_defaults(f=cmd_install)
+    s = sub.add_parser("push"); s.add_argument("games", nargs="*", choices=[[], *GAMES]); s.set_defaults(f=cmd_push)
+    s = sub.add_parser("compare"); s.add_argument("reference"); s.set_defaults(f=cmd_compare)
+    a = p.parse_args()
+    WORK.mkdir(parents=True, exist_ok=True)
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()
