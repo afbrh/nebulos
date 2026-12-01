@@ -34,6 +34,12 @@ See `../../nebulos-mac-builder-plan.md`, "Phase 1 results". All three games run 
 - `adb push` cannot create folders in an app's external folder: `push` makes them first.
 - `push` never closes a game that is open in the trial app.
 
+## Subset builds and the GPU driver (found 2026-12-01)
+A Switch core needs the Turnip graphics driver, which it loads through four hook libraries (`libmain_hook.so`, `libhook_impl.so`,
+`libgsl_alloc_hook.so`, `libfile_redirect_hook.so`) that the full app gets from other cores. An app built with only `-Pnebulos.cores=smo,...`
+lacks them: the log says `driver ...: FAILED, using the system driver` and Odyssey's New Game opening renders black (Resume still looks
+right). The base app a user downloads is the full one, so this only matters for test builds: keep the hook libraries in any subset.
+
 ## Trial limits
 - Only three games; the other cores have no preparer yet.
 - The base app still needs this Mac's source folders to be built (the plan's phase 4).
