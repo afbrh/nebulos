@@ -513,7 +513,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (r.kind == "fd") { toast(ctx, "Turn on ALL FILES ACCESS in SETTINGS so this core can open the ROM"); return@launch }
                 // Real path: cores get the path alone (a null uri makes them use it). Only a cache copy keeps a uri fallback.
                 val req = LaunchRequest(romPath = r.path, romUri = if (r.kind == "real") null else g.uri, system = sys,
-                    resumeState = resume, subCoreId = choice.sub?.id)
+                    resumeState = resume, subCoreId = choice.sub?.id, gameId = g.gameId)
                 // The save folder must be decided before the core starts (a first-ever launch can race the discovery).
                 withTimeoutOrNull(8000) { saveJob?.join() }
                 val gameKey = withContext(Dispatchers.IO) { SaveRoot.gameKey(ctx, g.realPath ?: g.uri) }

@@ -44,7 +44,7 @@ object JakCore : CoreDescriptor {
     fun isJakSerial(serial: String?): Boolean = serial != null && serial in SERIALS
 
     override fun launchIntent(ctx: Context, request: LaunchRequest): Intent {
-        val serial = Ps2DiscId.readSerial(File(request.romPath))
+        val serial = request.gameId ?: Ps2DiscId.readSerial(File(request.romPath))
         val game = SERIALS[serial] ?: "jak1"
         return Intent(ctx, JakActivity::class.java).apply {
             putExtra(EXTRA_ROM_PATH, request.romPath)

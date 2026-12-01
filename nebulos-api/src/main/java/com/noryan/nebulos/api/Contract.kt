@@ -123,9 +123,13 @@ const val EXTRA_FRESH_START = "nebulos.fresh_start"
 /** Launch extra: the folder a computer put this game's prepared files in (computer-prepared libraries). */
 const val EXTRA_DATA_DIR = "nebulos.data_dir"
 
-/** [subCoreId]: a [SubCore.id] of the descriptor to run, or null = the descriptor's own choice for this ROM. */
+/**
+ * [subCoreId]: a [SubCore.id] of the descriptor to run, or null = the descriptor's own choice for this ROM.
+ * [gameId]: the disc game ID / PS2 serial the library knows for this game; a core that picks its game by it uses this before opening the file
+ * (a game prepared on a computer has no file on the device).
+ */
 data class LaunchRequest(val romPath: String, val romUri: String?, val system: System, val resumeState: Boolean = false,
-                         val subCoreId: String? = null)
+                         val subCoreId: String? = null, val gameId: String? = null)
 
 /** Implemented by each core module; discovered by the app through ServiceLoader-style registration in CoreRegistry. */
 object CoreRegistry {
