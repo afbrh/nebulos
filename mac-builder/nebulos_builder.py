@@ -7,9 +7,15 @@ prebuilt app, signs it with this Mac's key and copies everything to the device. 
     nebulos_builder.py install                                          install the signed app and start it once
     nebulos_builder.py push [GAME ...]                                  copy prepared data and the game list
     nebulos_builder.py compare REFERENCE_PACKAGE                        check prepared data against what a device made itself
+    nebulos_builder.py library --roms DIR [--existing-data CORE,...]    write and copy the game list (any game found in DIR)
+    nebulos_builder.py romcopy --roms DIR [CORE ...]                    copy the games a core reads on every launch
+
+    --package ID picks the app (default: the trial app com.noryan.nebulos.trial).
 """
 import argparse, hashlib, json, os, secrets, shutil, subprocess, sys, time, zipfile
 from pathlib import Path
+
+import games as registry
 
 HERE = Path(__file__).resolve().parent
 SOURCES = Path(os.environ.get("NEBULOS_SOURCES", HERE.parent.parent))
@@ -295,6 +301,60 @@ def cmd_push(a):
         shell(a.serial, f"am force-stop {PACKAGE}")
 
 
+def hidden_dir(internal, card):
+    """Where the private copies of games go: the card's app folder when there is one (they can be several GB)."""
+    return f"{card or internal}/gamefiles"
+
+
+def hidden_copies(roms, cores=None):
+    """The games whose core reads the game file on every launch: [(file, core)] that exist in [roms]."""
+    return [(n, c) for n, (_, c, kind) in registry.GAMES.items() if kind == "rom" and (Path(roms) / n).is_file() and (not cores or c in cores)]
+
+
+def cmd_romcopy(a):
+    internal, card = folders(a.serial)
+    no_game_running(a.serial)
+    todo = hidden_copies(a.roms, a.cores)
+    make_folders(a.serial, hidden_dir(internal, card), [""])
+    for name, core in todo:
+        src = Path(a.roms) / name
+        log(f"copying {name} ({src.stat().st_size / 1e6:.0f} MB) for {core} ...")
+        adb(a.serial, "push", src, f"{hidden_dir(internal, card)}/{name}", capture=True)
+
+
+def cmd_library(a):
+    """Every game found in the ROMs folder, with how its core is to get it. [--existing-data]: cores whose prepared data is
+    already on the device (their games get no file at all)."""
+    internal, card = folders(a.serial)
+    has_data = set(a.existing_data.split(",")) if a.existing_data else set()
+    real = PACKAGE == "com.noryan.nebulos"
+    saves = f"{card}/_ROMS/_Nebulos".replace("/Android/data/%s/files" % PACKAGE, "") if real else f"{internal}/_Nebulos"
+    entries = []
+    for name, (system, core, kind) in registry.GAMES.items():
+        rom = Path(a.roms) / name
+        if not rom.is_file():
+            continue
+        e = {"title": registry.title_of(name), "file": name, "system": system, "size": rom.stat().st_size, "core": core}
+        gid = registry.disc_id(rom) if system in ("GAMECUBE", "WII", "PS2") else None
+        if gid:
+            e["gameId"] = gid
+        if kind == "rom":
+            e["path"] = f"{hidden_dir(internal, card)}/{name}"
+        elif core in has_data:
+            base = card.split("/Android/")[0] + "/_ROMS" if real else f"{internal}/library"
+            e["path"] = f"{base}/{name}"
+            e["prepared"] = True
+        else:
+            continue
+        entries.append(e)
+    listing = WORK / "nebulos-library.json"
+    listing.write_text(json.dumps({"version": 1, "saves": saves, "games": entries}, indent=1))
+    adb(a.serial, "push", listing, f"{internal}/nebulos-library.json", capture=True)
+    log(f"game list written: {len(entries)} games ({sum(1 for e in entries if e.get('prepared'))} from prepared data, {sum(1 for e in entries if not e.get('prepared'))} with a private copy)")
+    for e in entries:
+        log(f"  {e['core']:12} {e['title']}")
+
+
 def cmd_compare(a):
     """Odyssey and Twilight Princess HD: every file the reference install made on the device against the Mac's."""
     card = [line.split()[-1] for line in shell(a.serial, "sm list-volumes public").splitlines() if " mounted " in line]
@@ -331,7 +391,12 @@ def main():
     s = sub.add_parser("install"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("push"); s.add_argument("games", nargs="*", choices=[[], *GAMES]); s.set_defaults(f=cmd_push)
     s = sub.add_parser("compare"); s.add_argument("reference"); s.set_defaults(f=cmd_compare)
+    s = sub.add_parser("library"); s.add_argument("--roms", required=True); s.add_argument("--existing-data", help="cores whose prepared data is already on the device"); s.set_defaults(f=cmd_library)
+    s = sub.add_parser("romcopy"); s.add_argument("--roms", required=True); s.add_argument("cores", nargs="*"); s.set_defaults(f=cmd_romcopy)
+    p.add_argument("--package", default="com.noryan.nebulos.trial")
     a = p.parse_args()
+    global PACKAGE
+    PACKAGE = a.package
     WORK.mkdir(parents=True, exist_ok=True)
     a.f(a)
 

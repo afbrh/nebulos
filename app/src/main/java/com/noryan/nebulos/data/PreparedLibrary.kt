@@ -12,10 +12,11 @@ import java.io.File
  * All files access; without it the ROMs folder is scanned as always. A computer-only build (the trial) never scans: with no
  * list yet it shows no games.
  *
- *     {"version": 1, "saves": "<folder>", "games": [{"title", "file", "system", "size", "path", "prepared"?, "dataDir"?, "gameId"?}]}
+ *     {"version": 1, "saves": "<folder>", "games": [{"title", "file", "system", "size", "path", "prepared"?, "dataDir"?, "gameId"?, "core"?}]}
  *
- * `path` is what the core receives as the ROM path. With `prepared` true no file is there: the core runs from data the computer
- * put in place (`dataDir` says where, for a core that is told).
+ * `path` is what the core receives as the ROM path (use the game's old ROM path to keep its favourite, collections and saves).
+ * With `prepared` true no file is there: the core runs from data the computer put in place (`dataDir` says where, for a core that
+ * is told). `gameId` is the disc ID or PS2 serial some cores are chosen by; `core` names the core to run it (a per-game choice).
  */
 object PreparedLibrary {
     private const val TAG = "PreparedLibrary"
@@ -23,7 +24,7 @@ object PreparedLibrary {
 
     data class Entry(
         val title: String, val fileName: String, val system: String, val size: Long, val path: String,
-        val prepared: Boolean, val dataDir: String?, val gameId: String?,
+        val prepared: Boolean, val dataDir: String?, val gameId: String?, val core: String?,
     )
 
     data class Library(val saves: String, val games: List<Entry>) {
@@ -34,8 +35,8 @@ object PreparedLibrary {
             val p = previous[e.path]
             GameEntity(
                 id = p?.id ?: 0, uri = e.path, realPath = e.path, fileName = e.fileName, title = e.title, system = e.system,
-                sizeBytes = e.size, coreOverride = p?.coreOverride, favorite = p?.favorite ?: false,
-                lastPlayedAt = p?.lastPlayedAt, playCount = p?.playCount ?: 0, gameId = e.gameId,
+                sizeBytes = e.size, coreOverride = e.core ?: p?.coreOverride, favorite = p?.favorite ?: false,
+                lastPlayedAt = p?.lastPlayedAt, playCount = p?.playCount ?: 0, gameId = e.gameId ?: p?.gameId,
             )
         }
     }
@@ -44,6 +45,9 @@ object PreparedLibrary {
 
     /** Whether the library comes from the computer: a list is there, or this build takes no other ([BuildConfig.COMPUTER_LIBRARY_ONLY]). */
     fun active(ctx: Context): Boolean = BuildConfig.COMPUTER_LIBRARY_ONLY || file(ctx)?.isFile == true
+
+    /** The ROM path a core is given for [g]: the listed path when its game has no file ([Entry.prepared]), else null (resolve it as a file). */
+    fun preparedPath(ctx: Context, g: GameEntity): Entry? = load(ctx)?.entry(g.realPath)?.takeIf { it.prepared }
 
     /** The list, or null when there is none or it cannot be read (the reason is logged). */
     fun load(ctx: Context): Library? = file(ctx)?.takeIf { it.isFile }?.let { f ->
@@ -60,6 +64,7 @@ object PreparedLibrary {
                 title = g.getString("title"), fileName = g.getString("file"), system = g.getString("system"), size = g.getLong("size"),
                 path = g.getString("path"), prepared = g.optBoolean("prepared"),
                 dataDir = g.optString("dataDir").ifEmpty { null }, gameId = g.optString("gameId").ifEmpty { null },
+                core = g.optString("core").ifEmpty { null },
             )
         }
         return Library(root.getString("saves"), games)

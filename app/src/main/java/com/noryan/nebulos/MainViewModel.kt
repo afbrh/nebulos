@@ -72,7 +72,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The NEW COLLECTION / EDIT GAMES screen; null = closed. */
     val editor = MutableStateFlow<CollectionEditor?>(null)
     // A computer-prepared library (PreparedLibrary) reads no ROMs folder: it needs no All files access.
-    val accessGranted = MutableStateFlow(Environment.isExternalStorageManager() || PreparedLibrary.active(getApplication()))
+    val accessGranted = MutableStateFlow(Environment.isExternalStorageManager() || BuildConfig.COMPUTER_LIBRARY_ONLY)
     val romDir = MutableStateFlow(prefs.romDir)
     val listLayout = MutableStateFlow(com.noryan.nebulos.data.ListLayout.parse(prefs.listLayout))
     fun setListLayout(l: com.noryan.nebulos.data.ListLayout) { listLayout.value = l; prefs.listLayout = l.name }
@@ -154,14 +154,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The library entry and ROM path of a dead game that left a resume point, or null. */
     private suspend fun resumableGame(ctx: Context, m: RunMarker): Pair<GameEntity, String>? {
         val g = dao.all().firstOrNull { it.title == m.title } ?: return null
-        val path = RomResolver.resolve(ctx, g)?.path ?: return null
+        val path = (PreparedLibrary.preparedPath(ctx, g)?.path ?: RomResolver.resolve(ctx, g)?.path) ?: return null
         return if (ResumePoint.exists(ctx, m.core, path)) g to path else null
     }
 
     fun dismissCrashNotice() { crashNotice.value = null }
 
     fun refreshAccess() {
-        val g = Environment.isExternalStorageManager() || PreparedLibrary.active(getApplication())
+        val g = Environment.isExternalStorageManager() || BuildConfig.COMPUTER_LIBRARY_ONLY
         if (g == accessGranted.value) return
         accessGranted.value = g
         if (g) begin()
