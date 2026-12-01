@@ -1,7 +1,0 @@
-core-st builds spirit-tracks-recomp (GPL-3.0, https://github.com/dguillot-gh/spirit-tracks-recomp), which uses the recompiler and runtime of
-FFCCEOT-Recomp by JonathanDC64 (GPL-3.0), melonDS (GPL-3.0), TinyCC (LGPL-2.1, in its own library libstbuild.so), stb_truetype (MIT / public domain)
-and the Inter font (SIL OFL 1.1). Function addresses and names come from the zeldaret/st decompilation's configuration (facts only). Its NOTICE.md
-has the full list. com/strecomp/st/StInput.java is copied from that project (GPL-3.0). SDL (zlib licence) comes from :recomp-common.
-
-No game code or data is included: the game is built on the device from the player's own ROM.
-The Legend of Zelda: Spirit Tracks is (c) Nintendo; this project is not affiliated with or endorsed by Nintendo.

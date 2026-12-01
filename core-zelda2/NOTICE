@@ -1,8 +1,0 @@
-core-zelda2 builds on NESRecomp (https://github.com/mstan/NESRecomp), by Matthew Stanley, under the PolyForm Noncommercial License 1.0.0
-(https://polyformproject.org/licenses/noncommercial/1.0.0) with the additional permissions in its PERMISSIONS.md (donations and advertising). Both allow
-free distribution only; copies must carry the licence and that permission statement. The addresses of the game's instructions come from the public-domain
-(CC0) disassembly https://github.com/FiendsOfTheElements/z2disassembly. TinyCC (LGPL-2.1) is in its own library, libzelda2build.so, with toml.c (MIT,
-CK Tan). SDL 2 (zlib licence).
-
-No ROM, game code, graphics, sound or game data is included: the game is built on the device from the player's own ROM.
-Zelda II: The Adventure of Link is (c) Nintendo; this project is not affiliated with or endorsed by it.

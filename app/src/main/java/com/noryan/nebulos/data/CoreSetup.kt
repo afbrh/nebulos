@@ -24,10 +24,6 @@ object CoreSetup {
 
     fun cemuPresent() = obj("com.noryan.nebulos.core.cemu.CemuCore") != null
 
-    /** PrimeHack's own title rule (covers "Metroid - Prime Trilogy", "Metroid Prime 2", ...). */
-    fun isPrimeTitle(title: String): Boolean =
-        (call(obj("com.noryan.nebulos.core.primehack.PrimeHackCore"), "isPrimeTitle", title) as? Boolean)
-            ?: Regex("metroid\\s*[-:._ ]*\\s*prime|prime\\s*(2|3)\\b|prime trilogy", RegexOption.IGNORE_CASE).containsMatchIn(title)
 }
 
 /**
@@ -36,16 +32,15 @@ object CoreSetup {
  */
 object GameSpecificCores {
     private val MM_TITLE = Regex("majora", RegexOption.IGNORE_CASE)
-    private val OOT_TITLE = Regex("ocarina\\s*of\\s*time", RegexOption.IGNORE_CASE)
     private val WWHD_TITLE = Regex("wind\\s*waker", RegexOption.IGNORE_CASE)   // only reached for Wii U games (candidates are per system), where it is always the HD version
 
     /** Cores that can only run particular discs, id -> predicate on the 6-char disc game ID (null = unknown ID). */
     private val JAK_SERIALS = setOf("SCUS-97124", "SCES-50361", "SCPS-15021", "SCPS-56003", "SCUS-97265", "SCES-51608", "SCPS-15057",
         "SCKA-20010", "SCUS-97330", "SCUS-97516", "SCKA-20040", "SCES-52460")
-    private val matchers: Map<String, (String?) -> Boolean> = mapOf("smg2" to ::isSuperMarioGalaxy2, "jak" to ::isJakAndDaxter, "sotc" to ::isShadowOfTheColossus, "darkcloud" to ::isDarkCloud, "darkchronicle" to ::isDarkChronicle, "ico" to ::isIco, "galaxy" to ::isSuperMarioGalaxy, "sunshine" to ::isSuperMarioSunshine, "echoes" to ::isMetroidPrime2Echoes, "corruption" to ::isMetroidPrime3)
+    private val matchers: Map<String, (String?) -> Boolean> = mapOf("jak" to ::isJakAndDaxter, "sotc" to ::isShadowOfTheColossus, "darkchronicle" to ::isDarkChronicle, "ico" to ::isIco, "echoes" to ::isMetroidPrime2Echoes, "corruption" to ::isMetroidPrime3)
 
     /** Cores that can only run particular games recognised by name, id -> predicate on the game's title. */
-    private val titleMatchers: Map<String, (String?) -> Boolean> = mapOf("tphd" to ::isTwilightPrincessHd, "longshot" to ::isOcarinaSwitch2, "wwhd" to ::isWindWakerHd, "shipwright" to ::isOcarinaOfTime, "twoship" to ::isMajorasMask, "botw" to ::isBotw, "totk" to ::isTotk, "smo" to ::isSmo, "dread" to ::isMetroidDread, "mp4" to ::isMetroidPrime4, "sm3dw" to ::isSuperMario3dWorld, "las" to ::isLinksAwakening, "sshd" to ::isSkywardSwordHd, "wonder" to ::isSuperMarioWonder, "eow" to ::isEchoesOfWisdom, "sm64" to ::isSuperMario64, "zelda3" to ::isLinkToThePast, "supermetroid" to ::isSuperMetroid, "smw" to ::isSuperMarioWorld, "zelda1" to ::isOriginalZelda, "smb1" to ::isOriginalMarioBros, "albw" to ::isLinkBetweenWorlds, "msr" to ::isSamusReturns, "mzm" to ::isZeroMission, "mfusion" to ::isMetroidFusion, "nsmbu" to ::isNsmbuDeluxe, "otherm" to ::isMetroidOtherM, "ph" to ::isPhantomHourglass, "st" to ::isSpiritTracks, "oracles" to ::isOracleGame, "tmc" to ::isMinishCap, "zelda2" to ::isZelda2, "mpr" to ::isPrimeRemastered)
+    private val titleMatchers: Map<String, (String?) -> Boolean> = mapOf("tphd" to ::isTwilightPrincessHd, "longshot" to ::isOcarinaSwitch2, "wwhd" to ::isWindWakerHd, "twoship" to ::isMajorasMask, "botw" to ::isBotw, "totk" to ::isTotk, "smo" to ::isSmo, "dread" to ::isMetroidDread, "mp4" to ::isMetroidPrime4, "las" to ::isLinksAwakening, "sshd" to ::isSkywardSwordHd, "wonder" to ::isSuperMarioWonder, "eow" to ::isEchoesOfWisdom, "sm64" to ::isSuperMario64, "zelda3" to ::isLinkToThePast, "supermetroid" to ::isSuperMetroid, "smw" to ::isSuperMarioWorld, "zelda1" to ::isOriginalZelda, "smb1" to ::isOriginalMarioBros, "albw" to ::isLinkBetweenWorlds, "msr" to ::isSamusReturns, "mzm" to ::isZeroMission, "mfusion" to ::isMetroidFusion, "tmc" to ::isMinishCap, "mpr" to ::isPrimeRemastered)
 
     /** Jak and Daxter trilogy PS2 discs (OpenGOAL core), recognised by the serial the scanner reads from SYSTEM.CNF. */
     fun isJakAndDaxter(serial: String?): Boolean {
@@ -69,16 +64,6 @@ object GameSpecificCores {
         return r ?: (serial == "SCUS-97472")
     }
 
-    /** Dark Cloud (the first game), USA PS2 disc (Chronicle core), recognised by the serial the scanner reads from SYSTEM.CNF. */
-    fun isDarkCloud(serial: String?): Boolean {
-        if (serial == null) return false
-        val r = runCatching {
-            Class.forName("com.noryan.nebulos.core.darkcloud.DarkCloudCore").let { c ->
-                c.getMethod("isDarkCloudSerial", String::class.java).invoke(c.getField("INSTANCE").get(null), serial) as? Boolean
-            }
-        }.getOrNull()
-        return r ?: (serial == "SCUS-97111")
-    }
 
     /** Dark Cloud 2 / Dark Chronicle, PAL PS2 disc only (ChronicleTwo core), recognised by the serial the scanner reads from SYSTEM.CNF. */
     fun isDarkChronicle(serial: String?): Boolean {
@@ -102,38 +87,8 @@ object GameSpecificCores {
         return r ?: (serial == "SCUS-97113")
     }
 
-    /** Super Mario Galaxy 2 (USA SB4E01 revision 0 only: Astral Italian, the native port core), recognised by the Wii disc's game ID. */
-    fun isSuperMarioGalaxy2(gameId: String?): Boolean {
-        if (gameId == null) return false
-        val r = runCatching {
-            Class.forName("com.noryan.nebulos.core.smg2.Smg2Core").let { c ->
-                c.getMethod("isSmg2GameId", String::class.java).invoke(c.getField("INSTANCE").get(null), gameId) as? Boolean
-            }
-        }.getOrNull()
-        return r ?: (gameId.uppercase() == "SB4E01")
-    }
 
-    /** Super Mario Galaxy (revision 0: RMGE01 / RMGP01 / RMGJ01; Nebula core), recognised by the Wii disc's game ID. */
-    fun isSuperMarioGalaxy(gameId: String?): Boolean {
-        if (gameId == null) return false
-        val r = runCatching {
-            Class.forName("com.noryan.nebulos.core.galaxy.GalaxyCore").let { c ->
-                c.getMethod("isGalaxyGameId", String::class.java).invoke(c.getField("INSTANCE").get(null), gameId) as? Boolean
-            }
-        }.getOrNull()
-        return r ?: (gameId.uppercase() in setOf("RMGE01", "RMGP01", "RMGJ01"))
-    }
 
-    /** Super Mario Sunshine (US revision 0: GMSE01; PC port core), recognised by the GameCube disc's game ID. */
-    fun isSuperMarioSunshine(gameId: String?): Boolean {
-        if (gameId == null) return false
-        val r = runCatching {
-            Class.forName("com.noryan.nebulos.core.sunshine.SunshineCore").let { c ->
-                c.getMethod("isSunshineGameId", String::class.java).invoke(c.getField("INSTANCE").get(null), gameId) as? Boolean
-            }
-        }.getOrNull()
-        return r ?: (gameId.uppercase() == "GMSE01")
-    }
 
     /** Metroid Prime 2: Echoes, the GameCube discs only (G2ME01 / G2MP01; PC port core), recognised by the disc's game ID. The Trilogy stays with PrimeHack. */
     fun isMetroidPrime2Echoes(gameId: String?): Boolean {
@@ -163,16 +118,6 @@ object GameSpecificCores {
     /** Ocarina of Time, Switch 2 (Longshot), recognised by title: only Switch 2 games are asked, so the N64 ROM stays with Ship of Harkinian. */
     fun isOcarinaSwitch2(title: String?): Boolean = title != null && Regex("ocarina\\W*of\\W*time", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    /** Ship of Harkinian runs only the N64 Ocarina of Time ROMs (recognised by title: an N64 ROM has no disc ID the scanner stores). */
-    fun isOcarinaOfTime(title: String?): Boolean {
-        if (title == null) return false
-        val r = runCatching {
-            Class.forName("com.noryan.nebulos.core.shipwright.ShipwrightCore").let { c ->
-                c.getMethod("isOcarinaOfTimeTitle", String::class.java).invoke(c.getField("INSTANCE").get(null), title) as? Boolean
-            }
-        }.getOrNull()
-        return r ?: OOT_TITLE.containsMatchIn(title)
-    }
 
     /** 2 Ship 2 Harkinian runs only the N64 Majora's Mask ROMs (recognised by title, like Ocarina of Time). */
     fun isMajorasMask(title: String?): Boolean {
@@ -212,26 +157,14 @@ object GameSpecificCores {
     /** The Legend of Zelda (NES; zelda1 core): the first game's own title only (not Zelda II or other consoles' subtitled games); the ROM is checked when the game starts. */
     fun isOriginalZelda(title: String?): Boolean = title != null && Regex("^\\s*(the\\s+)?legend\\s+of\\s+zelda(,\\s*the)?\\s*([(\\[].*)?$", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    /** Zelda II: The Adventure of Link (NES; zelda2 core), recognised by title; the ROM is checked when the game starts. */
-    fun isZelda2(title: String?): Boolean = title != null && Regex("zelda\\W*(ii|2)\\b|zelda\\b.*\\badventure\\W+of\\W+link", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** Super Mario Bros. (NES; smb1 core): the first game's own title only (not 2, 3, Deluxe or Wonder); the ROM is checked when the game starts. */
     fun isOriginalMarioBros(title: String?): Boolean = title != null && Regex("^\\s*super\\s+mario\\s+bros\\.?\\s*([(\\[].*)?$", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    /** New Super Mario Bros. U Deluxe (Switch; the 32-bit native port, nsmbu core), recognised by title (not the Wii U New Super Mario Bros. U). */
-    fun isNsmbuDeluxe(title: String?): Boolean = title != null && Regex("mario\\W*bros\\W*u\\W*deluxe", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    /** Metroid: Other M (Wii; the native port, otherm core), recognised by title; the disc is checked when its files are unpacked. */
-    fun isMetroidOtherM(title: String?): Boolean = title != null && Regex("metroid\\W+other\\W*m\\b", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    /** The Legend of Zelda: Phantom Hourglass (DS; the native recompilation, ph core), recognised by title; the ROM's SHA-1 is checked when the game starts. */
-    fun isPhantomHourglass(title: String?): Boolean = title != null && Regex("phantom\\W*hourglass", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    /** The Legend of Zelda: Spirit Tracks (DS; the native recompilation, st core), recognised by title; the ROM's SHA-1 is checked when the game starts. */
-    fun isSpiritTracks(title: String?): Boolean = title != null && Regex("spirit\\W*tracks", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    /** Oracle of Ages / Oracle of Seasons (Game Boy Color; the native port, oracles core), recognised by title; the ROM's SHA-1 is checked when a game starts. */
-    fun isOracleGame(title: String?): Boolean = title != null && Regex("oracle\\W+of\\W+(ages|seasons)", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** The Legend of Zelda: The Minish Cap (GBA; tmc core), recognised by title; the ROM's SHA-1 is checked when the game starts. */
     fun isMinishCap(title: String?): Boolean = title != null && Regex("minish\\W*cap", RegexOption.IGNORE_CASE).containsMatchIn(title)
@@ -270,7 +203,6 @@ object GameSpecificCores {
     /** The Legend of Zelda: Link's Awakening (Switch remake; the native runtime core claims it by title). */
     fun isLinksAwakening(title: String?): Boolean = title != null && Regex("link.?s\\W*awakening", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
-    fun isSuperMario3dWorld(title: String?): Boolean = title != null && Regex("3d\\W*world|bowser", RegexOption.IGNORE_CASE).containsMatchIn(title)
     /** Metroid Prime Remastered: also under the plain name "Metroid Prime" (asked only about Switch games, so no GameCube disc gets here). */
     fun isPrimeRemastered(title: String?): Boolean = title != null && Regex("metroid\\W*prime(\\W*remaster|\\s*([(\\[].*)?$)", RegexOption.IGNORE_CASE).containsMatchIn(title)
     fun isMetroidPrime4(title: String?): Boolean = title != null && Regex("metroid\\W*prime\\W*4", RegexOption.IGNORE_CASE).containsMatchIn(title)
@@ -280,7 +212,7 @@ object GameSpecificCores {
     fun isTotk(title: String?): Boolean = title != null && Regex("tears\\s*of\\s*the\\s*kingdom", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** Cores that run a game as a native port / recompilation instead of emulating the console (their games are tinted cyan in the list). */
-    private val NATIVE_PORTS = setOf("smg2", "darkcloud", "darkchronicle", "ico", "smo", "jak", "sotc", "botw", "totk", "wwhd", "shipwright", "twoship", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "zelda2")
+    private val NATIVE_PORTS = setOf("darkchronicle", "ico", "smo", "jak", "sotc", "botw", "totk", "wwhd", "twoship", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "las", "eow", "zelda3", "supermetroid", "smw", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "mpr", "tmc")
     fun isNativePort(coreId: String) = coreId in NATIVE_PORTS
 
     fun isGameSpecific(coreId: String) = coreId in matchers || coreId in titleMatchers

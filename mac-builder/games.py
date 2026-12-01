@@ -11,7 +11,6 @@ GAMES = {
     "Super Mario Odyssey.xci": ("SWITCH", "smo", "data"),
     "Metroid - Dread.xci": ("SWITCH", "dread", "data"),
     "Super Mario Bros Wonder.xci": ("SWITCH", "wonder", "data"),
-    "Super Mario 3D World + Bowser's Fury.xci": ("SWITCH", "sm3dw", "data"),
     "The Legend of Zelda - Link's Awakening.xci": ("SWITCH", "las", "data"),
     "The Legend of Zelda - Skyward Sword.xci": ("SWITCH", "sshd", "data"),
     "The Legend of Zelda - Echoes of Wisdom.xci": ("SWITCH", "eow", "data"),
@@ -22,14 +21,10 @@ GAMES = {
     "The Legend of Zelda - Ocarina of Time.nup": ("SWITCH2", "longshot", "data"),
     "The Legend of Zelda - Twilight Princess.wua": ("WIIU", "tphd", "data"),
     "The Legend of Zelda - The Wind Waker.wua": ("WIIU", "wwhd", "import"),
-    "Super Mario Galaxy 2.rvz": ("WII", "smg2", "data"),
-    "Super Mario Galaxy.rvz": ("WII", "galaxy", "import"),
-    "Metroid - Other M.rvz": ("WII", "otherm", "data"),
     "Jak and Daxter The Precursor Legacy.iso": ("PS2", "jak", "data"),
     "Jak II.iso": ("PS2", "jak", "data"),
     "Jak 3.iso": ("PS2", "jak", "data"),
     "Super Mario 64.z64": ("N64", "sm64", "import"),
-    "The Legend of Zelda - Ocarina of Time.z64": ("N64", "shipwright", "import"),
     "The Legend of Zelda - Majora's Mask.z64": ("N64", "twoship", "import"),
     "The Legend of Zelda - A Link to the Past.sfc": ("SNES", "zelda3", "import"),
     "Super Mario World.sfc": ("SNES", "smw", "import"),
@@ -39,15 +34,25 @@ GAMES = {
     "Metroid - Zero Mission.gba": ("GBA", "mzm", "rom"),
     "Metroid - Fusion.gba": ("GBA", "mfusion", "rom"),
     "The Legend of Zelda - The Minish Cap.gba": ("GBA", "tmc", "rom"),
+    "Metroid Prime 2 - Echoes.ciso": ("GAMECUBE", "echoes", "rom"),
+    "Metroid Prime 3 - Corruption.rvz": ("WII", "corruption", "rom"),
+    "Metroid - Samus Returns.cci": ("N3DS", "msr", "rom"),
+    "The Legend of Zelda - A Link Between Worlds.cci": ("N3DS", "albw", "rom"),
+}
+
+# Games cut from the app on 2026-12-01 (their cores are in the git tag pre-scope-cut-2026-12-01 and the backup folder
+# _backup_removed_cores_2026-12-01). Move a line back into GAMES to bring a game back.
+REMOVED_GAMES = {
+    "Super Mario 3D World + Bowser's Fury.xci": ("SWITCH", "sm3dw", "data"),
+    "Super Mario Galaxy 2.rvz": ("WII", "smg2", "data"),
+    "Super Mario Galaxy.rvz": ("WII", "galaxy", "import"),
+    "Metroid - Other M.rvz": ("WII", "otherm", "data"),
+    "The Legend of Zelda - Ocarina of Time.z64": ("N64", "shipwright", "import"),
     "The Legend of Zelda - Oracle of Ages.gbc": ("GBC", "oracles", "rom"),
     "The Legend of Zelda - Oracle of Seasons.gbc": ("GBC", "oracles", "rom"),
     "The Legend of Zelda - Phantom Hourglass.nds": ("NDS", "ph", "rom"),
     "The Legend of Zelda - Spirit Tracks.nds": ("NDS", "st", "rom"),
-    "Metroid Prime 2 - Echoes.ciso": ("GAMECUBE", "echoes", "rom"),
-    "Metroid Prime 3 - Corruption.rvz": ("WII", "corruption", "rom"),
     "Super Mario Sunshine.ciso": ("GAMECUBE", "sunshine", "rom"),
-    "Metroid - Samus Returns.cci": ("N3DS", "msr", "rom"),
-    "The Legend of Zelda - A Link Between Worlds.cci": ("N3DS", "albw", "rom"),
 }
 
 

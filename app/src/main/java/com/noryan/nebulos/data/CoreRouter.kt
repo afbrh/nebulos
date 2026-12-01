@@ -59,14 +59,12 @@ object CoreRouter {
 
     /**
      * Automatic choice: a game-specific core whose game this is (by disc ID or title) wins, then
-     * PrimeHack for Metroid Prime titles, then the general core. [gameId] is the 6-char disc ID read by the scanner (null = unknown).
+     * then the general core. [gameId] is the 6-char disc ID read by the scanner (null = unknown).
      */
     fun autoChoice(sys: System, title: String, c: List<CoreChoice> = candidates(sys), gameId: String? = null): CoreChoice? {
         if (c.isEmpty()) return null
         c.firstOrNull { GameSpecificCores.claims(it.core.id, gameId, title) }?.let { return it }
-        if (CoreSetup.isPrimeTitle(title)) c.firstOrNull { it.core.id == "primehack" }?.let { return it }
-        // PrimeHack only auto-runs Metroid Prime; Wind Waker HD only that game; everything else prefers the general core.
-        // With no general core for a system, a game that no one-game core claims has no automatic core (a PrimeHack override still works).
-        return c.firstOrNull { it.core.id != "primehack" && !GameSpecificCores.isGameSpecific(it.core.id) }
+        // A one-game core only auto-runs its own game. With no general core for a system, a game that no one-game core claims has no automatic core.
+        return c.firstOrNull { !GameSpecificCores.isGameSpecific(it.core.id) }
     }
 }

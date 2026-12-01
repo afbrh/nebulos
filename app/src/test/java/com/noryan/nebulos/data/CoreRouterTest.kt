@@ -42,16 +42,6 @@ class CoreRouterTest {
         assertEquals("retroarch:nestopia", CoreRouter.autoChoice(System.NES, "Mario", CoreRouter.candidates(System.NES, cores))!!.id)
     }
 
-    // ---- GameCube: PrimeHack only auto-runs Metroid Prime ----
-    private val prime = Fake("primehack", "PrimeHack", setOf(System.GAMECUBE, System.WII))
-    private val gc = listOf(other, prime)
-
-    @Test fun otherDiscsKeepTheirRouting() {
-        val c = CoreRouter.candidates(System.GAMECUBE, gc)
-        assertEquals("dolphin", CoreRouter.autoChoice(System.GAMECUBE, "Super Mario Sunshine", c, "GMSE01")!!.id)
-        assertEquals("dolphin", CoreRouter.autoChoice(System.GAMECUBE, "Unknown Game", c, null)!!.id)
-        assertEquals("primehack", CoreRouter.autoChoice(System.GAMECUBE, "Metroid Prime", c, "GM8E01")!!.id)
-    }
 
     // ---- Wind Waker HD -> wwhd core (routing by title; a .wua has no cheap disc ID) ----
     private val cemu = Fake("cemu", "Cemu", setOf(System.WIIU))
@@ -71,22 +61,20 @@ class CoreRouterTest {
         assertEquals("cemu", CoreRouter.choose(System.WIIU, "Mario Kart 8", null, "wwhd", null, wiiu)!!.id)
     }
 
-    // ---- N64: Ocarina of Time -> shipwright (Ship of Harkinian), Majora's Mask -> twoship (2 Ship 2 Harkinian), everything else stays on Mupen64Plus-Next ----
+    // ---- N64: Majora's Mask -> twoship (2 Ship 2 Harkinian), everything else stays on Mupen64Plus-Next ----
     private val n64Libretro = Fake("retroarch", "Libretro cores", setOf(System.N64), listOf(sub("mupen64plus_next", "Mupen64Plus-Next", System.N64)))
-    private val shipwright = Fake("shipwright", "Ship of Harkinian (Ocarina of Time)", setOf(System.N64))
     private val twoship = Fake("twoship", "2 Ship 2 Harkinian (Majora's Mask)", setOf(System.N64))
-    private val n64 = listOf(n64Libretro, shipwright, twoship)
+    private val n64 = listOf(n64Libretro, twoship)
 
-    @Test fun n64OcarinaOfTimeRoutesToShipwright() {
+    @Test fun n64MajorasMaskRoutesToTwoship() {
         val c = CoreRouter.candidates(System.N64, n64)
         assertEquals("twoship", CoreRouter.autoChoice(System.N64, "The Legend of Zelda - Majora's Mask", c)!!.id)
-        assertEquals("shipwright", CoreRouter.autoChoice(System.N64, "The Legend of Zelda - Ocarina of Time", c)!!.id)
+        assertEquals("retroarch:mupen64plus_next", CoreRouter.autoChoice(System.N64, "The Legend of Zelda - Ocarina of Time", c)!!.id)
         assertEquals("retroarch:mupen64plus_next", CoreRouter.autoChoice(System.N64, "Super Mario 64", c)!!.id)
         // the native port only offers its own game; Mupen64Plus-Next stays selectable for it
-        assertEquals(listOf("retroarch:mupen64plus_next", "shipwright"), CoreRouter.candidatesFor(System.N64, null, n64, "Ocarina of Time").map { it.id })
         assertEquals(listOf("retroarch:mupen64plus_next", "twoship"), CoreRouter.candidatesFor(System.N64, null, n64, "Majora's Mask").map { it.id })
         assertEquals(listOf("retroarch:mupen64plus_next"), CoreRouter.candidatesFor(System.N64, null, n64, "GoldenEye 007").map { it.id })
-        assertEquals("retroarch:mupen64plus_next", CoreRouter.choose(System.N64, "Ocarina of Time", null, "retroarch:mupen64plus_next", null, n64)!!.id)
+        assertEquals("retroarch:mupen64plus_next", CoreRouter.choose(System.N64, "Majora's Mask", null, "retroarch:mupen64plus_next", null, n64)!!.id)
     }
 
     // ---- Jak and Daxter -> OpenGOAL (routing by PS2 disc serial) ----
@@ -127,38 +115,8 @@ class CoreRouterTest {
         assertNull(CoreRouter.choose(System.SWITCH, "Some Other Game", null, "eden", null, switch))
     }
 
-    @Test fun primeHackNeverRunsAnotherGameOnItsOwn() {
-        val ph = listOf(prime)
-        assertEquals("primehack", CoreRouter.choose(System.GAMECUBE, "Metroid Prime", "GM8E01", null, null, ph)!!.id)
-        assertNull(CoreRouter.choose(System.GAMECUBE, "Unknown Game", "GXXE01", null, null, ph))
-        assertEquals("primehack", CoreRouter.choose(System.GAMECUBE, "Unknown Game", "GXXE01", "primehack", null, ph)!!.id)   // picked by hand
-    }
-
-    @Test fun phantomHourglassGoesToItsPortAndAnotherDsCoreStaysSelectable() {
-        val ds = listOf(Fake("dsemu", "A general DS core", setOf(System.NDS)), Fake("ph", "PH Recomp", setOf(System.NDS)))
-        val title = "The Legend of Zelda - Phantom Hourglass"
-        assertEquals("ph", CoreRouter.choose(System.NDS, title, null, null, null, ds)!!.id)
-        assertEquals("dsemu", CoreRouter.choose(System.NDS, title, null, "dsemu", null, ds)!!.id)
-        assertEquals("dsemu", CoreRouter.choose(System.NDS, "Spirit Tracks", null, "ph", null, ds)!!.id)
-    }
-
-    @Test fun theTwoDsZeldaPortsEachClaimTheirOwnGame() {
-        val ds = listOf(Fake("ph", "PH Recomp", setOf(System.NDS)), Fake("st", "ST Recomp", setOf(System.NDS)))
-        assertEquals("st", CoreRouter.choose(System.NDS, "The Legend of Zelda - Spirit Tracks", null, null, null, ds)!!.id)
-        assertEquals("ph", CoreRouter.choose(System.NDS, "The Legend of Zelda - Phantom Hourglass", null, null, null, ds)!!.id)
-        assertNull(CoreRouter.choose(System.NDS, "Some Other DS Game", null, null, null, ds))
-    }
-
-    @Test fun bothOracleGamesGoToTheirPort() {
-        val gbc = listOf(Fake("oracles", "Oracles", setOf(System.GBC)))
-        assertEquals("oracles", CoreRouter.choose(System.GBC, "The Legend of Zelda - Oracle of Ages", null, null, null, gbc)!!.id)
-        assertEquals("oracles", CoreRouter.choose(System.GBC, "The Legend of Zelda - Oracle of Seasons", null, null, null, gbc)!!.id)
-        assertNull(CoreRouter.choose(System.GBC, "Some Other Game Boy Game", null, null, null, gbc))
-    }
-
-    @Test fun theTwoOcarinasOfTimeGoToTheirOwnPorts() {
-        val cores = listOf(Fake("shipwright", "Ship of Harkinian", setOf(System.N64)), Fake("longshot", "Longshot", setOf(System.SWITCH2)))
-        assertEquals("shipwright", CoreRouter.choose(System.N64, "The Legend of Zelda - Ocarina of Time", null, null, null, cores)!!.id)
+    @Test fun ocarinaOfTimeOnSwitch2GoesToLongshot() {
+        val cores = listOf(Fake("longshot", "Longshot", setOf(System.SWITCH2)))
         assertEquals("longshot", CoreRouter.choose(System.SWITCH2, "The Legend of Zelda - Ocarina of Time", null, null, null, cores)!!.id)
     }
 
@@ -169,10 +127,10 @@ class CoreRouterTest {
     }
 
     @Test fun onlyTheUsaPrime3DiscGoesToItsRecomp() {
-        val wii = listOf(Fake("primehack", "PrimeHack", setOf(System.WII)), Fake("corruption", "Prime 3 recomp", setOf(System.WII)))
+        val wii = listOf(Fake("corruption", "Prime 3 recomp", setOf(System.WII)))
         assertEquals("corruption", CoreRouter.choose(System.WII, "Metroid Prime 3 - Corruption", "RM3E01", null, null, wii)!!.id)
-        assertEquals("primehack", CoreRouter.choose(System.WII, "Metroid Prime Trilogy", "R3ME01", null, null, wii)!!.id)
-        assertEquals("primehack", CoreRouter.choose(System.WII, "Metroid Prime 3 - Corruption", "RM3P01", null, null, wii)!!.id)
+        assertNull(CoreRouter.choose(System.WII, "Metroid Prime Trilogy", "R3ME01", null, null, wii))
+        assertNull(CoreRouter.choose(System.WII, "Metroid Prime 3 - Corruption", "RM3P01", null, null, wii))
     }
 
     @Test fun primeRemasteredAndPrime4EachGoToTheirOwnPort() {
@@ -190,13 +148,5 @@ class CoreRouterTest {
         val gba = listOf(Fake("tmc", "Minish Cap", setOf(System.GBA)))
         assertEquals("tmc", CoreRouter.choose(System.GBA, "The Legend of Zelda - The Minish Cap", null, null, null, gba)!!.id)
         assertNull(CoreRouter.choose(System.GBA, "Metroid Fusion", null, null, null, gba))
-    }
-
-    @Test fun eachZeldaOnNesGoesToItsOwnCore() {
-        val nes = listOf(Fake("zelda1", "Zelda", setOf(System.NES)), Fake("zelda2", "Zelda II", setOf(System.NES)))
-        assertEquals("zelda1", CoreRouter.choose(System.NES, "The Legend of Zelda", null, null, null, nes)!!.id)
-        assertEquals("zelda2", CoreRouter.choose(System.NES, "The Legend of Zelda II - The Adventure of Link", null, null, null, nes)!!.id)
-        assertEquals("zelda2", CoreRouter.choose(System.NES, "Zelda II - The Adventure of Link (USA)", null, null, null, nes)!!.id)
-        assertNull(CoreRouter.choose(System.NES, "Super Mario Bros. 3", null, null, null, nes))
     }
 }

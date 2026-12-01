@@ -19,6 +19,11 @@ app/build.gradle.kts read the same property; `app/src/noWatermelon` supplies a s
 | jak-android-src | open-goal/jak-project 4172dfe7 + local branch `android-port` (never pushed; origin is upstream) | the branch itself (`git log android-port`); `core-jak/native/build.sh` builds it | Android arm64 port (GLES 3.2 renderer, AAudio, NDK 27) + Nebulos embed layer (`game/nebulos_embed.cpp`). See `core-jak/README-jak.md`. |
 | wwhd-src | Nycolazs/WindWakerHD-Android-Plus tag v1.11.1 | `core-wwhd/patches` | One CMake fix for Mac hosts. LLVM 20.1.8 built at `../wwhd-llvm/install`. JNI symbols match (48/48). |
 
+> **Scope cut 2026-12-01.** The app now covers 30 games. These cores were removed from the app (code in git tag
+> `pre-scope-cut-2026-12-01` and `~/Desktop/claude/_backup_removed_cores_2026-12-01/`; their rows below still describe the sources, which
+> stay beside this repo): sm3dw, galaxy, smg2, sunshine, otherm, shipwright (Ocarina of Time N64), oracles, ph, st, darkcloud, primehack,
+> zelda2, nsmbu. Restoring: see the backup folder's README-restore.md.
+
 ## Things that only showed up when the engines ran together on the device (2026-11-08)
 
 - The Eden, ARMSX2, Dolphin, RetroArch, Lichii, Azahar and WatermelonDS cores were removed on 2026-11-29. Notes below that compare with Eden describe where code came from.

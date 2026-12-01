@@ -65,8 +65,6 @@ android {
         // -Pnebulos.base: the app as it may be downloaded. Libraries made from the user's own game are left out; the Mac builder
         // adds them (mac-builder/nebulos_builder.py apk).
         if (project.hasProperty("nebulos.base")) jniLibs.excludes += "**/libtphd_main.so"
-        // Programs shipped as native libraries (:core-otherm's compiler and translator): packed exactly as built.
-        jniLibs.keepDebugSymbols += "**/libotm_*.so"
         jniLibs.pickFirsts += listOf(
             "lib/arm64-v8a/libhook_impl.so", "lib/arm64-v8a/libmain_hook.so",
             "lib/arm64-v8a/libgsl_alloc_hook.so", "lib/arm64-v8a/libfile_redirect_hook.so",
@@ -82,9 +80,9 @@ dependencies {
     implementation(project(":nebulos-api"))
     // Core modules are optional at build time: each is linked in only if its module exists in settings.gradle.kts.
     // CoreBootstrap.kt finds and registers them reflectively, so nothing here is referenced from code directly.
-    // Override with -Pnebulos.cores=none or -Pnebulos.cores=primehack,ph to link a subset (e.g. while a core is mid-work).
+    // Override with -Pnebulos.cores=none or -Pnebulos.cores=smo,tphd to link a subset (e.g. while a core is mid-work).
     val wanted = (findProperty("nebulos.cores") as String?)?.split(",")?.map { it.trim() }
-    listOf("primehack", "shipwright", "twoship", "wwhd", "jak", "sotc", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "zelda2").forEach { id ->
+    listOf("twoship", "wwhd", "jak", "sotc", "botw", "totk", "darkchronicle", "ico", "smo", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "las", "eow", "zelda3", "supermetroid", "smw", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "mpr", "tmc").forEach { id ->
         if ((wanted == null || id in wanted) && rootProject.findProject(":core-$id") != null) implementation(project(":core-$id"))
     }
 
@@ -111,7 +109,9 @@ dependencies {
             "androidx.compose.material:material-icons-core:1.7.8", "androidx.activity:activity:1.13.0", "androidx.activity:activity-ktx:1.13.0",
             "androidx.activity:activity-compose:1.13.0", "androidx.window:window:1.5.1", "androidx.window:window-core:1.5.1",
             "androidx.tracing:tracing:1.3.0", "androidx.documentfile:documentfile:1.1.0", "androidx.swiperefreshlayout:swiperefreshlayout:1.2.0",
-            "androidx.exifinterface:exifinterface:1.4.2", "androidx.annotation:annotation-experimental:1.5.1").forEach { implementation(it) }
+            "androidx.exifinterface:exifinterface:1.4.2", "androidx.annotation:annotation-experimental:1.5.1",
+            // what the app shipped while another core (removed 2026-12-01) also asked for them; 2 Ship's older request alone is not in the offline cache
+            "androidx.appcompat:appcompat:1.7.1", "androidx.constraintlayout:constraintlayout-core:1.1.1").forEach { implementation(it) }
     }
 }
 
