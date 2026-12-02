@@ -12,13 +12,15 @@ TARGETS = {
     "smg2": [("internal", "native-dumps/SB4E01")],
     "sm64": [("internal", "native-dumps/sm64")],
     "shipwright": [("internal", "native-dumps/shipwright")],
+    "zelda3": [("internal", "native-dumps/zelda3")],
+    "smw": [("internal", "native-dumps/smw")],
     "twoship": [("internal", "native-dumps/twoship")],
     "tphd": [("card", "Nebulos-gamedata/000500001019e500_v81")],
     # the unpacked disc (the card), and the game library built from it (the app takes it in from the staged folder)
     "otherm": [("card", "Nebulos-gamedata/R3OE01"), ("internal", "staged/otherm")],
 }
 # free space the Mac needs while preparing (GB); 30 when not listed
-NEEDS_GB = {"sm64": 1, "shipwright": 1, "twoship": 1}
+NEEDS_GB = {"zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1}
 TPHD_ID = "000500001019e500_v81"
 
 
@@ -284,3 +286,29 @@ def _prepare_twoship(rom, ctx, log):
     files, size = _stage_archive(ctx, "twoship", out, "mm.o2r")
     shutil.rmtree(build, ignore_errors=True)
     return dict(files=files, bytes=size)
+
+
+def _prepare_snes(core, dat, rom, ctx):
+    tool = Path(ctx["work"]) / "tools/snes_assets/snes_assets"
+    if not tool.is_file():
+        raise SystemExit("error: run build_extractors.sh first (snes_assets)")
+    out = Path(ctx["stage"]) / "internal/native-dumps" / core
+    out.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([str(tool), core, str(rom), str(out / dat)], capture_output=True, text=True)
+    if r.returncode or not (out / dat).is_file():
+        shutil.rmtree(out, ignore_errors=True)
+        raise SystemExit("error: " + (r.stderr or r.stdout).strip()[-300:])
+    (out / ".assets-version").write_text("1")      # the builder version the app compares with (Zelda3Files / SmwFiles BUILDER_VERSION)
+    (out / ".ready").write_text("1")
+    files, size = _count(out)
+    return dict(files=files, bytes=size)
+
+
+def _prepare_zelda3(rom, ctx, log):
+    """A Link to the Past (snesrev/zelda3): zelda3_assets.dat, made by the app's own Kotlin builder run on a Mac JVM (0.2 s)."""
+    return _prepare_snes("zelda3", "zelda3_assets.dat", rom, ctx)
+
+
+def _prepare_smw(rom, ctx, log):
+    """Super Mario World: smw_assets.dat, the same way."""
+    return _prepare_snes("smw", "smw_assets.dat", rom, ctx)

@@ -19,7 +19,17 @@ object SmwFiles {
     fun dataDir(ctx: Context): File = File(ctx.filesDir, "smw").also { it.mkdirs() }
     private fun stamp(ctx: Context) = File(dataDir(ctx), ".assets-version")
 
-    fun hasAssets(ctx: Context) = File(dataDir(ctx), ASSETS_FILE).length() > 0 && stamp(ctx).takeIf { it.isFile }?.readText() == BUILDER_VERSION
+    private fun current(ctx: Context) = File(dataDir(ctx), ASSETS_FILE).length() > 0 && stamp(ctx).takeIf { it.isFile }?.readText() == BUILDER_VERSION
+
+    /** The game data counts when it is there for this builder version: built on the device, or the Mac's (`native-dumps/smw`, linked in place). */
+    fun hasAssets(ctx: Context): Boolean {
+        if (current(ctx)) return true
+        if (com.noryan.nebulos.api.ExternalData.note(ctx, "smw", ".assets-version") != BUILDER_VERSION) return false
+        File(dataDir(ctx), ASSETS_FILE).delete()      // stale: the Mac's is for this version
+        if (com.noryan.nebulos.api.ExternalData.link(ctx, "smw", dataDir(ctx), listOf(ASSETS_FILE)).isEmpty()) return false
+        stamp(ctx).writeText(BUILDER_VERSION)
+        return current(ctx)
+    }
 
     /** Puts the default settings in place; an existing file (the user's changes) is kept. */
     fun ensureSettings(ctx: Context) {
