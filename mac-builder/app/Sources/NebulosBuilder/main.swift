@@ -141,6 +141,10 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let log = NSTextView()
     let progress = NSProgressIndicator()
     let summary = NSTextField(wrappingLabelWithString: "")
+    let copyBar = NSProgressIndicator()
+    let copyLabel = NSTextField(labelWithString: "")
+    var sampleTime = Date(), sampleBytes: Int64 = 0, sampleLabel = "", speed = 0.0
+    var jobsDone = 0.0, jobsTotal = 1.0
     let checkButton = NSButton(title: "Scan folder", target: nil, action: nil)
     let syncButton = NSButton(title: "Install / Sync to device", target: nil, action: nil)
     let stopButton = NSButton(title: "Stop", target: nil, action: nil)
@@ -224,6 +228,13 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         progress.maxValue = 1
         progress.style = .bar
         summary.textColor = .secondaryLabelColor
+        copyBar.isIndeterminate = false
+        copyBar.minValue = 0
+        copyBar.maxValue = 1
+        copyBar.style = .bar
+        copyLabel.textColor = .secondaryLabelColor
+        copyLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        copyLabel.lineBreakMode = .byTruncatingMiddle
 
         log.isEditable = false
         log.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -233,12 +244,12 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         logScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
         log.autoresizingMask = [.width]
 
-        let stack = NSStackView(views: [rows, devRow, deviceInfo, tableScroll, forceBox, buttons, progress, summary, logScroll])
+        let stack = NSStackView(views: [rows, devRow, deviceInfo, tableScroll, forceBox, buttons, progress, copyBar, copyLabel, summary, logScroll])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-        for v in [tableScroll, logScroll, progress, rows, devRow] { v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32).isActive = true }
+        for v in [tableScroll, logScroll, progress, copyBar, rows, devRow] { v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32).isActive = true }
         window.contentView = stack
         window.makeKeyAndOrderFront(nil)
         updateLabels()
@@ -410,9 +421,32 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
                 self.status[p[1]] = p.count > 3 && p[3] == "removed" ? "removed" : (text[p[2]] ?? p[2])
                 self.table.reloadData()
             } else if p.count >= 3, p[0] == "@@progress", let a = Double(p[1]), let b = Double(p[2]), b > 0 {
+                self.jobsDone = a; self.jobsTotal = b
                 self.progress.doubleValue = a / b
+            } else if p.count >= 3, p[0] == "@@copy", let done = Int64(p[1]), let total = Int64(p[2]), total > 0 {
+                self.showCopy(done: done, total: total, label: p.count > 3 ? p[3] : "")
             }
-        }, after: { _ in self.check() })
+        }, after: { _ in self.copyBar.doubleValue = 0; self.copyLabel.stringValue = ""; self.check() })
+    }
+
+    /// One progress line from a copy: the bar, the speed (smoothed over the last samples) and the time left.
+    func showCopy(done: Int64, total: Int64, label: String) {
+        let now = Date()
+        if label != sampleLabel || done < sampleBytes { sampleLabel = label; sampleBytes = done; sampleTime = now; speed = 0 }
+        else if now.timeIntervalSince(sampleTime) >= 2 {
+            let inst = Double(done - sampleBytes) / now.timeIntervalSince(sampleTime)
+            speed = speed == 0 ? inst : speed * 0.6 + inst * 0.4
+            sampleBytes = done; sampleTime = now
+        }
+        let frac = Double(done) / Double(total)
+        copyBar.doubleValue = frac
+        progress.doubleValue = min(1, (jobsDone + frac) / jobsTotal)
+        var t = "\(label): \(sizeText(done)) of \(sizeText(total))"
+        if speed > 0 {
+            let left = Double(total - done) / speed
+            t += String(format: "   %.1f MB/s   %@ left", speed / 1048576, left >= 90 ? "\(Int(left / 60 + 0.5)) min" : "\(Int(left)) s")
+        }
+        copyLabel.stringValue = t
     }
 
     @objc func stop() {

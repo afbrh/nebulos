@@ -126,9 +126,10 @@ def cmd_scan(a):
 def builder(serial, *args, env_extra=None):
     """Runs one builder command; its output goes straight to the log. Returns the exit code."""
     cmd = [sys.executable, "-u", str(BUILDER)] + (["--serial", serial] if serial else []) + ["--package", PACKAGE] + [str(x) for x in args]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    env = dict(os.environ, **(env_extra or {}))
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     for line in p.stdout:
-        out("  " + line.rstrip())
+        out(line.rstrip() if line.startswith("@@") else "  " + line.rstrip())
     return p.wait()
 
 
@@ -265,7 +266,7 @@ def cmd_sync(a):
             steps = [["jak-prepare", "--roms", roms, "--apk", a.apk, k], ["jak-push", k], ["jak-clean", k]]
         bad = False
         for s in steps:
-            if builder(serial, *s):
+            if builder(serial, *s, env_extra={"NEBULOS_LABEL": r["title"]}):
                 bad = True
                 break
         if bad:

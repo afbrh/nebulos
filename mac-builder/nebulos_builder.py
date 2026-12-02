@@ -228,6 +228,29 @@ def adb(serial, *args, capture=False, check=True):
     return (r.stdout or "").strip() if capture else ""
 
 
+def push_progress(serial, local, remote, label):
+    """adb push with a progress line every two seconds for the Mac app: `@@copy <bytes done> <bytes total> <label>` (the size at the far end is read back)."""
+    label = os.environ.get("NEBULOS_LABEL") or label
+    local = Path(str(local).removesuffix("/."))
+    total = local.stat().st_size if local.is_file() else sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
+    src = str(local) + ("/." if local.is_dir() else "")
+    cmd = [ADB] + (["-s", serial] if serial else []) + ["push", src, remote]
+    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    print(f"@@copy 0 {total} {label}", flush=True)
+    while True:
+        try:
+            p.wait(timeout=2)
+            break
+        except subprocess.TimeoutExpired:
+            out = shell(serial, f"du -sk '{remote}' 2>/dev/null | cut -f1", check=False)
+            if out.strip().isdigit():
+                print(f"@@copy {min(int(out) * 1024, total)} {total} {label}", flush=True)
+    err = p.stderr.read()
+    if p.returncode:
+        die(f"adb push failed: {err.strip()[:300]}")
+    print(f"@@copy {total} {total} {label}", flush=True)
+
+
 def shell(serial, command, check=True):
     return adb(serial, "shell", command, capture=True, check=check)
 
@@ -300,7 +323,7 @@ def cmd_push(a):
         log(f"copying {g}: {size / 1e9:.2f} GB to {where} storage ...")
         t = time.time()
         make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
-        adb(a.serial, "push", f"{local}/.", remote, capture=True)
+        push_progress(a.serial, local, remote, f"{local.parent.name if local.name in ('internal','card') else local.name}")
         log(f"  done in {time.time() - t:.0f} s")
     listing = WORK / "nebulos-library.json"
     listing.write_text(json.dumps(library(a.serial, [g for g in GAMES if g in json.loads((WORK / 'prepared.json').read_text())]), indent=1))
@@ -331,7 +354,7 @@ def cmd_romcopy(a):
     for name, core in todo:
         src = Path(a.roms) / name
         log(f"copying {name} ({src.stat().st_size / 1e6:.0f} MB) for {core} ...")
-        adb(a.serial, "push", src, f"{hidden_dir(internal, card)}/{name}", capture=True)
+        push_progress(a.serial, src, f"{hidden_dir(internal, card)}/{name}", name)
 
 
 def cmd_library(a):
@@ -496,7 +519,7 @@ def cmd_switch_push(a):
                 die(f"{core}: {size / 2**30:.0f} GB to copy, {free / 2**30:.0f} GB free")
             t = time.time()
             make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
-            adb(a.serial, "push", f"{local}/.", remote, capture=True)
+            push_progress(a.serial, local, remote, f"{local.parent.name if local.name in ('internal','card') else local.name}")
             log(f"copied {core} ({'card' if local == card_local else 'internal'}): {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
 
 
@@ -540,7 +563,7 @@ def cmd_extra_push(a):
             t = time.time()
             shell(a.serial, f"rm -rf '{remote}'", check=False)
             make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
-            adb(a.serial, "push", f"{local}/.", remote, capture=True)
+            push_progress(a.serial, local, remote, f"{local.parent.name if local.name in ('internal','card') else local.name}")
             log(f"copied {core} ({kind}): {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
 
 
@@ -616,7 +639,7 @@ def cmd_jak_push(a):
         size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
         t = time.time()
         make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
-        adb(a.serial, "push", f"{local}/.", remote, capture=True)
+        push_progress(a.serial, local, remote, f"{local.parent.name if local.name in ('internal','card') else local.name}")
         log(f"copied {g}: {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
 
 
@@ -652,7 +675,7 @@ def cmd_mp4_push(a):
     for local, remote in ((dump_local, remote_dump), (romfs_local, remote_romfs)):
         t = time.time()
         make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
-        adb(a.serial, "push", f"{local}/.", remote, capture=True)
+        push_progress(a.serial, local, remote, f"{local.parent.name if local.name in ('internal','card') else local.name}")
         log(f"copied {local.name}: {sum(p.stat().st_size for p in local.rglob('*') if p.is_file()) / 1e9:.2f} GB in {time.time() - t:.0f} s")
 
 
