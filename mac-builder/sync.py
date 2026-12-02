@@ -19,6 +19,7 @@ import games as registry
 import prep_jak
 import prep_switch
 import prep_extra
+import identify
 
 HERE = Path(__file__).resolve().parent
 BUILDER = HERE / "nebulos_builder.py"
@@ -28,6 +29,9 @@ SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
 ADB = str(SDK / "platform-tools/adb")
 PACKAGE = "com.noryan.nebulos"
 STATE = WORK / "sync-state.json"
+VIEW = WORK / "roms-view"          # links named as the builder knows the games, pointing at the user's real files
+HACTOOL = SOURCES / "hactool-src/hactool"
+WWHD = WORK / "tools/wwhd-extract"
 # data that the builder does not prepare yet: the game's data stays as it is on the device (its own scripts put it there)
 NOT_AUTOMATED = {"longshot": "Ocarina of Time (Switch 2)"}
 GAMECODE = {"albw", "msr"}      # the two 3DS games: libraries built on the Mac from the user's own game
@@ -42,29 +46,52 @@ def adb(serial, *args):
     return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
 
 
-def plan(roms):
-    """[(key, title, core, how, files)] for every game the builder knows. how: switch | mp4 | jak | rom | gamecode | manual."""
+def classify(name, core, canonical):
+    """(how, key) for a supported game."""
+    if core in prep_switch.SPECS and core != "mp4":
+        return "switch", core
+    if core == "mp4":
+        return "mp4", core
+    if core == "jak":
+        return "jak", next(k for k, v in prep_jak.GAMES.items() if v == canonical)
+    if core in prep_extra.TARGETS:
+        return "extra", core
+    if core in NOT_AUTOMATED:
+        return "manual", core
+    return "rom", canonical          # a private copy of the game (and, for the two 3DS games, the library made from it)
+
+
+def known_rows():
+    """Every game the builder knows, found or not (to take a game off the device whose file is no longer in the folder)."""
     rows = []
     for name, (system, core, kind) in registry.GAMES.items():
-        p = Path(roms) / name if roms else None
-        found = bool(p and p.is_file())
-        if core in prep_switch.SPECS and core != "mp4":
-            how, key = "switch", core
-        elif core == "mp4":
-            how, key = "mp4", core
-        elif core == "jak":
-            how = "jak"
-            key = next(k for k, v in prep_jak.GAMES.items() if v == name)
-        elif core in prep_extra.TARGETS:
-            how, key = "extra", core
-        elif core in NOT_AUTOMATED:
-            how, key = "manual", core
-        elif core in GAMECODE:
-            how, key = "rom", name          # a private copy of the game, and the library made from it
+        how, key = classify(name, core, name)
+        rows.append(dict(key=key, title=registry.title_of(name), core=core, how=how, file=name, found=False, supported=True, size=0, mtime=0))
+    return rows
+
+
+def plan(roms, keys=None):
+    """One row per game-like file in the folder, found by what is inside it (identify.py). A file a core runs is `supported`; any other is listed
+    greyed out (`how` is "none"). Also links every supported game into the view folder under the name the builder's steps use."""
+    identify.WWHD_EXTRACT = str(WWHD)
+    entries = identify.scan(roms, keys, str(HACTOOL), str(WORK / "identify-cache.json")) if roms else []
+    WORK.mkdir(parents=True, exist_ok=True)
+    seen = set()
+    rows = []
+    for e in entries:
+        canonical = e["canonical"]
+        if canonical and canonical not in seen:
+            seen.add(canonical)
+            how, key = classify(e["name"], e["core"], canonical)
+            rows.append(dict(key=key, title=registry.title_of(canonical), core=e["core"], how=how, file=canonical, name=e["name"], found=True, supported=True,
+                             size=e["size"], mtime=e["mtime"], system=e["system"]))
+            e["use"] = True
         else:
-            how, key = "rom", name
-        rows.append(dict(key=key, title=registry.title_of(name), core=core, how=how, file=name, found=found,
-                         size=p.stat().st_size if found else 0, mtime=int(p.stat().st_mtime) if found else 0))
+            note = "another copy of a game already listed" if canonical else "no core for this game yet"
+            rows.append(dict(key="x:" + e["path"], title=registry.title_of(e["name"]), core=None, how="none", file=e["name"], name=e["name"], found=True,
+                             supported=False, size=e["size"], mtime=e["mtime"], system=e["system"], note=note))
+    use = [dict(e, canonical=e["canonical"]) for e in entries if e.get("use")]
+    identify.make_view(use, VIEW)
     return rows
 
 
@@ -86,7 +113,14 @@ def cmd_devices(a):
 
 
 def cmd_scan(a):
-    print(json.dumps(plan(a.roms)))
+    rows = plan(a.roms, a.keys)
+    serial = a.serial or ""
+    mine = dict(state().get(serial, {})) if serial else {}
+    if serial:
+        adopt(serial, rows, mine)          # (not saved here)
+    for r in rows:
+        r["onDevice"] = r["key"] in mine
+    print(json.dumps(rows))
 
 
 def builder(serial, *args, env_extra=None):
@@ -139,15 +173,52 @@ def adopt(serial, rows, mine):
         return
     added = 0
     for r in rows:
-        if r["found"] and r["file"] in listed and r["key"] not in mine:
+        if r["found"] and r.get("supported", True) and r["file"] in listed and r["key"] not in mine:
             added += 1
             mine[r["key"]] = dict(size=r["size"], mtime=r["mtime"])
     if added:
         out(f"the device's game list already holds {added} of these games: they count as copied")
 
 
+def apk_stamp(apk):
+    st = Path(apk).stat()
+    return f"{st.st_size}:{int(st.st_mtime)}"
+
+
+def ensure_app(serial, apk):
+    """The app on the device is the one this builder carries: installed when it is missing or older (over the old one: saves and data stay)."""
+    _, installed, _ = adb(serial, "shell", "pm", "list", "packages", PACKAGE)
+    is_there = f"package:{PACKAGE}" in installed.split()
+    st = state()
+    mine = st.setdefault(serial, {})
+    if is_there and mine.get("_apk") == apk_stamp(apk):
+        return
+    if not Path(apk).is_file():
+        sys.exit("error: the Nebulos app file is not there: " + str(apk))
+    if not is_there:
+        mine.clear()                   # a fresh install holds nothing from before
+    code, text, _ = adb(serial, "shell", "ps -A -o NAME | grep -E '^com\\.noryan\\.nebulos:'")
+    if text:
+        sys.exit(f"error: a game is running on the device ({text.split()[0]}); close it first")
+    out("== installing Nebulos on the device ==")
+    code, o, e = adb(serial, "install", "-r", apk)
+    out(o or e)
+    if code or "Success" not in o:
+        sys.exit("error: the install failed" + (" (the app was signed with another key: it has to be removed first, which deletes its data; do that on the device yourself)" if "INCONSISTENT" in (o + e) else ""))
+    if not is_there:
+        adb(serial, "shell", "appops", "set", PACKAGE, "MANAGE_EXTERNAL_STORAGE", "allow")
+        out("  switched on All files access for Nebulos")
+    mine["_apk"] = apk_stamp(apk)
+    save_state(st)
+    adb(serial, "shell", "am", "start", "-n", f"{PACKAGE}/com.noryan.nebulos.MainActivity")
+
+
 def cmd_sync(a):
-    rows = [r for r in plan(a.roms) if r["found"]]
+    ensure_app(a.serial or "", a.apk)
+    allrows = plan(a.roms, a.keys)
+    roms = str(VIEW)           # the games' own names, linked to the user's files
+    rows = [r for r in allrows if r["found"] and r["supported"]]
+    chosen_all = {r["key"] for r in rows}
     if a.only is not None:
         want = set(a.only.split(","))
         rows = [r for r in rows if r["key"] in want]
@@ -157,7 +228,7 @@ def cmd_sync(a):
     serial = a.serial or ""
     st = state()
     mine = st.setdefault(serial, {})
-    adopt(serial, plan(a.roms), mine)
+    adopt(serial, allrows, mine)
     save_state(st)
     # the order: the big prepared ones first, then one call for the private copies
     jobs = [r for r in rows if r["how"] in ("switch", "mp4", "jak", "extra")]
@@ -185,13 +256,13 @@ def cmd_sync(a):
         core, k = r["core"], r["key"]
         keys = ["--keys", a.keys] if a.keys else []
         if r["how"] == "switch":
-            steps = [["switch-prepare", "--roms", a.roms, *keys, core], ["switch-push", core], ["switch-clean", core]]
+            steps = [["switch-prepare", "--roms", roms, *keys, core], ["switch-push", core], ["switch-clean", core]]
         elif r["how"] == "mp4":
-            steps = [["mp4-prepare", "--roms", a.roms, *keys], ["mp4-push"], ["switch-clean", "mp4"]]
+            steps = [["mp4-prepare", "--roms", roms, *keys], ["mp4-push"], ["switch-clean", "mp4"]]
         elif r["how"] == "extra":
-            steps = [["extra-prepare", "--roms", a.roms, core], ["extra-push", core], ["extra-clean", core]]
+            steps = [["extra-prepare", "--roms", roms, core], ["extra-push", core], ["extra-clean", core]]
         else:
-            steps = [["jak-prepare", "--roms", a.roms, "--apk", a.apk, k], ["jak-push", k], ["jak-clean", k]]
+            steps = [["jak-prepare", "--roms", roms, "--apk", a.apk, k], ["jak-push", k], ["jak-clean", k]]
         bad = False
         for s in steps:
             if builder(serial, *s):
@@ -215,7 +286,7 @@ def cmd_sync(a):
             out(f"@@job {r['key']} start")
         if todo:
             out("== games the app reads itself (a private copy on the device) ==")
-            bad = builder(serial, "romcopy", "--roms", a.roms, *sorted({r["core"] for r in todo}))
+            bad = builder(serial, "romcopy", "--roms", roms, *sorted({r["core"] for r in todo}))
             for r in todo:
                 if bad:
                     failed.append(r["title"])
@@ -230,6 +301,21 @@ def cmd_sync(a):
             out("== the two 3DS games: libraries built on this Mac ==")
             if builder(serial, "gamecode-push"):
                 out("  (not copied: build the two libraries first; see the README)")
+    if a.only is not None:
+        # sync: a game the device has but the choice no longer holds goes off the device (its saves stay)
+        keep = {r["key"] for r in selected}
+        gone = [r for r in known_rows() if r["key"] in mine and r["key"] not in keep and r["how"] != "manual"]
+        for r in gone:
+            out(f"@@job {r['key']} start")
+            out(f"== taking {r['title']} off the device ==")
+            core = r["key"] if r["how"] == "jak" else r["core"]
+            if builder(serial, "remove", "--how", r["how"], "--core", core, "--file", r["file"]):
+                failed.append(r["title"])
+                out(f"@@job {r['key']} failed")
+            else:
+                mine.pop(r["key"], None)
+                save_state(st)
+                out(f"@@job {r['key']} done removed")
     n += 1
     out(f"@@progress {n - 1} {total}")
     out("== game list ==")
@@ -239,7 +325,7 @@ def cmd_sync(a):
     files = WORK / "library-files.json"
     files.write_text(json.dumps([r["file"] for r in listed]))
     have = [r["core"] for r in listed if r["how"] in ("switch", "mp4", "jak", "extra", "manual")]
-    if builder(serial, "library", "--roms", a.roms, "--existing-data", ",".join(sorted(set(have))), "--files-from", files):
+    if builder(serial, "library", "--roms", roms, "--existing-data", ",".join(sorted(set(have))), "--files-from", files):
         failed.append("game list")
     out(f"@@progress {total} {total}")
     for r in skipped_manual:
@@ -256,7 +342,7 @@ def main():
     p.add_argument("--package", default=PACKAGE)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("devices").set_defaults(f=cmd_devices)
-    s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.set_defaults(f=cmd_scan)
+    s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_scan)
     s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("sync")
     s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--apk", required=True); s.add_argument("--serial")

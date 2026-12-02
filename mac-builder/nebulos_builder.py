@@ -551,6 +551,32 @@ def cmd_extra_clean(a):
         log(f"{core}: the Mac's copy is deleted")
 
 
+def cmd_remove(a):
+    """Takes a game's data off the device (its saves stay: they live in _Nebulos, which is not touched). Data the app made in its private folder stays too (it is
+    used again when the game comes back, and the Mac cannot reach it)."""
+    no_game_running(a.serial)
+    internal, card = folders(a.serial)
+    vol = card.split("/Android/")[0] if card else None
+    paths = []
+    if a.how == "switch":
+        tid = prep_switch.SPECS[a.core]["title"]
+        paths = [f"{internal}/native-dumps/{tid}"] + ([f"{vol}/Nebulos-gamedata/{tid}"] if vol else [])
+    elif a.how == "mp4":
+        paths = [f"{internal}/native-dumps/{MP4_ID}"] + ([f"{vol}/Nebulos-gamedata/{MP4_ID}"] if vol else [])
+    elif a.how == "extra":
+        paths = [(f"{internal}/{rel}" if kind == "internal" else f"{vol}/{rel}") for kind, rel in prep_extra.TARGETS[a.core] if kind == "internal" or vol]
+    elif a.how == "jak":
+        paths = [f"{internal}/jak/out/{a.core}"]
+    elif a.how == "rom":
+        paths = [f"{hidden_dir(internal, card)}/{a.file}"]
+    else:
+        log(f"{a.core}: nothing to remove (its data is not kept by this tool)")
+        return
+    for pth in paths:
+        shell(a.serial, f"rm -rf '{pth}'", check=False)
+    log(f"removed {a.core} from the device ({len(paths)} folder(s)); saves untouched")
+
+
 def cmd_jak_prepare(a):
     for g in a.games:
         free = shutil.disk_usage(WORK).free
@@ -672,6 +698,7 @@ def main():
     s = sub.add_parser("switch-compare"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_compare)
     s = sub.add_parser("switch-push"); s.add_argument("--internal-only", action="store_true", help="the SD card part is already there and identical"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_push)
     s = sub.add_parser("switch-clean"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_clean)
+    s = sub.add_parser("remove"); s.add_argument("--how", required=True); s.add_argument("--core", required=True); s.add_argument("--file"); s.set_defaults(f=cmd_remove)
     s = sub.add_parser("jak-prepare"); s.add_argument("--roms", required=True); s.add_argument("--apk", required=True); s.add_argument("games", nargs="+", choices=list(prep_jak.GAMES)); s.set_defaults(f=cmd_jak_prepare)
     for n, f in (("jak-compare", cmd_jak_compare), ("jak-push", cmd_jak_push), ("jak-clean", cmd_jak_clean)):
         s = sub.add_parser(n); s.add_argument("games", nargs="+", choices=list(prep_jak.GAMES)); s.set_defaults(f=f)

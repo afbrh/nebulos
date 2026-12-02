@@ -3,9 +3,12 @@ import AppKit
 // MARK: - what the Python scripts report
 
 struct Game: Decodable {
-    let key, title, core, how, file: String
-    let found: Bool
+    let key, title, how, file: String
+    let core: String?
+    let found, supported: Bool
     let size: Int64
+    let note: String?
+    let onDevice: Bool?
 }
 
 struct Device: Decodable {
@@ -20,9 +23,19 @@ enum Settings {
     static let d = UserDefaults.standard
     static var roms: String { get { d.string(forKey: "roms") ?? "" } set { d.set(newValue, forKey: "roms") } }
     static var keys: String { get { d.string(forKey: "keys") ?? "" } set { d.set(newValue, forKey: "keys") } }
-    /// Games the user switched off (everything found is on by default).
-    static var unchosen: Set<String> { get { Set(d.stringArray(forKey: "unchosen") ?? []) } set { d.set(Array(newValue).sorted(), forKey: "unchosen") } }
+    /// The games the user ticked. Never set yet (nil): the games already on the device are ticked.
+    static var chosen: Set<String>? {
+        get { d.object(forKey: "chosen") == nil ? nil : Set(d.stringArray(forKey: "chosen") ?? []) }
+        set { if let v = newValue { d.set(Array(v).sorted(), forKey: "chosen") } else { d.removeObject(forKey: "chosen") } }
+    }
+    /// A Nebulos app file the user picked, used only when none is bundled with this program.
     static var apk: String { get { d.string(forKey: "apk") ?? "" } set { d.set(newValue, forKey: "apk") } }
+    /// The Nebulos app file to put on the device: the one inside this program, else the one the user picked.
+    static var apkPath: String {
+        if let u = Bundle.main.url(forResource: "Nebulos", withExtension: "apk") { return u.path }
+        return apk
+    }
+    static var apkBundled: Bool { Bundle.main.url(forResource: "Nebulos", withExtension: "apk") != nil }
 }
 
 // MARK: - running the scripts
@@ -128,9 +141,8 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let log = NSTextView()
     let progress = NSProgressIndicator()
     let summary = NSTextField(wrappingLabelWithString: "")
-    let checkButton = NSButton(title: "Check games", target: nil, action: nil)
-    let installButton = NSButton(title: "Install app", target: nil, action: nil)
-    let copyButton = NSButton(title: "Copy games to device", target: nil, action: nil)
+    let checkButton = NSButton(title: "Scan folder", target: nil, action: nil)
+    let syncButton = NSButton(title: "Install / Sync to device", target: nil, action: nil)
     let stopButton = NSButton(title: "Stop", target: nil, action: nil)
     let allButton = NSButton(title: "Choose all", target: nil, action: nil)
     let noneButton = NSButton(title: "Choose none", target: nil, action: nil)
@@ -148,7 +160,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     func start() {
         window.title = "Nebulos Builder"
         window.center()
-        if Settings.apk.isEmpty {
+        if !Settings.apkBundled && Settings.apk.isEmpty {
             let guess = (builderDir as NSString).deletingLastPathComponent + "/app/build/outputs/apk/release/app-release.apk"
             if FileManager.default.fileExists(atPath: guess) { Settings.apk = guess }
         }
@@ -166,8 +178,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         let rows = NSStackView(views: [
             pathRow("Games folder (your ROMs)", romsLabel, #selector(chooseRoms)),
             pathRow("Switch keys (prod.keys)", keysLabel, #selector(chooseKeys)),
-            pathRow("Nebulos app file (.apk)", apkLabel, #selector(chooseApk)),
-        ])
+        ] + (Settings.apkBundled ? [] : [pathRow("Nebulos app file (.apk)", apkLabel, #selector(chooseApk))]))
         rows.orientation = .vertical
         rows.alignment = .leading
         rows.spacing = 6
@@ -182,7 +193,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         deviceInfo.textColor = .secondaryLabelColor
         deviceInfo.font = .systemFont(ofSize: 12)
 
-        for (i, (id, title, w)) in [("send", "Send", 46.0), ("title", "Game", 340.0), ("how", "How", 190.0), ("size", "Size", 80.0), ("status", "State", 200.0)].enumerated() {
+        for (i, (id, title, w)) in [("send", "Send", 46.0), ("title", "Game", 340.0), ("how", "How", 210.0), ("size", "Size", 80.0), ("status", "State", 200.0)].enumerated() {
             let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
             c.title = title
             c.width = w
@@ -198,15 +209,14 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         tableScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
 
         checkButton.target = self; checkButton.action = #selector(check)
-        installButton.target = self; installButton.action = #selector(install)
-        copyButton.target = self; copyButton.action = #selector(copyGames)
-        copyButton.bezelStyle = .rounded
-        copyButton.keyEquivalent = "\r"
+        syncButton.target = self; syncButton.action = #selector(syncDevice)
+        syncButton.bezelStyle = .rounded
+        syncButton.keyEquivalent = "\r"
         stopButton.target = self; stopButton.action = #selector(stop)
         stopButton.isEnabled = false
         allButton.target = self; allButton.action = #selector(chooseAll)
         noneButton.target = self; noneButton.action = #selector(chooseNone)
-        let buttons = NSStackView(views: [checkButton, allButton, noneButton, installButton, copyButton, stopButton])
+        let buttons = NSStackView(views: [checkButton, allButton, noneButton, syncButton, stopButton])
         buttons.spacing = 8
 
         progress.isIndeterminate = false
@@ -243,10 +253,11 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         show(romsLabel, Settings.roms, "not chosen")
         show(keysLabel, Settings.keys, "not chosen (needed for the Switch games)")
         show(apkLabel, Settings.apk, "not chosen")
+        if Settings.apkBundled { apkLabel.stringValue = "bundled with this program" }
     }
 
     func setBusy(_ busy: Bool) {
-        [checkButton, installButton, copyButton].forEach { $0.isEnabled = !busy }
+        [checkButton, syncButton, allButton, noneButton].forEach { $0.isEnabled = !busy }
         stopButton.isEnabled = busy
         if busy {
             activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .userInitiated], reason: "Copying games to the device")
@@ -259,6 +270,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func howText(_ g: Game) -> String {
+        if !g.supported { return g.note ?? "no core for this game yet" }
         switch g.how {
         case "switch", "mp4": return "prepared on this Mac"
         case "jak": return "prepared on this Mac"
@@ -267,26 +279,37 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 
-    func isChosen(_ g: Game) -> Bool { g.found && !Settings.unchosen.contains(g.key) }
+    func isChosen(_ g: Game) -> Bool { g.found && g.supported && (Settings.chosen ?? []).contains(g.key) }
 
     @objc func toggleChosen(_ b: NSButton) {
         let g = games[b.tag]
-        var u = Settings.unchosen
-        if b.state == .on { u.remove(g.key) } else { u.insert(g.key) }
-        Settings.unchosen = u
+        var u = Settings.chosen ?? []
+        if b.state == .on { u.insert(g.key) } else { u.remove(g.key) }
+        Settings.chosen = u
+        status[g.key] = baseStatus(g)
+        table.reloadData()
         updateSummary()
     }
 
-    @objc func chooseAll() { Settings.unchosen = []; table.reloadData(); updateSummary() }
-    @objc func chooseNone() { Settings.unchosen = Set(games.map { $0.key }); table.reloadData(); updateSummary() }
+    @objc func chooseAll() { Settings.chosen = Set(games.filter { $0.supported }.map { $0.key }); refreshStatus(); table.reloadData(); updateSummary() }
+    @objc func chooseNone() { Settings.chosen = []; refreshStatus(); table.reloadData(); updateSummary() }
 
-    func baseStatus(_ g: Game) -> String { g.found ? "ready" : "not in the folder" }
+    func baseStatus(_ g: Game) -> String {
+        if !g.supported { return "" }
+        let on = isChosen(g)
+        if on { return g.onDevice == true ? "on the device" : "will be added" }
+        return g.onDevice == true ? "will be removed" : ""
+    }
+
+    func refreshStatus() { games.forEach { status[$0.key] = baseStatus($0) } }
 
     func updateSummary() {
-        let found = games.filter { $0.found }
-        let chosen = found.filter { isChosen($0) }
-        let total = chosen.reduce(Int64(0)) { $0 + $1.size }
-        summary.stringValue = games.isEmpty ? "" : "\(found.count) of \(games.count) games found in the folder. \(chosen.count) chosen to send (\(sizeText(total)) of game files). Games you switch off are left out of the game list on the device; data already there stays."
+        let supported = games.filter { $0.supported }
+        let chosen = supported.filter { isChosen($0) }
+        let add = chosen.filter { $0.onDevice != true }
+        let remove = supported.filter { !isChosen($0) && $0.onDevice == true }
+        let total = add.reduce(Int64(0)) { $0 + $1.size }
+        summary.stringValue = games.isEmpty ? "" : "\(games.count) game files found; \(supported.count) can run in Nebulos (the rest have no core yet, shown grey). \(chosen.count) ticked: \(add.count) to add (\(sizeText(total)) of game files), \(remove.count) to take off the device (their saves stay)."
     }
 
     // MARK: choices
@@ -318,7 +341,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 
     @objc func deviceChanged() {
         guard let d = device else { deviceInfo.stringValue = "Needs adb (Android platform-tools) and USB debugging switched on in the device's developer options."; return }
-        var t = d.installed ? "Nebulos is installed." : "Nebulos is not installed yet: use Install app."
+        var t = d.installed ? "Nebulos is installed." : "Nebulos is not installed yet: Install / Sync puts it on the device."
         if d.installed { t += d.allFiles ? " All files access is on." : " All files access is OFF: switch it on for Nebulos in the device's settings (Apps > Nebulos > Permissions > All files access)." }
         t += " \(sizeText(d.freeBytes)) free in the device's own storage."
         deviceInfo.stringValue = t
@@ -328,11 +351,15 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 
     @objc func check() {
         guard !Settings.roms.isEmpty else { chooseRoms(); return }
-        capture(["scan", "--roms", Settings.roms]) { code, text in
+        var args = ["scan", "--roms", Settings.roms]
+        if !Settings.keys.isEmpty { args += ["--keys", Settings.keys] }
+        if !serial.isEmpty { args += ["--serial", serial] }
+        capture(args) { code, text in
             guard let g = try? JSONDecoder().decode([Game].self, from: Data(text.utf8)) else { self.append("could not read the folder"); return }
-            self.games = g
+            self.games = g.sorted { ($0.supported ? 0 : 1, $0.title.lowercased()) < ($1.supported ? 0 : 1, $1.title.lowercased()) }
+            if Settings.chosen == nil { Settings.chosen = Set(g.filter { $0.supported && $0.onDevice == true }.map { $0.key }) }
             self.status = [:]
-            g.forEach { self.status[$0.key] = self.baseStatus($0) }
+            self.refreshStatus()
             self.table.reloadData()
             self.updateSummary()
         }
@@ -353,37 +380,39 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         })
     }
 
-    @objc func install() {
-        guard !Settings.apk.isEmpty else { chooseApk(); return }
-        guard device != nil else { alert("No device", "Connect the device with USB and press Refresh."); return }
-        begin(["install", "--apk", Settings.apk, "--serial", serial], title: "Installing the app")
-    }
-
-    @objc func copyGames() {
+    @objc func syncDevice() {
         guard !Settings.roms.isEmpty else { chooseRoms(); return }
         guard device != nil else { alert("No device", "Connect the device with USB and press Refresh."); return }
-        guard !Settings.apk.isEmpty else { alert("App file missing", "Choose the Nebulos app file first. The Jak games read it."); return }
+        guard !Settings.apkPath.isEmpty else { chooseApk(); return }
         let chosen = games.filter { isChosen($0) }
-        if chosen.isEmpty { alert("Nothing chosen", "Tick the games to send in the Send column."); return }
+        let remove = games.filter { $0.supported && !isChosen($0) && $0.onDevice == true }
+        if chosen.isEmpty && remove.isEmpty { alert("Nothing to do", "Tick the games to put on the device."); return }
         let needsKeys = chosen.contains { $0.how == "switch" || $0.how == "mp4" }
         if needsKeys && Settings.keys.isEmpty { alert("Keys missing", "The Switch games need your prod.keys. Choose them first."); return }
-        if let d = device, !d.installed { alert("Nebulos is not installed", "Press Install app first."); return }
-        var args = ["sync", "--roms", Settings.roms, "--apk", Settings.apk, "--serial", serial, "--only", chosen.map { $0.key }.joined(separator: ",")]
+        if !remove.isEmpty {
+            let a = NSAlert()
+            a.messageText = "Take \(remove.count) game(s) off the device?"
+            a.informativeText = remove.map { $0.title }.joined(separator: "\n") + "\n\nTheir game data is deleted from the device to free space. Their saves stay, so ticking them again later brings the progress back."
+            a.addButton(withTitle: "Sync")
+            a.addButton(withTitle: "Cancel")
+            if a.runModal() != .alertFirstButtonReturn { return }
+        }
+        var args = ["sync", "--roms", Settings.roms, "--apk", Settings.apkPath, "--serial", serial, "--only", chosen.map { $0.key }.joined(separator: ",")]
         if !Settings.keys.isEmpty { args += ["--keys", Settings.keys] }
         if forceBox.state == .on { args.append("--force") }
         progress.doubleValue = 0
-        games.forEach { if isChosen($0) { status[$0.key] = "waiting" } }
+        games.forEach { if isChosen($0) { status[$0.key] = "waiting" } else if $0.onDevice == true && $0.supported { status[$0.key] = "waiting to be removed" } }
         table.reloadData()
-        begin(args, title: "Copying games", onLine: { l in
+        begin(args, title: "Installing Nebulos and syncing the games", onLine: { l in
             let p = l.split(separator: " ", maxSplits: 3).map(String.init)
             if p.count >= 3, p[0] == "@@job" {
-                let text: [String: String] = ["start": "working...", "done": "done", "skipped": "already copied", "failed": "FAILED"]
-                self.status[p[1]] = text[p[2]] ?? p[2]
+                let text: [String: String] = ["start": "working...", "done": "done", "skipped": "already on the device", "failed": "FAILED"]
+                self.status[p[1]] = p.count > 3 && p[3] == "removed" ? "removed" : (text[p[2]] ?? p[2])
                 self.table.reloadData()
             } else if p.count >= 3, p[0] == "@@progress", let a = Double(p[1]), let b = Double(p[2]), b > 0 {
                 self.progress.doubleValue = a / b
             }
-        }, after: { _ in self.table.reloadData() })
+        }, after: { _ in self.check() })
     }
 
     @objc func stop() {
@@ -410,7 +439,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             let b = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleChosen(_:)))
             b.tag = row
             b.state = isChosen(g) ? .on : .off
-            b.isEnabled = g.found
+            b.isEnabled = g.found && g.supported
             return b
         }
         let cell = NSTextField(labelWithString: "")
@@ -422,9 +451,9 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         case "size": cell.stringValue = sizeText(g.size)
         default:
             cell.stringValue = st
-            cell.textColor = st == "done" || st == "already copied" ? .systemGreen : st == "FAILED" ? .systemRed : g.found ? .labelColor : .secondaryLabelColor
+            cell.textColor = ["done", "already on the device", "on the device"].contains(st) ? .systemGreen : st == "FAILED" ? .systemRed : .labelColor
         }
-        if !g.found && id != "status" { cell.textColor = .secondaryLabelColor }
+        if !g.supported { cell.textColor = .tertiaryLabelColor }
         return cell
     }
 }
