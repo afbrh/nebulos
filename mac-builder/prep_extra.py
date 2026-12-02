@@ -11,12 +11,14 @@ WORK_TOOLS = "tools-src"
 TARGETS = {
     "smg2": [("internal", "native-dumps/SB4E01")],
     "sm64": [("internal", "native-dumps/sm64")],
+    "shipwright": [("internal", "native-dumps/shipwright")],
+    "twoship": [("internal", "native-dumps/twoship")],
     "tphd": [("card", "Nebulos-gamedata/000500001019e500_v81")],
     # the unpacked disc (the card), and the game library built from it (the app takes it in from the staged folder)
     "otherm": [("card", "Nebulos-gamedata/R3OE01"), ("internal", "staged/otherm")],
 }
 # free space the Mac needs while preparing (GB); 30 when not listed
-NEEDS_GB = {"sm64": 1}
+NEEDS_GB = {"sm64": 1, "shipwright": 1, "twoship": 1}
 TPHD_ID = "000500001019e500_v81"
 
 
@@ -207,4 +209,78 @@ def _prepare_sm64(rom, ctx, log):
     (out / ".sm64-extracted").write_text("1")      # last: the app uses the archive only when this is there
     shutil.rmtree(build, ignore_errors=True)
     files, size = _count(out)
+    return dict(files=files, bytes=size)
+
+
+def _port_version(src, build_c):
+    text = (Path(src) / build_c).read_text()
+    import re
+    parts = [re.search(rf"gBuildVersion{k}\s*=\s*(\d+)", text).group(1) for k in ("Major", "Minor", "Patch")]
+    return ".".join(parts)
+
+
+def _zapd_o2r(zapd, assets, xml_dir, xml_ver, rom, otr_name, port_ver, build):
+    """The port's own conversion (Extract.cpp CallZapd) run with the host ZAPD: the ROM in, one .o2r archive out."""
+    shutil.rmtree(build, ignore_errors=True)
+    (build / "assets").parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(assets, build / "assets")
+    r = subprocess.run([str(zapd), "ed", "-i", f"{xml_dir}/{xml_ver}", "-b", str(rom), "-fl", "assets/extractor/filelists", "-gsf", "0",
+                        "-rconf", f"assets/extractor/Config_{xml_ver}.xml", "-se", "OTR", "--otrfile", otr_name, "--portVer", port_ver,
+                        "-o", "placeholder", "-osf", "placeholder"], cwd=build, capture_output=True, text=True)
+    out = build / otr_name
+    if r.returncode or not out.is_file() or out.stat().st_size == 0:
+        raise SystemExit("error: the conversion failed: " + (r.stdout + r.stderr).strip()[-300:])
+    return out
+
+
+def _stage_archive(ctx, id_, archive, name):
+    out = Path(ctx["stage"]) / "internal/native-dumps" / id_
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(archive, out / name)
+    (out / ".ready").write_text("1")           # last: the app uses the folder only when this is there
+    return _count(out)
+
+
+def _prepare_shipwright(rom, ctx, log):
+    """Ocarina of Time (Ship of Harkinian): oot.o2r (oot-mq.o2r for a Master Quest disc), made by the port's own ZAPD."""
+    src = Path(os.environ.get("SHIPWRIGHT_SRC", Path(ctx["work"]).parent / "shipwright-src"))
+    zapd = src / "build-host/ZAPD/ZAPD.out"
+    if not zapd.is_file():
+        raise SystemExit(f"error: the host ZAPD is not built ({zapd})")
+    import sys
+    sys.path.insert(0, str(src / "OTRExporter"))
+    try:
+        from rom_info import Z64Rom
+        r = Z64Rom(str(rom))
+    except Exception as e:
+        raise SystemExit(f"error: not a ROM the port can convert: {e}")
+    finally:
+        sys.path.pop(0)
+    if r.version.is_mm:
+        raise SystemExit("error: this is Majora's Mask, not Ocarina of Time")
+    name = "oot-mq.o2r" if "_MQ_" in r.version.xml_ver else "oot.o2r"
+    build = Path(ctx["tmp"]) / "shipwright-build"
+    out = _zapd_o2r(zapd, src / "Android/app/src/main/assets/assets",
+                    "assets/extractor/xmls", r.version.xml_ver, rom, name, _port_version(src, "soh/src/boot/build.c"), build)
+    files, size = _stage_archive(ctx, "shipwright", out, name)
+    shutil.rmtree(build, ignore_errors=True)
+    return dict(files=files, bytes=size)
+
+
+def _prepare_twoship(rom, ctx, log):
+    """Majora's Mask (2 Ship 2 Harkinian): mm.o2r, made by the port's own ZAPD."""
+    src = Path(os.environ.get("TWOSHIP_SRC", Path(ctx["work"]).parent / "twoship-src"))
+    zapd = src / "build-host/ZAPD/ZAPD.out"
+    if not zapd.is_file():
+        raise SystemExit(f"error: the host ZAPD is not built ({zapd})")
+    head = Path(rom).read_bytes()[:0x20]
+    crc = int.from_bytes(head[0x10:0x14], "big") if head[:4] == bytes.fromhex("80371240") else 0
+    versions = {0x5354631C: "N64_US", 0xB443EB08: "GC_US"}
+    if crc not in versions:
+        raise SystemExit("error: not a Majora's Mask ROM the port can convert (US 1.0, big-endian .z64)")
+    build = Path(ctx["tmp"]) / "twoship-build"
+    out = _zapd_o2r(zapd, src / "Android/app/src/main/assets/twoship/assets", "assets/xml", versions[crc], rom, "mm.o2r",
+                    _port_version(src, "mm/src/boot/build.c"), build)
+    files, size = _stage_archive(ctx, "twoship", out, "mm.o2r")
+    shutil.rmtree(build, ignore_errors=True)
     return dict(files=files, bytes=size)

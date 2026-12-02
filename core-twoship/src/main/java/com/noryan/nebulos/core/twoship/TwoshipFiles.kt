@@ -38,6 +38,7 @@ internal object TwoshipFiles {
         val home = home(ctx)
         copyBundledAssets(ctx, home)
         dropStaleArchives(home)
+        com.noryan.nebulos.api.ExternalData.link(ctx, "twoship", home, listOf("mm.o2r"))   // the Mac's, when it made it
         writeConfig(home)
         TwoshipSaveData.link(ctx, home)
         return home

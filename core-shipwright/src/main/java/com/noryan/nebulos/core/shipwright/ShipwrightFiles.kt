@@ -41,6 +41,7 @@ internal object ShipwrightFiles {
         val home = home(ctx)
         copyBundledAssets(ctx, home)
         dropStaleArchives(home)
+        com.noryan.nebulos.api.ExternalData.link(ctx, "shipwright", home, listOf("oot.o2r", "oot-mq.o2r"))   // the Mac's, when it made them
         writeConfig(home)
         ShipwrightSaveData.link(ctx, home)
         return home
