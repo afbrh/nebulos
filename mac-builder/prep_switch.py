@@ -17,6 +17,7 @@ SPECS = {
     "eow":     dict(title="01008CF01BAAC000", mode="base",        ids={"a581406bc9858651": "1.0.0"}, romfs="card", min_size=0),
     "mpr":     dict(title="010012101468C000", mode="base",        ids={}, romfs="card", version="1.0.0", source="XCI base (hactool)"),
     "mp4":     dict(title="010019A01E2F2000", mode="base+update", ids={"8275fbe1ec5191c2": "1.1.0"}, romfs="card"),
+    "sm3dw":   dict(title="010028600EBDA000", mode="optional",    ids={"891687f016a18f17": "1.1.0", "9f7efc2fb9653e5c": "1.1.0"}, romfs="internal"),
     "botw":    dict(title="01007EF00011E000", mode="titleid",     ids={}, romfs="internal"),
     "totk":    dict(title="0100F2C0115B6000", mode="titleid",     ids={}, romfs="internal"),
 }

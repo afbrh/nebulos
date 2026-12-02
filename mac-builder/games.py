@@ -44,7 +44,7 @@ GAMES = {
 # the last commit before the cut). All of them are copied to the device as they are ("rom"): the core builds or imports its own data from the
 # game file on the first launch. No Mac-side preparer exists for them yet.
 MORE_GAMES = {
-    "Super Mario 3D World + Bowser's Fury.xci": ("SWITCH", "sm3dw", "rom"),
+    "Super Mario 3D World + Bowser's Fury.xci": ("SWITCH", "sm3dw", "data"),
     "Super Mario Galaxy 2.rvz": ("WII", "smg2", "rom"),
     "Super Mario Galaxy.rvz": ("WII", "galaxy", "rom"),
     "Metroid - Other M.rvz": ("WII", "otherm", "rom"),

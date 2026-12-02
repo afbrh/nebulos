@@ -165,7 +165,7 @@ def cmd_sync(a):
 
     def fresh(r):
         k = mine.get(r["key"])
-        return bool(k) and k["size"] == r["size"] and k["mtime"] == r["mtime"] and not a.force
+        return bool(k) and k["size"] == r["size"] and k["mtime"] == r["mtime"] and not a.force and r["key"] not in set((a.redo or "").split(","))
 
     def mark(r):
         mine[r["key"]] = dict(size=r["size"], mtime=r["mtime"])
@@ -253,7 +253,7 @@ def main():
     s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("sync")
     s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--apk", required=True); s.add_argument("--serial")
-    s.add_argument("--force", action="store_true"); s.add_argument("--only"); s.set_defaults(f=cmd_sync)
+    s.add_argument("--force", action="store_true"); s.add_argument("--redo", help="comma-separated keys to copy again"); s.add_argument("--only"); s.set_defaults(f=cmd_sync)
     a = p.parse_args()
     PACKAGE = a.package
     a.f(a)
