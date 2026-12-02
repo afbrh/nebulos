@@ -307,7 +307,7 @@ private val PINNED_SERIES = listOf("The Legend of Zelda", "Metroid", "Metroid Pr
 private fun categoriesOf(games: List<com.noryan.nebulos.data.GameEntity>): List<Category> {
     fun rank(g: com.noryan.nebulos.data.GameEntity) = PINNED_SERIES.indexOf(headingOf(g)).let { if (it < 0) PINNED_SERIES.size else it }
     val sorted = games.sortedWith(compareBy<com.noryan.nebulos.data.GameEntity>({ rank(it) }).then(BY_SERIES_THEN_RELEASE))
-    return listOf(Category("All Games", sorted.map { ListRow(it, false) }))
+    return listOf(Category("All Games", sorted.asReversed().map { ListRow(it, false) }))
 }
 
 /** The game list: the whole library ([collectionId] == null) or one collection's games. Same rows; A / tap opens the launch panel. */
