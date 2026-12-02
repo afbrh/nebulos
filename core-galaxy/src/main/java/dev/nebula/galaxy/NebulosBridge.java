@@ -36,8 +36,45 @@ public final class NebulosBridge {
 
     private static File marker(Context c) { return new File(GameFiles.data(c), "game/nebulos-install.properties"); }
 
-    /** The game is set up and the store is the one this importer writes. */
+    /** The game is set up (on the device, or by the Mac builder: see [linkMac]) and the store is the one this importer writes. */
     public static boolean installed(Context c) {
+        return installedHere(c) || (linkMac(c) && installedHere(c));
+    }
+
+    /**
+     * The Mac builder's finished `game.pak` (`<external files>/native-dumps/galaxy`, with `.store-version`, then `.ready`): linked into the game folder
+     * in place, with the two install notes the device's own setup would have written. Only when its store is the one this app's importer writes.
+     */
+    private static boolean linkMac(Context c) {
+        try {
+            final com.noryan.nebulos.api.ExternalData ext = com.noryan.nebulos.api.ExternalData.INSTANCE;
+            if (ext.ready(c, "galaxy") == null) return false;
+            final String version = ext.note(c, "galaxy", ".store-version");
+            if (version == null || !version.equals(String.valueOf(Importer.storeVersion()))) return false;
+            final File pak = GameFiles.pak(c);
+            if (!pak.getParentFile().isDirectory() && !pak.getParentFile().mkdirs()) return false;
+            pak.delete();     // the device's own is stale (this method is only reached when it did not count)
+            if (!ext.link(c, "galaxy", pak.getParentFile(), java.util.Collections.singletonList("game.pak")).contains("game.pak")) return false;
+            final Properties p = new Properties();
+            p.setProperty("gameId", "RMGE01");
+            p.setProperty("storeVersion", version);
+            p.setProperty("installedAt", String.valueOf(System.currentTimeMillis()));
+            try (FileOutputStream o = new FileOutputStream(marker(c))) { p.store(o, null); }
+            final Properties q = new Properties();
+            q.setProperty("gameId", "RMGE01");
+            q.setProperty("title", "Super Mario Galaxy");
+            q.setProperty("format", "");
+            q.setProperty("source", "the Mac builder");
+            q.setProperty("bytes", String.valueOf(pak.length()));
+            q.setProperty("installedAt", String.valueOf(System.currentTimeMillis()));
+            try (FileOutputStream o = new FileOutputStream(GameFiles.install(c))) { q.store(o, null); }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean installedHere(Context c) {
         if (!GameFiles.pak(c).isFile()) return false;
         final Properties p = new Properties();
         try (java.io.FileInputStream in = new java.io.FileInputStream(marker(c))) {

@@ -12,6 +12,7 @@ TARGETS = {
     "smg2": [("internal", "native-dumps/SB4E01")],
     "sm64": [("internal", "native-dumps/sm64")],
     "shipwright": [("internal", "native-dumps/shipwright")],
+    "galaxy": [("internal", "native-dumps/galaxy")],
     "zelda3": [("internal", "native-dumps/zelda3")],
     "smw": [("internal", "native-dumps/smw")],
     "twoship": [("internal", "native-dumps/twoship")],
@@ -20,7 +21,7 @@ TARGETS = {
     "otherm": [("card", "Nebulos-gamedata/R3OE01"), ("internal", "staged/otherm")],
 }
 # free space the Mac needs while preparing (GB); 30 when not listed
-NEEDS_GB = {"zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1}
+NEEDS_GB = {"galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1}
 TPHD_ID = "000500001019e500_v81"
 
 
@@ -312,3 +313,29 @@ def _prepare_zelda3(rom, ctx, log):
 def _prepare_smw(rom, ctx, log):
     """Super Mario World: smw_assets.dat, the same way."""
     return _prepare_snes("smw", "smw_assets.dat", rom, ctx)
+
+
+def _prepare_galaxy(rom, ctx, log):
+    """Super Mario Galaxy: game.pak (4 GB), packed from the disc by the same importer the app carries (nebula-import, built for the Mac, 12 s)."""
+    src = Path(os.environ.get("SMG_SRC", Path(ctx["work"]).parent / "smg-nebula"))
+    tool = src / "target/release/nebula-import"
+    version_file = src / "runtime/include/galaxy/store_version.inc"
+    if not tool.is_file() or not version_file.is_file():
+        raise SystemExit(f"error: nebula-import is not built ({tool}); run: cargo build --release -p nebula-import --offline")
+    out = Path(ctx["stage"]) / "internal/native-dumps/galaxy"
+    shutil.rmtree(out, ignore_errors=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(ctx["tmp"]) / "galaxy-build"
+    shutil.rmtree(work, ignore_errors=True)
+    work.parent.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([str(tool), "import", str(rom), "--output", str(work)], capture_output=True, text=True)
+    if r.returncode or not (work / "game.pak").is_file():
+        shutil.rmtree(work, ignore_errors=True)
+        raise SystemExit("error: " + (r.stderr or r.stdout).strip()[-300:])
+    out.mkdir()
+    shutil.move(str(work / "game.pak"), out / "game.pak")
+    shutil.rmtree(work, ignore_errors=True)
+    (out / ".store-version").write_text(version_file.read_text().strip())
+    (out / ".ready").write_text("1")           # last
+    files, size = _count(out)
+    return dict(files=files, bytes=size)

@@ -46,7 +46,7 @@ GAMES = {
 MORE_GAMES = {
     "Super Mario 3D World + Bowser's Fury.xci": ("SWITCH", "sm3dw", "data"),
     "Super Mario Galaxy 2.rvz": ("WII", "smg2", "data"),
-    "Super Mario Galaxy.rvz": ("WII", "galaxy", "rom"),
+    "Super Mario Galaxy.rvz": ("WII", "galaxy", "data"),
     "Metroid - Other M.rvz": ("WII", "otherm", "data"),
     "Super Mario Sunshine.ciso": ("GAMECUBE", "sunshine", "rom"),
     "The Legend of Zelda - Ocarina of Time.z64": ("N64", "shipwright", "data"),
