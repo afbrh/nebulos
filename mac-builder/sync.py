@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""The steps the Mac app runs, as one command each. Output is plain text for a log; lines starting with `@@` are for the app:
+
+    @@job <key> <start|done|skipped|failed> [text]      one game (or one group of games)
+    @@progress <done> <total>
+
+    sync.py devices                                     JSON: the connected devices and what the app has on them
+    sync.py scan --roms DIR                             JSON: every game the builder knows, found in DIR or not
+    sync.py install --apk APK [--serial S]              install the app over the old one (never uninstalls)
+    sync.py sync --roms DIR --keys KEYS --apk APK [--serial S] [--force] [--only KEY,...]
+                                                        prepare and copy every game found in DIR, then write the game list
+
+A game already copied (same file size and date, same device) is skipped; `--force` copies it again. The note of what was copied
+is `sync-state.json` in the work folder, and is forgotten when the app is installed with `install --fresh`."""
+import argparse, json, os, shutil, subprocess, sys
+from pathlib import Path
+
+import games as registry
+import prep_jak
+import prep_switch
+
+HERE = Path(__file__).resolve().parent
+BUILDER = HERE / "nebulos_builder.py"
+SOURCES = Path(os.environ.get("NEBULOS_SOURCES", HERE.parent.parent))
+WORK = Path(os.environ.get("NEBULOS_BUILDER_WORK", SOURCES / "nebulos-mac-builder-work"))
+SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+ADB = str(SDK / "platform-tools/adb")
+PACKAGE = "com.noryan.nebulos"
+STATE = WORK / "sync-state.json"
+# data that the builder does not prepare yet: the game's data stays as it is on the device (its own scripts put it there)
+NOT_AUTOMATED = {"tphd": "Twilight Princess HD", "longshot": "Ocarina of Time (Switch 2)"}
+GAMECODE = {"albw", "msr"}      # the two 3DS games: libraries built on the Mac from the user's own game
+
+
+def out(*a):
+    print(*a, flush=True)
+
+
+def adb(serial, *args):
+    r = subprocess.run([ADB] + (["-s", serial] if serial else []) + [str(x) for x in args], capture_output=True, text=True)
+    return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
+
+
+def plan(roms):
+    """[(key, title, core, how, files)] for every game the builder knows. how: switch | mp4 | jak | rom | gamecode | manual."""
+    rows = []
+    for name, (system, core, kind) in registry.GAMES.items():
+        p = Path(roms) / name if roms else None
+        found = bool(p and p.is_file())
+        if core in prep_switch.SPECS and core != "mp4":
+            how, key = "switch", core
+        elif core == "mp4":
+            how, key = "mp4", core
+        elif core == "jak":
+            how = "jak"
+            key = next(k for k, v in prep_jak.GAMES.items() if v == name)
+        elif core in NOT_AUTOMATED:
+            how, key = "manual", core
+        elif core in GAMECODE:
+            how, key = "rom", name          # a private copy of the game, and the library made from it
+        else:
+            how, key = "rom", name
+        rows.append(dict(key=key, title=registry.title_of(name), core=core, how=how, file=name, found=found,
+                         size=p.stat().st_size if found else 0, mtime=int(p.stat().st_mtime) if found else 0))
+    return rows
+
+
+def cmd_devices(a):
+    code, text, _ = adb(None, "devices")
+    devs = []
+    for line in text.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device":
+            s = parts[0]
+            _, model, _ = adb(s, "shell", "getprop", "ro.product.model")
+            _, installed, _ = adb(s, "shell", "pm", "list", "packages", PACKAGE)
+            _, files, _ = adb(s, "shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE")
+            _, df, _ = adb(s, "shell", "df -k /storage/emulated/0 | tail -1")
+            free = int(df.split()[3]) * 1024 if len(df.split()) > 3 and df.split()[3].isdigit() else 0
+            devs.append(dict(serial=s, model=model, installed=f"package:{PACKAGE}" in installed.split(),
+                             allFiles="allow" in files.lower(), freeBytes=free))
+    print(json.dumps(devs))
+
+
+def cmd_scan(a):
+    print(json.dumps(plan(a.roms)))
+
+
+def builder(serial, *args, env_extra=None):
+    """Runs one builder command; its output goes straight to the log. Returns the exit code."""
+    cmd = [sys.executable, "-u", str(BUILDER)] + (["--serial", serial] if serial else []) + ["--package", PACKAGE] + [str(x) for x in args]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for line in p.stdout:
+        out("  " + line.rstrip())
+    return p.wait()
+
+
+def state():
+    try:
+        return json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(s):
+    WORK.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(s, indent=1))
+
+
+def cmd_install(a):
+    apk = Path(a.apk)
+    if not apk.is_file():
+        sys.exit("error: the app file is not there")
+    code, text, _ = adb(a.serial, "shell", "ps -A -o NAME | grep -E '^com\\.noryan\\.nebulos:'")
+    if text:
+        sys.exit(f"error: a game is running on the device ({text.split()[0]}); close it first")
+    out("installing the app over the old one (saves and game data stay) ...")
+    code, o, e = adb(a.serial, "install", "-r", apk)
+    out(o or e)
+    if code or "Success" not in o:
+        sys.exit("error: the install failed" + (" (the app was signed with another key: it has to be removed first, which deletes its data; do that on the device yourself)" if "INCONSISTENT" in (o + e) else ""))
+    if a.fresh:
+        s = state()
+        s.pop(a.serial or "", None)
+        save_state(s)
+    adb(a.serial, "shell", "am", "start", "-n", f"{PACKAGE}/com.noryan.nebulos.MainActivity")
+    out("installed")
+
+
+def cmd_sync(a):
+    rows = [r for r in plan(a.roms) if r["found"]]
+    everything = list(rows)
+    if a.only:
+        want = set(a.only.split(","))
+        rows = [r for r in rows if r["key"] in want or r["core"] in want]
+    skipped_manual = [r for r in rows if r["how"] == "manual"]
+    rows = [r for r in rows if r["how"] != "manual"]
+    serial = a.serial or ""
+    st = state()
+    mine = st.setdefault(serial, {})
+    # the order: the big prepared ones first, then one call for the private copies
+    jobs = [r for r in rows if r["how"] in ("switch", "mp4", "jak")]
+    rom_rows = [r for r in rows if r["how"] == "rom"]
+    total = len(jobs) + (1 if rom_rows else 0) + 1
+    n = 0
+    failed = []
+
+    def fresh(r):
+        k = mine.get(r["key"])
+        return bool(k) and k["size"] == r["size"] and k["mtime"] == r["mtime"] and not a.force
+
+    def mark(r):
+        mine[r["key"]] = dict(size=r["size"], mtime=r["mtime"])
+        save_state(st)
+
+    for r in jobs:
+        n += 1
+        out(f"@@progress {n - 1} {total}")
+        if fresh(r):
+            out(f"@@job {r['key']} skipped already copied")
+            continue
+        out(f"@@job {r['key']} start")
+        out(f"== {r['title']} ==")
+        core, k = r["core"], r["key"]
+        keys = ["--keys", a.keys] if a.keys else []
+        if r["how"] == "switch":
+            steps = [["switch-prepare", "--roms", a.roms, *keys, core], ["switch-push", core], ["switch-clean", core]]
+        elif r["how"] == "mp4":
+            steps = [["mp4-prepare", "--roms", a.roms, *keys], ["mp4-push"], ["switch-clean", "mp4"]]
+        else:
+            steps = [["jak-prepare", "--roms", a.roms, "--apk", a.apk, k], ["jak-push", k], ["jak-clean", k]]
+        bad = False
+        for s in steps:
+            if builder(serial, *s):
+                bad = True
+                break
+        if bad:
+            failed.append(r["title"])
+            out(f"@@job {k} failed")
+            if steps[0][0] != "jak-prepare":
+                builder(serial, "switch-clean", core)       # never leave a half-made copy of a big game on the Mac
+        else:
+            mark(r)
+            out(f"@@job {k} done")
+    if rom_rows:
+        n += 1
+        out(f"@@progress {n - 1} {total}")
+        todo = [r for r in rom_rows if not fresh(r)]
+        for r in todo:
+            out(f"@@job {r['key']} start")
+        if todo:
+            out("== games the app reads itself (a private copy on the device) ==")
+            bad = builder(serial, "romcopy", "--roms", a.roms, *sorted({r["core"] for r in todo}))
+            for r in todo:
+                if bad:
+                    failed.append(r["title"])
+                    out(f"@@job {r['key']} failed")
+                else:
+                    mark(r)
+                    out(f"@@job {r['key']} done")
+        for r in rom_rows:
+            if r not in todo:
+                out(f"@@job {r['key']} skipped already copied")
+        if any(r["core"] in GAMECODE for r in rom_rows):
+            out("== the two 3DS games: libraries built on this Mac ==")
+            if builder(serial, "gamecode-push"):
+                out("  (not copied: build the two libraries first; see the README)")
+    n += 1
+    out(f"@@progress {n - 1} {total}")
+    out("== game list ==")
+    # every prepared game of the folder is listed, except the ones that failed just now (a partial run leaves the others as they are)
+    have = [r["core"] for r in everything if r["how"] in ("switch", "mp4", "jak", "manual") and r["title"] not in failed]
+    if builder(serial, "library", "--roms", a.roms, "--existing-data", ",".join(sorted(set(have)))):
+        failed.append("game list")
+    out(f"@@progress {total} {total}")
+    for r in skipped_manual:
+        out(f"note: {r['title']} is listed, but its data is not made by this app yet; it stays as it is on the device")
+    if failed:
+        out("not finished: " + ", ".join(failed))
+        sys.exit(1)
+    out("everything is on the device")
+
+
+def main():
+    global PACKAGE
+    p = argparse.ArgumentParser()
+    p.add_argument("--package", default=PACKAGE)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("devices").set_defaults(f=cmd_devices)
+    s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.set_defaults(f=cmd_scan)
+    s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)
+    s = sub.add_parser("sync")
+    s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--apk", required=True); s.add_argument("--serial")
+    s.add_argument("--force", action="store_true"); s.add_argument("--only"); s.set_defaults(f=cmd_sync)
+    a = p.parse_args()
+    PACKAGE = a.package
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,431 @@
+import AppKit
+
+// MARK: - what the Python scripts report
+
+struct Game: Decodable {
+    let key, title, core, how, file: String
+    let found: Bool
+    let size: Int64
+}
+
+struct Device: Decodable {
+    let serial, model: String
+    let installed, allFiles: Bool
+    let freeBytes: Int64
+}
+
+// MARK: - saved choices
+
+enum Settings {
+    static let d = UserDefaults.standard
+    static var roms: String { get { d.string(forKey: "roms") ?? "" } set { d.set(newValue, forKey: "roms") } }
+    static var keys: String { get { d.string(forKey: "keys") ?? "" } set { d.set(newValue, forKey: "keys") } }
+    static var apk: String { get { d.string(forKey: "apk") ?? "" } set { d.set(newValue, forKey: "apk") } }
+}
+
+// MARK: - running the scripts
+
+let builderDir: String = {
+    if let u = Bundle.main.url(forResource: "builder_dir", withExtension: "txt"), let s = try? String(contentsOf: u, encoding: .utf8) {
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return ProcessInfo.processInfo.environment["NEBULOS_BUILDER_DIR"] ?? FileManager.default.currentDirectoryPath
+}()
+
+func pythonProcess(_ args: [String]) -> Process {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    p.arguments = ["python3", "-u", builderDir + "/sync.py"] + args
+    var env = ProcessInfo.processInfo.environment
+    env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    p.environment = env
+    p.currentDirectoryURL = URL(fileURLWithPath: builderDir)
+    return p
+}
+
+/// A short command whose whole output is wanted (JSON).
+func capture(_ args: [String], _ completion: @escaping (Int32, String) -> Void) {
+    DispatchQueue.global().async {
+        let p = pythonProcess(args)
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { DispatchQueue.main.async { completion(-1, "\(error)") }; return }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        DispatchQueue.main.async { completion(p.terminationStatus, String(decoding: data, as: UTF8.self)) }
+    }
+}
+
+/// A long command: every output line (stdout and stderr together) is handed over on the main thread.
+func stream(_ args: [String], line: @escaping (String) -> Void, finished: @escaping (Int32) -> Void) -> Process {
+    let p = pythonProcess(args)
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    p.standardError = pipe
+    var buffer = Data()
+    let lock = NSLock()
+    func drain(_ flush: Bool) {
+        lock.lock()
+        var lines: [String] = []
+        while let i = buffer.firstIndex(of: 10) {
+            lines.append(String(decoding: buffer[buffer.startIndex..<i], as: UTF8.self))
+            buffer.removeSubrange(buffer.startIndex...i)
+        }
+        if flush && !buffer.isEmpty { lines.append(String(decoding: buffer, as: UTF8.self)); buffer.removeAll() }
+        lock.unlock()
+        if !lines.isEmpty { DispatchQueue.main.async { lines.forEach(line) } }
+    }
+    pipe.fileHandleForReading.readabilityHandler = { h in
+        let d = h.availableData
+        if d.isEmpty { return }
+        lock.lock(); buffer.append(d); lock.unlock()
+        drain(false)
+    }
+    p.terminationHandler = { p in
+        pipe.fileHandleForReading.readabilityHandler = nil
+        let rest = pipe.fileHandleForReading.readDataToEndOfFile()
+        lock.lock(); buffer.append(rest); lock.unlock()
+        drain(true)
+        DispatchQueue.main.async { finished(p.terminationStatus) }
+    }
+    do { try p.run() } catch { DispatchQueue.main.async { line("could not start python3: \(error)"); finished(-1) } }
+    return p
+}
+
+/// Stops a process and everything it started (the copy programs under it).
+func killTree(_ pid: Int32) {
+    let r = Process()
+    let pipe = Pipe()
+    r.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    r.arguments = ["-P", "\(pid)"]
+    r.standardOutput = pipe
+    try? r.run()
+    r.waitUntilExit()
+    let kids = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").compactMap { Int32($0) }
+    kids.forEach(killTree)
+    kill(pid, SIGTERM)
+}
+
+func sizeText(_ b: Int64) -> String {
+    if b <= 0 { return "" }
+    return b >= 1 << 30 ? String(format: "%.1f GB", Double(b) / 1073741824) : String(format: "%.0f MB", max(1, Double(b) / 1048576))
+}
+
+// MARK: - the window
+
+final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    let romsLabel = NSTextField(labelWithString: "")
+    let keysLabel = NSTextField(labelWithString: "")
+    let apkLabel = NSTextField(labelWithString: "")
+    let devicePopup = NSPopUpButton()
+    let deviceInfo = NSTextField(wrappingLabelWithString: "")
+    let table = NSTableView()
+    let log = NSTextView()
+    let progress = NSProgressIndicator()
+    let summary = NSTextField(labelWithString: "")
+    let checkButton = NSButton(title: "Check games", target: nil, action: nil)
+    let installButton = NSButton(title: "Install app", target: nil, action: nil)
+    let copyButton = NSButton(title: "Copy games to device", target: nil, action: nil)
+    let stopButton = NSButton(title: "Stop", target: nil, action: nil)
+    let forceBox = NSButton(checkboxWithTitle: "Copy everything again (even games already copied)", target: nil, action: nil)
+
+    var games: [Game] = []
+    var status: [String: String] = [:]
+    var devices: [Device] = []
+    var running: Process?
+    var activity: NSObjectProtocol?
+
+    var serial: String { devices.indices.contains(devicePopup.indexOfSelectedItem) ? devices[devicePopup.indexOfSelectedItem].serial : "" }
+    var device: Device? { devices.indices.contains(devicePopup.indexOfSelectedItem) ? devices[devicePopup.indexOfSelectedItem] : nil }
+
+    func start() {
+        window.title = "Nebulos Builder"
+        window.center()
+        if Settings.apk.isEmpty {
+            let guess = (builderDir as NSString).deletingLastPathComponent + "/app/build/outputs/apk/release/app-release.apk"
+            if FileManager.default.fileExists(atPath: guess) { Settings.apk = guess }
+        }
+
+        func pathRow(_ title: String, _ label: NSTextField, _ action: Selector) -> NSStackView {
+            let t = NSTextField(labelWithString: title)
+            t.widthAnchor.constraint(equalToConstant: 210).isActive = true
+            label.lineBreakMode = .byTruncatingMiddle
+            label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            let b = NSButton(title: "Choose...", target: self, action: action)
+            let row = NSStackView(views: [t, label, b])
+            row.spacing = 8
+            return row
+        }
+        let rows = NSStackView(views: [
+            pathRow("Games folder (your ROMs)", romsLabel, #selector(chooseRoms)),
+            pathRow("Switch keys (prod.keys)", keysLabel, #selector(chooseKeys)),
+            pathRow("Nebulos app file (.apk)", apkLabel, #selector(chooseApk)),
+        ])
+        rows.orientation = .vertical
+        rows.alignment = .leading
+        rows.spacing = 6
+
+        let devLabel = NSTextField(labelWithString: "Device")
+        devLabel.widthAnchor.constraint(equalToConstant: 210).isActive = true
+        let refresh = NSButton(title: "Refresh", target: self, action: #selector(refreshDevices))
+        devicePopup.target = self
+        devicePopup.action = #selector(deviceChanged)
+        let devRow = NSStackView(views: [devLabel, devicePopup, refresh])
+        devRow.spacing = 8
+        deviceInfo.textColor = .secondaryLabelColor
+        deviceInfo.font = .systemFont(ofSize: 12)
+
+        for (i, (id, title, w)) in [("title", "Game", 360.0), ("how", "How", 190.0), ("size", "Size", 80.0), ("status", "State", 200.0)].enumerated() {
+            let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
+            c.title = title
+            c.width = w
+            if i == 0 { c.minWidth = 200 }
+            table.addTableColumn(c)
+        }
+        table.dataSource = self
+        table.delegate = self
+        table.rowHeight = 20
+        let tableScroll = NSScrollView()
+        tableScroll.documentView = table
+        tableScroll.hasVerticalScroller = true
+        tableScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
+
+        checkButton.target = self; checkButton.action = #selector(check)
+        installButton.target = self; installButton.action = #selector(install)
+        copyButton.target = self; copyButton.action = #selector(copyGames)
+        copyButton.bezelStyle = .rounded
+        copyButton.keyEquivalent = "\r"
+        stopButton.target = self; stopButton.action = #selector(stop)
+        stopButton.isEnabled = false
+        let buttons = NSStackView(views: [checkButton, installButton, copyButton, stopButton])
+        buttons.spacing = 8
+
+        progress.isIndeterminate = false
+        progress.minValue = 0
+        progress.maxValue = 1
+        progress.style = .bar
+        summary.textColor = .secondaryLabelColor
+
+        log.isEditable = false
+        log.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        let logScroll = NSScrollView()
+        logScroll.documentView = log
+        logScroll.hasVerticalScroller = true
+        logScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
+        log.autoresizingMask = [.width]
+
+        let stack = NSStackView(views: [rows, devRow, deviceInfo, tableScroll, forceBox, buttons, progress, summary, logScroll])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        for v in [tableScroll, logScroll, progress, rows, devRow] { v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32).isActive = true }
+        window.contentView = stack
+        window.makeKeyAndOrderFront(nil)
+        updateLabels()
+        refreshDevices()
+        if !Settings.roms.isEmpty { check() }
+    }
+
+    // MARK: labels and state
+
+    func updateLabels() {
+        func show(_ l: NSTextField, _ v: String, _ none: String) { l.stringValue = v.isEmpty ? none : v; l.textColor = v.isEmpty ? .systemRed : .labelColor }
+        show(romsLabel, Settings.roms, "not chosen")
+        show(keysLabel, Settings.keys, "not chosen (needed for the Switch games)")
+        show(apkLabel, Settings.apk, "not chosen")
+    }
+
+    func setBusy(_ busy: Bool) {
+        [checkButton, installButton, copyButton].forEach { $0.isEnabled = !busy }
+        stopButton.isEnabled = busy
+        if busy {
+            activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .userInitiated], reason: "Copying games to the device")
+        } else if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
+    }
+
+    func append(_ s: String) {
+        log.textStorage?.append(NSAttributedString(string: s + "\n", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.labelColor]))
+        log.scrollToEndOfDocument(nil)
+    }
+
+    func howText(_ g: Game) -> String {
+        switch g.how {
+        case "switch", "mp4": return "prepared on this Mac"
+        case "jak": return "prepared on this Mac"
+        case "manual": return "data kept on the device"
+        default: return "private copy on the device"
+        }
+    }
+
+    func baseStatus(_ g: Game) -> String { g.found ? "ready" : "not in the folder" }
+
+    func updateSummary() {
+        let found = games.filter { $0.found }
+        let total = found.reduce(Int64(0)) { $0 + $1.size }
+        summary.stringValue = games.isEmpty ? "" : "\(found.count) of \(games.count) games found in the folder (\(sizeText(total)) of game files)."
+    }
+
+    // MARK: choices
+
+    func pick(files: Bool, message: String, _ done: @escaping (String) -> Void) {
+        let p = NSOpenPanel()
+        p.message = message
+        p.canChooseFiles = files
+        p.canChooseDirectories = !files
+        p.allowsMultipleSelection = false
+        p.begin { r in if r == .OK, let u = p.url { done(u.path) } }
+    }
+
+    @objc func chooseRoms() { pick(files: false, message: "Choose the folder that holds your game files") { Settings.roms = $0; self.updateLabels(); self.check() } }
+    @objc func chooseKeys() { pick(files: true, message: "Choose your prod.keys (dumped from your own Switch)") { Settings.keys = $0; self.updateLabels() } }
+    @objc func chooseApk() { pick(files: true, message: "Choose the Nebulos app file (.apk)") { Settings.apk = $0; self.updateLabels() } }
+
+    // MARK: device
+
+    @objc func refreshDevices() {
+        capture(["devices"]) { code, text in
+            self.devices = (try? JSONDecoder().decode([Device].self, from: Data(text.utf8))) ?? []
+            self.devicePopup.removeAllItems()
+            self.devices.forEach { self.devicePopup.addItem(withTitle: "\($0.model) (\($0.serial))") }
+            if self.devices.isEmpty { self.devicePopup.addItem(withTitle: "no device found: connect it with USB and allow debugging") }
+            self.deviceChanged()
+        }
+    }
+
+    @objc func deviceChanged() {
+        guard let d = device else { deviceInfo.stringValue = "Needs adb (Android platform-tools) and USB debugging switched on in the device's developer options."; return }
+        var t = d.installed ? "Nebulos is installed." : "Nebulos is not installed yet: use Install app."
+        if d.installed { t += d.allFiles ? " All files access is on." : " All files access is OFF: switch it on for Nebulos in the device's settings (Apps > Nebulos > Permissions > All files access)." }
+        t += " \(sizeText(d.freeBytes)) free in the device's own storage."
+        deviceInfo.stringValue = t
+    }
+
+    // MARK: actions
+
+    @objc func check() {
+        guard !Settings.roms.isEmpty else { chooseRoms(); return }
+        capture(["scan", "--roms", Settings.roms]) { code, text in
+            guard let g = try? JSONDecoder().decode([Game].self, from: Data(text.utf8)) else { self.append("could not read the folder"); return }
+            self.games = g
+            self.status = [:]
+            g.forEach { self.status[$0.key] = self.baseStatus($0) }
+            self.table.reloadData()
+            self.updateSummary()
+        }
+    }
+
+    func begin(_ args: [String], title: String, onLine: @escaping (String) -> Void = { _ in }, after: @escaping (Int32) -> Void = { _ in }) {
+        guard running == nil else { return }
+        setBusy(true)
+        append("---- \(title) ----")
+        running = stream(args, line: { l in
+            if l.hasPrefix("@@") { onLine(l) } else { self.append(l) }
+        }, finished: { code in
+            self.running = nil
+            self.setBusy(false)
+            self.append(code == 0 ? "---- finished ----" : "---- stopped or failed (see above) ----")
+            self.refreshDevices()
+            after(code)
+        })
+    }
+
+    @objc func install() {
+        guard !Settings.apk.isEmpty else { chooseApk(); return }
+        guard device != nil else { alert("No device", "Connect the device with USB and press Refresh."); return }
+        begin(["install", "--apk", Settings.apk, "--serial", serial], title: "Installing the app")
+    }
+
+    @objc func copyGames() {
+        guard !Settings.roms.isEmpty else { chooseRoms(); return }
+        guard device != nil else { alert("No device", "Connect the device with USB and press Refresh."); return }
+        guard !Settings.apk.isEmpty else { alert("App file missing", "Choose the Nebulos app file first. The Jak games read it."); return }
+        let needsKeys = games.contains { $0.found && ($0.how == "switch" || $0.how == "mp4") }
+        if needsKeys && Settings.keys.isEmpty { alert("Keys missing", "The Switch games need your prod.keys. Choose them first."); return }
+        if let d = device, !d.installed { alert("Nebulos is not installed", "Press Install app first."); return }
+        var args = ["sync", "--roms", Settings.roms, "--apk", Settings.apk, "--serial", serial]
+        if !Settings.keys.isEmpty { args += ["--keys", Settings.keys] }
+        if forceBox.state == .on { args.append("--force") }
+        progress.doubleValue = 0
+        games.forEach { if $0.found { status[$0.key] = "waiting" } }
+        table.reloadData()
+        begin(args, title: "Copying games", onLine: { l in
+            let p = l.split(separator: " ", maxSplits: 3).map(String.init)
+            if p.count >= 3, p[0] == "@@job" {
+                let text: [String: String] = ["start": "working...", "done": "done", "skipped": "already copied", "failed": "FAILED"]
+                self.status[p[1]] = text[p[2]] ?? p[2]
+                self.table.reloadData()
+            } else if p.count >= 3, p[0] == "@@progress", let a = Double(p[1]), let b = Double(p[2]), b > 0 {
+                self.progress.doubleValue = a / b
+            }
+        }, after: { _ in self.table.reloadData() })
+    }
+
+    @objc func stop() {
+        guard let p = running else { return }
+        append("stopping ...")
+        killTree(p.processIdentifier)
+    }
+
+    func alert(_ title: String, _ text: String) {
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        a.runModal()
+    }
+
+    // MARK: table
+
+    func numberOfRows(in tableView: NSTableView) -> Int { games.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let g = games[row]
+        let id = tableColumn?.identifier.rawValue ?? ""
+        let cell = NSTextField(labelWithString: "")
+        cell.lineBreakMode = .byTruncatingTail
+        let st = status[g.key] ?? ""
+        switch id {
+        case "title": cell.stringValue = g.title
+        case "how": cell.stringValue = howText(g)
+        case "size": cell.stringValue = sizeText(g.size)
+        default:
+            cell.stringValue = st
+            cell.textColor = st == "done" || st == "already copied" ? .systemGreen : st == "FAILED" ? .systemRed : g.found ? .labelColor : .secondaryLabelColor
+        }
+        if !g.found && id != "status" { cell.textColor = .secondaryLabelColor }
+        return cell
+    }
+}
+
+// MARK: - the app
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let controller = Controller()
+    func applicationDidFinishLaunching(_ n: Notification) {
+        let main = NSMenu()
+        let appItem = NSMenuItem(); main.addItem(appItem)
+        let appMenu = NSMenu(); appItem.submenu = appMenu
+        appMenu.addItem(withTitle: "Quit Nebulos Builder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let editItem = NSMenuItem(); main.addItem(editItem)
+        let edit = NSMenu(title: "Edit"); editItem.submenu = edit
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        NSApp.mainMenu = main
+        controller.start()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply {
+        if let p = controller.running { killTree(p.processIdentifier) }
+        return .terminateNow
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()
