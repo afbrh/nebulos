@@ -42,11 +42,13 @@ open class KeepAliveService : Service() {
 }
 
 class KeepAliveWwhd : KeepAliveService()
+class KeepAlivePrimehack : KeepAliveService()
 
 object KeepAlive {
-    /** Service for a core process name such as "com.noryan.nebulos:wwhd". */
+    /** Service for a core process name such as "com.noryan.nebulos:primehack". */
     fun serviceFor(process: String): Class<out KeepAliveService>? = when (process.substringAfter(':', "")) {
         "wwhd" -> KeepAliveWwhd::class.java
+        "primehack" -> KeepAlivePrimehack::class.java
         else -> null
     }
 
@@ -62,5 +64,5 @@ object KeepAlive {
     }
 
     /** Process names that have a service, for the manifest. */
-    val processes = listOf("wwhd")
+    val processes = listOf("wwhd", "primehack")
 }

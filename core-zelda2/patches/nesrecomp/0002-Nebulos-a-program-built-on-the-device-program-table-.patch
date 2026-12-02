@@ -1,0 +1,76 @@
+From 842531bf6c2740a657e46be463584b70bf030ec3 Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 19:15:23 -0600
+Subject: [PATCH 2/2] Nebulos: a program built on the device (program table),
+ and a second controller from the app
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ runner/cyc/cyc_recomp.h | 39 +++++++++++++++++++++++++++++++++++++++
+ runner/cyc/cyc_sdl.c    |  3 +++
+ 2 files changed, 42 insertions(+)
+
+diff --git a/runner/cyc/cyc_recomp.h b/runner/cyc/cyc_recomp.h
+index 0ccaf3d..90b5e9a 100644
+--- a/runner/cyc/cyc_recomp.h
++++ b/runner/cyc/cyc_recomp.h
+@@ -88,3 +88,42 @@ typedef struct {
+ /* Provided by the generated umbrella file (the count may be 0). */
+ extern const CycHookSite cyc_native_hook_sites[];
+ extern const uint32_t    cyc_native_hook_site_count;
++
++#ifdef NESRECOMP_ONDEVICE
++/* Nebulos: the program is built on the player's device and loaded at start. The generated library is compiled with the
++ * declarations above and exports this table (NESRECOMP_PROGRAM_TABLE, written by the builder); the engine, linked
++ * without a program, reads it through cyc_program. */
++typedef struct CycProgram {
++    const char *const *program_name, *const *display_name, *const *fds_bios_path, *const *fds_image_path, *const *fds_hle;
++    const uint32_t *prg_hash, *cart_hash, *fds_bios_crc32;
++    const uint8_t *console;
++    const CycRamView *const *ram_views;
++    const uint32_t *ram_view_count;
++    const CycHookSite *hook_sites;
++    const uint32_t *hook_site_count;
++    bool (*has)(uint16_t addr);
++    bool (*prg_guard_available)(void);
++    bool (*prg_code_byte)(uint32_t offset);
++    void (*run)(void);
++} CycProgram;
++#ifndef NESRECOMP_PROGRAM_TABLE
++extern const CycProgram *cyc_program;
++#define cyc_native_program_name        (*cyc_program->program_name)
++#define cyc_native_display_name        (*cyc_program->display_name)
++#define cyc_native_fds_bios_path       (*cyc_program->fds_bios_path)
++#define cyc_native_fds_image_path      (*cyc_program->fds_image_path)
++#define cyc_native_fds_hle             (*cyc_program->fds_hle)
++#define cyc_native_prg_hash            (*cyc_program->prg_hash)
++#define cyc_native_cart_hash           (*cyc_program->cart_hash)
++#define cyc_native_fds_bios_crc32      (*cyc_program->fds_bios_crc32)
++#define cyc_native_console             (*cyc_program->console)
++#define cyc_native_ram_views           (cyc_program->ram_views)
++#define cyc_native_ram_view_count      (*cyc_program->ram_view_count)
++#define cyc_native_hook_sites          (cyc_program->hook_sites)
++#define cyc_native_hook_site_count     (*cyc_program->hook_site_count)
++#define cyc_native_has                 (cyc_program->has)
++#define cyc_native_prg_guard_available (cyc_program->prg_guard_available)
++#define cyc_native_prg_code_byte       (cyc_program->prg_code_byte)
++#define cyc_native_run                 (cyc_program->run)
++#endif
++#endif
+diff --git a/runner/cyc/cyc_sdl.c b/runner/cyc/cyc_sdl.c
+index 85105ca..991b5cd 100644
+--- a/runner/cyc/cyc_sdl.c
++++ b/runner/cyc/cyc_sdl.c
+@@ -2093,6 +2093,9 @@ int cyc_sdl_main(const char *title_in, int scale)
+             cyc_session_logical_input(st.buttons,CYC_INPUT_PLAYERS);
+             cyc_session_game_input(st.game_buttons,CYC_INPUT_PLAYERS);
+             cyc_session_input(buttons);
++#ifdef NEBULOS
++            buttons[1] |= (uint8_t)NebulosPad2();
++#endif
+             cyc_set_controller(0, buttons[0]);
+             cyc_set_controller(1, buttons[1]);
+             zapper_mouse_frame();
+-- 
+2.54.0 (Apple Git-157)
+

@@ -40,20 +40,26 @@ GAMES = {
     "The Legend of Zelda - A Link Between Worlds.cci": ("N3DS", "albw", "rom"),
 }
 
-# Games cut from the app on 2026-12-01 (their cores are in the git tag pre-scope-cut-2026-12-01 and the backup folder
-# _backup_removed_cores_2026-12-01). Move a line back into GAMES to bring a game back.
-REMOVED_GAMES = {
-    "Super Mario 3D World + Bowser's Fury.xci": ("SWITCH", "sm3dw", "data"),
-    "Super Mario Galaxy 2.rvz": ("WII", "smg2", "data"),
-    "Super Mario Galaxy.rvz": ("WII", "galaxy", "import"),
-    "Metroid - Other M.rvz": ("WII", "otherm", "data"),
-    "The Legend of Zelda - Ocarina of Time.z64": ("N64", "shipwright", "import"),
+# More games, each run by its own core. Their cores were cut for a while on 2026-12-01 and are back (git tag pre-scope-cut-2026-12-01 is
+# the last commit before the cut). All of them are copied to the device as they are ("rom"): the core builds or imports its own data from the
+# game file on the first launch. No Mac-side preparer exists for them yet.
+MORE_GAMES = {
+    "Super Mario 3D World + Bowser's Fury.xci": ("SWITCH", "sm3dw", "rom"),
+    "Super Mario Galaxy 2.rvz": ("WII", "smg2", "rom"),
+    "Super Mario Galaxy.rvz": ("WII", "galaxy", "rom"),
+    "Metroid - Other M.rvz": ("WII", "otherm", "rom"),
+    "Super Mario Sunshine.ciso": ("GAMECUBE", "sunshine", "rom"),
+    "The Legend of Zelda - Ocarina of Time.z64": ("N64", "shipwright", "rom"),
     "The Legend of Zelda - Oracle of Ages.gbc": ("GBC", "oracles", "rom"),
     "The Legend of Zelda - Oracle of Seasons.gbc": ("GBC", "oracles", "rom"),
     "The Legend of Zelda - Phantom Hourglass.nds": ("NDS", "ph", "rom"),
     "The Legend of Zelda - Spirit Tracks.nds": ("NDS", "st", "rom"),
-    "Super Mario Sunshine.ciso": ("GAMECUBE", "sunshine", "rom"),
+    "The Legend of Zelda II - The Adventure of Link.nes": ("NES", "zelda2", "rom"),
+    "New Super Mario Bros. U Deluxe.xci": ("SWITCH", "nsmbu", "rom"),
+    "Dark Cloud.iso": ("PS2", "darkcloud", "rom"),
+    "Metroid Prime Trilogy.rvz": ("WII", "primehack", "rom"),
 }
+GAMES.update(MORE_GAMES)
 
 
 def title_of(file_name):

@@ -14,11 +14,16 @@
 # Keep every engine package whole (APK size is dominated by the native libraries, so this costs little).
 -keep class org.libsdl.** { *; }
 -keep class dev.encounter.** { *; }
+-keep class com.dishii.** { *; }   # Ship of Harkinian (core-shipwright): JNI looks these up by name
 -keep class com.twoshipfork.** { *; }   # 2 Ship 2 Harkinian (core-twoship)
 -keep class org.wwhdrecomp.** { *; }
 -keep class com.botwrecompandroid.** { *; }
 -keep class com.totkrecompandroid.** { *; }
 -keep class com.noryan.recompsdl.** { *; }
+-keep class com.phrecomp.ph.** { *; }   # :core-ph: its native code binds these by exact name
+-keep class com.strecomp.st.** { *; }   # :core-st: the same
+-keep class org.oracles.** { *; }   # :core-oracles: the same
+-keep class com.noryan.nebulos.core.zelda2.** { *; }   # incl. the renamed SDL2 Java glue
 -keep class com.noryan.nebulos.core.tmc.** { *; }   # incl. the renamed SDL2 Java glue (JNI looks these classes up by name)
 # Looked up by name from native code (FindClass), with no Java reference R8 could see: some native initialisers ask for kotlin/Pair.
 -keep class kotlin.Pair { *; }
@@ -28,9 +33,15 @@
 
 -keep class com.smorecompandroid.** { *; }
 
+-keep class dev.nebula.galaxy.** { *; }
+-keep class dev.nebula.sdl.** { *; }
+-keep class com.noryan.nebulos.core.galaxy.** { *; }
+-keep class dev.chasem.sms.** { *; }
+-keep class com.noryan.nebulos.core.sunshine.** { *; }
 -keep class com.noryan.nebulos.core.dread.** { *; }
 -keep class com.noryan.nebulos.core.mpr.** { *; }
 -keep class com.noryan.nebulos.core.mp4.** { *; }
+-keep class com.noryan.nebulos.core.sm3dw.** { *; }
 -keep class com.noryan.nebulos.core.las.** { *; }
 -keep class com.noryan.nebulos.core.eow.** { *; }
 -keep class com.noryan.nebulos.core.wonder.** { *; }
@@ -46,10 +57,15 @@
 -keep class com.noryan.nebulos.core.msr.** { *; }
 -keep class com.noryan.nebulos.core.mzm.** { *; }
 -keep class com.noryan.nebulos.core.mfusion.** { *; }
+-keep class com.noryan.nebulos.core.otherm.** { *; }   # JNI names, and methods the game calls by name
+-keep class com.noryan.nebulos.core.nsmbu.** { *; }   # JNI names, and methods the host library calls
 -keep class com.noryan.nebulos.recomp.GbaPort** { *; }   # JNI names in the ports' libraries
 
 -keep class com.noryan.nebulos.core.darkchronicle.** { *; }
 
+# :core-smg2 (renamed SDL3 / Aurora Java glue: JNI looks these classes up by name)
+-keep class dev.smg2.** { *; }
+-keep class com.noryan.nebulos.core.smg2.** { *; }
 
 # :core-echoes (the port's Java, and its renamed SDL3 / Aurora glue: JNI looks these classes up by name)
 -keep class org.metroidprime2.port.** { *; }

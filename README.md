@@ -1,12 +1,13 @@
 # Nebulos
 
 Android multi-emulator front end (GPLv3). One ROM library, one controller mapper, one in-game menu
-(Close Game, Change Controller Mapping, Save State, Load State, Set Hotkeys) across embedded one-game native ports.
+(Close Game, Change Controller Mapping, Save State, Load State, Set Hotkeys) across embedded cores:
+PrimeHack, plus one-game native ports.
 Architecture: see CONTRACT.md and nebulos-api/INTEGRATION.md. Licenses: core-*/LICENSE-NOTES.md.
 
 ## Building
 This repo does NOT contain the emulator sources. Several modules use `includeBuild("../<name>-src/...")`
-against patched local checkouts (the port sources,
+against patched local checkouts (primehack-romcore-src and the port sources,
 see ENGINE-SOURCES.md). Patches are mirrored under
 `core-*/patches/` where available. Required env:
 JAVA_HOME=<JDK17>/Contents/Home, ANDROID_HOME, VCPKG_ROOT=<cemu-src>/dependencies/vcpkg. Then `./gradlew :app:assembleDebug`.

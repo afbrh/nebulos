@@ -1,6 +1,6 @@
 # Freezing a Switch game's runtime
 
-All Switch cores (smo, dread, mp4, sshd, wonder, las, eow; sm3dw was removed 2026-12-01) share one native runtime, `../smorecomp-src` (built by `:core-smo`'s CMake). A
+All Switch cores (smo, dread, mp4, sshd, wonder, sm3dw, las, eow) share one native runtime, `../smorecomp-src` (built by `:core-smo`'s CMake). A
 **frozen** game loads its own copy of that runtime, built from a git tag, so later runtime edits for another game cannot regress it.
 
 How it works
@@ -15,7 +15,7 @@ How it works
 
 ## Current state: ONE shared frozen runtime (2026-11-26, shared-v31)
 
-Every Switch game (smo, dread, wonder, las, eow, sshd, mp4) loads the same frozen runtime, tag **`shared-v31`**, worktree
+Every Switch game (smo, dread, sm3dw, wonder, las, eow, sshd, mp4) loads the same frozen runtime, tag **`shared-v31`**, worktree
 `../smorecomp-frozen/shared-v31`, one library `libsmo_main_shared_v31.so` (no live `libsmo_main.so` in the APK unless a game is thawed).
 Earlier versions stay in git with their worktrees: `shared-v1` .. `shared-v30`; the older per-game tags are no longer used.
 

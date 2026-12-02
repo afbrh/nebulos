@@ -1,0 +1,464 @@
+From 4b8a71dbd020fe35e5c194f5a801991bb2b383b6 Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 18:35:09 -0600
+Subject: [PATCH] Nebulos: X and Y item buttons and fast text, back without the
+ hand-written game code
+
+The port's own game/features.c is part of the engine; the plans mark the places where its rewritten routines used it,
+and the game built on the device looks in on the engine there (src/ondevice/patches.c). Both are always on.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt                 |  2 +-
+ src/ondevice/features_stub.c   | 18 -------------
+ src/ondevice/module.c          |  4 +++
+ src/ondevice/module.h          | 10 +++++++-
+ src/ondevice/patches.c         | 39 ++++++++++++++++++++++++++++
+ src/ondevice/plan/ages.plan    | 11 ++++++++
+ src/ondevice/plan/seasons.plan |  9 +++++++
+ src/ondevice/translate.cpp     | 14 ++++++++++
+ src/platform/app.c             | 20 ++++++++++-----
+ src/platform/nebulos.c         |  8 ++----
+ src/platform/nebulos.h         |  2 --
+ tools/ondevice_check/check.sh  |  2 +-
+ tools/ondevice_plan.py         | 47 +++++++++++++++++++++++++++++++++-
+ 13 files changed, 150 insertions(+), 36 deletions(-)
+ delete mode 100644 src/ondevice/features_stub.c
+ create mode 100644 src/ondevice/patches.c
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a648edb..43848be 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -240,7 +240,7 @@ if(ANDROID)
+     set(ORACLES_ENGINE_SRC ${ORACLES_SHARED_SRC})
+     list(REMOVE_ITEM ORACLES_ENGINE_SRC ${ORACLES_GAME_SRC})
+     add_library(oraclesengine STATIC ${ORACLES_ENGINE_SRC} src/core/cpu.c src/game/syms.c src/game/cyc.c
+-      src/ondevice/module.c src/ondevice/features_stub.c)
++      src/ondevice/module.c src/ondevice/patches.c src/game/features.c)   # the extras are the port's own code
+     target_include_directories(oraclesengine PUBLIC src)
+     target_compile_definitions(oraclesengine PUBLIC ORACLES_MODULE=1)
+     target_compile_definitions(oracleswide PRIVATE ORACLES_MODULE=1)
+diff --git a/src/ondevice/features_stub.c b/src/ondevice/features_stub.c
+deleted file mode 100644
+index 65109e7..0000000
+--- a/src/ondevice/features_stub.c
++++ /dev/null
+@@ -1,18 +0,0 @@
+-// The port's optional extras (game/features.c) live in its hand-written game code, which this build does not have: they
+-// are off, and say so by doing nothing.
+-#include "game/features.h"
+-#include "core/gb.h"
+-
+-Features features;
+-
+-bool features_quick_swap(struct GB *gb) { (void)gb; return false; }
+-void features_frame(struct GB *gb) { (void)gb; }
+-bool features_assign_slot(struct GB *gb, int slot) { (void)gb; (void)slot; return false; }
+-bool features_touch_available(struct GB *gb) { (void)gb; return false; }
+-bool features_touch_equip(struct GB *gb, int slot, uint8_t item) { (void)gb; (void)slot; (void)item; return false; }
+-bool features_extra_shield_equipped(struct GB *gb) { (void)gb; return false; }
+-uint8_t features_slot_press(struct GB *gb, int slot, uint8_t native_buttons) { (void)gb; (void)slot; (void)native_buttons; return 0; }
+-void features_slot_release(struct GB *gb, int slot) { (void)gb; (void)slot; }
+-uint8_t features_hud_item(struct GB *gb, uint16_t addr) { return gb->wram[0][addr & 0xfff]; }
+-void features_treasure_object(struct GB *gb, uint8_t id, uint8_t subid, uint8_t out[4]) { (void)gb; (void)id; (void)subid; out[0] = out[1] = out[2] = out[3] = 0; }
+-void features_treasure_loaded(struct GB *gb, uint16_t obj) { (void)gb; (void)obj; }
+diff --git a/src/ondevice/module.c b/src/ondevice/module.c
+index c9a4061..bbcb373 100644
+--- a/src/ondevice/module.c
++++ b/src/ondevice/module.c
+@@ -6,6 +6,10 @@
+ #include <stdio.h>
+ #include <string.h>
+ 
++// Only the built module calls these (patches.c): referred to here so that the engine's library holds them.
++void (*const oracles_extras_patch)(GB *, int) = oracles_patch;
++uint8_t (*const oracles_extras_flags)(GB *, int) = oracles_flags;
++
+ static void (*const *loop_ends)(GB *);
+ static int loop_count;
+ 
+diff --git a/src/ondevice/module.h b/src/ondevice/module.h
+index 602ac80..7d2e123 100644
+--- a/src/ondevice/module.h
++++ b/src/ondevice/module.h
+@@ -5,11 +5,19 @@
+ #include <stdbool.h>
+ #include <stddef.h>
+ 
+-#define ORACLES_MODULE_ABI 1
++#define ORACLES_MODULE_ABI 2
+ 
+ // bank, address, the routine, HOOK_* flags
+ typedef struct { uint16_t bank, addr; void (*fn)(GB *gb); int flags; } OraclesModuleHook;
+ 
++// The engine's extras (patches.c): at the places the plan marks, with which extra it is, the module calls oracles_patch
++// before an instruction, or, at a conditional branch, goes by the flags oracles_flags gives. Each does nothing unless its
++// extra is on, so the game runs exactly as the ROM without them.
++enum { ORACLES_PATCH_TEXT_SKIP, ORACLES_PATCH_SHIELD_POSE, ORACLES_PATCH_HUD_COMPARE, ORACLES_PATCH_HUD_B, ORACLES_PATCH_HUD_A,
++       ORACLES_PATCH_SHIELD_CHARGING };
++void oracles_patch(GB *gb, int what);
++uint8_t oracles_flags(GB *gb, int what);
++
+ // Loads the module and gives its routines to the engine. `game` is "ages" or "seasons". Once per process.
+ bool oracles_module_load(const char *path, const char *game, char *error, size_t error_size);
+ // The engine's dispatch table (hooks.c).
+diff --git a/src/ondevice/patches.c b/src/ondevice/patches.c
+new file mode 100644
+index 0000000..c3775da
+--- /dev/null
++++ b/src/ondevice/patches.c
+@@ -0,0 +1,39 @@
++// Where the extras of game/features.c reach into the game: the places the port wired them into its hand-written game
++// code, here as a change to the registers before one instruction of the translated game, or to the way one branch goes
++// (module.h; the addresses are in the plans, tools/ondevice_plan.py).
++#include "game/game.h"
++#include "game/features.h"
++#include "ondevice/module.h"
++
++void oracles_patch(GB *gb, int what) {
++  switch (what) {
++  case ORACLES_PATCH_SHIELD_POSE:         // Link's walking pose, A holding the B item: a shield on X or Y counts
++    if (features.extra_slots && features_extra_shield_equipped(gb)) A = ITEM_SHIELD;
++    break;
++  case ORACLES_PATCH_HUD_COMPARE:         // the status bar compares the item at HL: not one only borrowed by a button
++    alu_cp(gb, features_hud_item(gb, HL));
++    break;
++  case ORACLES_PATCH_HUD_B:               // the status bar read the B item
++    A = features_hud_item(gb, wInventoryB);
++    break;
++  case ORACLES_PATCH_HUD_A:
++    A = features_hud_item(gb, wInventoryA);
++    break;
++  default: break;
++  }
++}
++
++uint8_t oracles_flags(GB *gb, int what) {
++  switch (what) {
++  case ORACLES_PATCH_TEXT_SKIP:           // the text timer: take the path of an A or B press, so a line appears at once
++    if (features.fast_text) return F & (uint8_t)~FZ;
++    break;
++  case ORACLES_PATCH_SHIELD_CHARGING:     // with extra hands the shield may guard while a sword charges or waits
++    if (features.extra_slots && W8(w1ParentItem2_id) == ITEM_SWORD &&
++        (W8(w1ParentItem2_state) == 2 || W8(w1ParentItem2_state) == 3) && !W8(w1ParentItem3_enabled) && !W8(w1ParentItem4_enabled))
++      return F | FZ;
++    break;
++  default: break;
++  }
++  return F;
++}
+diff --git a/src/ondevice/plan/ages.plan b/src/ondevice/plan/ages.plan
+index 9466750..1d19e6d 100644
+--- a/src/ondevice/plan/ages.plan
++++ b/src/ondevice/plan/ages.plan
+@@ -6868,6 +6868,16 @@ label 3f 7cc7
+ label 3f 7cce
+ label 3f 7cd1
+ label 3f 7cf8
++patch 02 526e 2
++patch 02 5274 2
++patch 02 52dd 3
++patch 02 52eb 4
++patch 02 5365 3
++patch 02 536e 4
++patch 02 54ec 3
++patch 06 460d 1
++branch 06 4a5f 5
++branch 3f 51cf 0
+ entry 00 0040 -
+ entry 00 0048 -
+ entry 00 0050 -
+@@ -13519,6 +13529,7 @@ entry 06 4524 -
+ entry 06 4531 -
+ entry 06 4553 -
+ entry 06 4586 -
++entry 06 4589 -
+ entry 06 462d -
+ entry 06 4658 -
+ entry 06 4668 -
+diff --git a/src/ondevice/plan/seasons.plan b/src/ondevice/plan/seasons.plan
+index e4e6ded..f6298a8 100644
+--- a/src/ondevice/plan/seasons.plan
++++ b/src/ondevice/plan/seasons.plan
+@@ -5518,6 +5518,14 @@ label 3f 5917
+ label 3f 59b7
+ label 3f 59c1
+ label 3f 5a7a
++patch 02 52af 3
++patch 02 52bd 4
++patch 02 5337 3
++patch 02 5340 4
++patch 02 54af 3
++patch 06 45ec 1
++branch 06 4a04 5
++branch 3f 51fe 0
+ entry 00 0040 -
+ entry 00 0048 -
+ entry 00 0050 -
+@@ -11735,6 +11743,7 @@ entry 06 4518 -
+ entry 06 4527 -
+ entry 06 4549 -
+ entry 06 457c -
++entry 06 457f -
+ entry 06 460c -
+ entry 06 4637 -
+ entry 06 4647 -
+diff --git a/src/ondevice/translate.cpp b/src/ondevice/translate.cpp
+index 7461d98..3ca0637 100644
+--- a/src/ondevice/translate.cpp
++++ b/src/ondevice/translate.cpp
+@@ -46,6 +46,8 @@ struct Plan {
+   std::string game;
+   std::vector<Reloc> relocs;
+   std::set<std::pair<int, int>> labels, locals;
++  std::map<std::pair<int, int>, int> patches;   // instructions an engine extra looks in before
++  std::map<std::pair<int, int>, int> branches;  // conditional branches an engine extra helps decide
+   std::vector<Entry> entries;
+   std::set<std::pair<int, int>> entry_set;
+ };
+@@ -296,6 +298,9 @@ bool Translator::routine(int bank, int start, bool strict, std::string &out) {
+     const Insn &i = kv.second;
+     int a = i.a;
+     if (targets.count(a) || p_.locals.count({bank, a})) out += fmt("L_%04x:\n", a);
++    auto patch = p_.patches.find({bank, a});
++    if (patch != p_.patches.end()) out += fmt("  oracles_patch(gb, %d);\n", patch->second);
++    auto branch = p_.branches.find({bank, a});
+     std::string line;
+     switch (i.kind) {
+     case OP: line = fmt("I(0x%04x, %d);", a, i.cy) + (i.eff.empty() ? "" : " " + i.eff + ";"); break;
+@@ -348,6 +353,11 @@ bool Translator::routine(int bank, int start, bool strict, std::string &out) {
+     case SPLOAD: line = fmt("I(0x%04x, %d); ", a, i.cy) + i.eff + fmt("; gb->sp_loads++; HANDOFF_UP(0x%04x);", a + i.len); break;
+     default: return false;
+     }
++    if (branch != p_.branches.end()) {            // the extra helps decide the branch; the flags stay as the game left them
++      size_t at = line.find("(F & ");
++      if (at == std::string::npos) return false;
++      line.replace(at, 5, fmt("(oracles_flags(gb, %d) & ", branch->second));
++    }
+     out += "  " + line + "\n";
+     bool falls = !(i.kind == RET_ || i.kind == RETI_ || i.kind == JP || i.kind == JPHL || i.kind == JUMPTABLE || i.kind == SPLOAD);
+     int next = a + i.len;
+@@ -374,6 +384,10 @@ bool read_plan(const std::string &text, Plan &p, std::string &error) {
+       int b = 0, a = 0;
+       l >> std::hex >> b >> a;
+       (word == "label" ? p.labels : p.locals).insert({b, a});
++    } else if (word == "patch" || word == "branch") {
++      int b = 0, a = 0, what = 0;
++      l >> std::hex >> b >> a >> std::dec >> what;
++      (word == "patch" ? p.patches : p.branches)[{b, a}] = what;
+     } else if (word == "entry") {
+       Entry e{};
+       std::string letters;
+diff --git a/src/platform/app.c b/src/platform/app.c
+index 454ec9f..96367df 100644
+--- a/src/platform/app.c
++++ b/src/platform/app.c
+@@ -721,12 +721,12 @@ static void nebulos_settings(void) {
+   settings.fill = true;
+   settings.widescreen = nebulos_view_4_3() ? WIDE_4_3 : WIDE_OFF;
+   settings.dim_sides = false;
+-  settings.holdable_items = nebulos_item_buttons();
++  settings.holdable_items = 4;  // A, B and, always, X and Y
+   settings.extra_item_hud = true;
+   settings.split_item_hud = false;
+   settings.dual_screen = settings.haptics = settings.portable = false;
+   settings.d1_randomizer = settings.essence_tracker = false;
+-  settings.fast_text = nebulos_fast_text();
++  settings.fast_text = true;
+   settings.pad_style = STYLE_NINTENDO;
+   bindings_default(&settings.bindings);
+   settings.bindings.pad[ACT_A] = SDL_GAMEPAD_BUTTON_EAST;
+@@ -748,10 +748,18 @@ static void apply_game_settings(void) {
+ }
+ 
+ // Per-game X/Y/L/R assignments. Older profiles contain only the first two bytes.
++static void item_buttons_path(char *path, size_t size, const char *dir) {
++#ifdef ORACLES_NEBULOS  // beside the battery save
++  const char *slash = strrchr(nebulos_sav, '/');
++  if (slash) { snprintf(path, size, "%.*s/item_buttons", (int)(slash - nebulos_sav), nebulos_sav); return; }
++#endif
++  snprintf(path, size, "%s/item_buttons", dir);
++}
++
+ static void item_buttons_load(const char *dir) {
+-  char path[1300];
++  char path[1400];
+   size_t n;
+-  snprintf(path, sizeof path, "%s/item_buttons", dir);
++  item_buttons_path(path, sizeof path, dir);
+   uint8_t *b = oracles_read_file(path, &n);
+   memset(features.slot_item, 0, sizeof features.slot_item);
+   if (b && (n == 2 || n == sizeof features.slot_item)) memcpy(features.slot_item, b, n);
+@@ -759,8 +767,8 @@ static void item_buttons_load(const char *dir) {
+ }
+ 
+ static void item_buttons_store(const char *dir) {
+-  char path[1300];
+-  snprintf(path, sizeof path, "%s/item_buttons", dir);
++  char path[1400];
++  item_buttons_path(path, sizeof path, dir);
+   write_file(path, features.slot_item, sizeof features.slot_item);
+ }
+ 
+diff --git a/src/platform/nebulos.c b/src/platform/nebulos.c
+index f493f9e..40412dd 100644
+--- a/src/platform/nebulos.c
++++ b/src/platform/nebulos.c
+@@ -4,7 +4,7 @@
+ #include <jni.h>
+ 
+ static SDL_AtomicInt menu_open, request, result, settings_dirty;
+-static SDL_AtomicInt view_4_3 = {1}, item_buttons = {2}, fast_text;
++static SDL_AtomicInt view_4_3 = {1};
+ 
+ bool nebulos_held(void) { return SDL_GetAtomicInt(&menu_open) || SDL_GetAtomicInt(&request) != NEBULOS_NONE; }
+ NebulosRequest nebulos_request(void) { return (NebulosRequest)SDL_GetAtomicInt(&request); }
+@@ -14,8 +14,6 @@ void nebulos_done(bool ok) {
+ }
+ bool nebulos_take_settings(void) { return SDL_CompareAndSwapAtomicInt(&settings_dirty, 1, 0); }
+ bool nebulos_view_4_3(void) { return SDL_GetAtomicInt(&view_4_3) != 0; }
+-int nebulos_item_buttons(void) { return SDL_GetAtomicInt(&item_buttons); }
+-bool nebulos_fast_text(void) { return SDL_GetAtomicInt(&fast_text) != 0; }
+ 
+ #define BRIDGE(type, name) JNIEXPORT type JNICALL Java_org_oracles_NebulosBridge_##name
+ 
+@@ -37,9 +35,7 @@ BRIDGE(void, quit)(JNIEnv *env, jclass c) {
+   SDL_PushEvent(&ev);
+ }
+ 
+-BRIDGE(void, configure)(JNIEnv *env, jclass c, jboolean four_three, jint items, jboolean fast) {
++BRIDGE(void, configure)(JNIEnv *env, jclass c, jboolean four_three) {
+   SDL_SetAtomicInt(&view_4_3, four_three != JNI_FALSE);
+-  SDL_SetAtomicInt(&item_buttons, items == 4 ? 4 : 2);
+-  SDL_SetAtomicInt(&fast_text, fast != JNI_FALSE);
+   SDL_SetAtomicInt(&settings_dirty, 1);
+ }
+diff --git a/src/platform/nebulos.h b/src/platform/nebulos.h
+index 6a37b9d..c5e90e6 100644
+--- a/src/platform/nebulos.h
++++ b/src/platform/nebulos.h
+@@ -10,5 +10,3 @@ NebulosRequest nebulos_request(void);  // the state asked for, not yet done
+ void nebulos_done(bool ok);            // its outcome
+ bool nebulos_take_settings(void);      // true once after a setting changed
+ bool nebulos_view_4_3(void);
+-int nebulos_item_buttons(void);        // 2 (A and B) or 4 (X and Y hold items too)
+-bool nebulos_fast_text(void);
+diff --git a/tools/ondevice_check/check.sh b/tools/ondevice_check/check.sh
+index b14f134..da60b55 100755
+--- a/tools/ondevice_check/check.sh
++++ b/tools/ondevice_check/check.sh
+@@ -15,7 +15,7 @@ if [ "$(uname)" != Darwin ]; then export_flag=-rdynamic; undefined=-fPIC; ext=so
+ objs=()
+ for f in core/gb core/bus core/cpu_common core/sha1 core/hash hw/timer hw/ppu hw/apu hw/dma hw/io hw/render platform/png \
+          platform/error_log platform/archive platform/tas platform/setup hooks/hooks rt/fibers core/cpu assets/assets \
+-         assets/codemap game/syms game/cyc ondevice/module ondevice/features_stub; do
++         assets/codemap game/syms game/cyc ondevice/module ondevice/patches game/features; do
+   clang -O2 -w -DORACLES_MODULE=1 -I$S -c $S/$f.c -o "$W/${f//\//_}.eng.o"; objs+=("$W/${f//\//_}.eng.o")
+ done
+ clang -O2 -w -DORACLES_MODULE=1 -I$S "$here/movie_check.c" "${objs[@]}" $export_flag -o "$W/movie_check" -ldl
+diff --git a/tools/ondevice_plan.py b/tools/ondevice_plan.py
+index c719d1a..3cf5b92 100644
+--- a/tools/ondevice_plan.py
++++ b/tools/ondevice_plan.py
+@@ -44,9 +44,44 @@ def offset(bank, a):
+     return a if a < 0x4000 else bank * 0x4000 + a - 0x4000
+ 
+ 
+-# the translator, with four changes for whole games
++# Where the engine's extras (src/ondevice/patches.c) look in on the game: the routine, bytes into it, which extra
++# (the enum in src/ondevice/module.h), and the games it is in. An instruction there gets a call before it; a
++# conditional branch named in BRANCHES goes by the flags the extra gives instead, leaving the real flags alone.
++PATCHES_AT = [
++    ('updateCharacterDisplayTimer', 22, 'TEXT_SKIP', 'ages seasons'),
++    ('func_4553__notUnderwater', 109, 'SHIELD_POSE', 'ages seasons'),
++    ('updateStatusBar_body', 225, 'HUD_COMPARE', 'ages'),
++    ('updateStatusBar_body', 231, 'HUD_COMPARE', 'ages'),
++    ('loadEquippedItemGfx', 11, 'HUD_B', 'ages seasons'),
++    ('loadEquippedItemGfx', 25, 'HUD_A', 'ages seasons'),
++    ('drawItemTilesOnStatusBar', 13, 'HUD_B', 'ages seasons'),
++    ('drawItemTilesOnStatusBar', 22, 'HUD_A', 'ages seasons'),
++    ('loadStatusBarMap', 13, 'HUD_B', 'ages seasons'),
++    ('parentItemCode_shield', 8, 'SHIELD_CHARGING', 'ages seasons'),
++]
++PATCH_IDS = ['TEXT_SKIP', 'SHIELD_POSE', 'HUD_COMPARE', 'HUD_B', 'HUD_A', 'SHIELD_CHARGING']
++BRANCH_NAMES = ('TEXT_SKIP', 'SHIELD_CHARGING')
++sym_names = re.findall(r'^  S_(\w+),$', open('src/game/syms.h').read().split('SYM_COUNT')[0], re.M)
++sym_values = re.findall(r'0x([0-9a-f]{8})', open('src/game/syms.c').read().split(f'syms_{game}[')[1].split('};')[0])
++PATCHES, BRANCHES = {}, {}
++for routine, into, what, games in PATCHES_AT:
++    if game in games.split():
++        at = int(sym_values[sym_names.index(routine)], 16)
++        (BRANCHES if what in BRANCH_NAMES else PATCHES)[(at >> 16, (at & 0xffff) + into)] = PATCH_IDS.index(what)
++
++# a routine with a patch in it that the code map leaves out (the port calls it from its own C): translate it too
++for routine in ('func_4553__getLinkWalkingAnimation',):
++    at = int(sym_values[sym_names.index(routine)], 16)
++    if (at >> 16, at & 0xffff) not in {(b, a) for b, a, n, fl in hooks}:
++        hooks.append((at >> 16, at & 0xffff, routine, '-'))
++
++# the translator, with five changes for whole games
+ src = open('tools/transliterate.py').read()
+ for old, new in [
++    # an engine extra looks in before this instruction, or (a branch) is asked for the flags to go by
++    ("        com = f'  // {m}'\n",
++     "        com = f'  // {m}'\n        if (bank, a) in PATCHES: out.emit(f'oracles_patch(gb, {PATCHES[(bank, a)]});')\n"
++     "        if (bank, a) in BRANCHES: out.emit(f'oracles_branch({BRANCHES[(bank, a)]})')\n"),
+     # a jump table ends where the code map says instructions begin
+     ("if not (0x0150 <= w < 0x8000): break", "if not (0x0150 <= w < 0x8000) or (table and CODE_AT(bank, pos)): break"),
+     # a routine that runs on into data stops at the code map's end of its instructions (only where it would fail)
+@@ -62,6 +97,7 @@ for old, new in [
+     assert old in src, old
+     src = src.replace(old, new)
+ T = types.ModuleType('transliterate')
++T.PATCHES, T.BRANCHES = PATCHES, BRANCHES
+ T.STRICT = [False]
+ T.CODE_AT = lambda bank, a: offset(bank, a) in CODE
+ saved = sys.argv
+@@ -109,6 +145,9 @@ def translate(bank, a, strict):
+     with contextlib.redirect_stderr(io.StringIO()):
+         text = T.gen(name(bank, a), bank, a)
+     body = T.routine_body(bank, a)
++    if text is not None:        # the branch after such a marker goes by the extra's flags
++        text = re.sub(r'oracles_branch\((\d+)\)\s*if \((!?)\(F & ', r'if (\2(oracles_flags(gb, \1) & ', text)
++        assert 'oracles_branch' not in text, (bank, a)
+     T.STRICT[0] = False
+     return text, body, set(T.gen.targets) if text is not None else set()
+ 
+@@ -116,6 +155,7 @@ def translate(bank, a, strict):
+ strict = set()
+ done = set()
+ failed = []
++reached = set()     # the instructions in some routine
+ while queue:
+     more = set()
+     for b, a in queue:
+@@ -136,6 +176,7 @@ while queue:
+         done.add((b, a))
+         more |= targets
+         for ia, m, ln, cy, kind, info in body:
++            reached.add((b, ia))
+             if kind in ('call', 'callcc', 'rst', 'spload'):
+                 more.add((b, ia + ln))          # returns and thread resume points
+             if kind == 'halt':
+@@ -156,6 +197,7 @@ for key in list(T.entries):         # what could not be translated is left to th
+         del T.entries[key]
+ 
+ order = sorted(done)
++assert set(PATCHES) | set(BRANCHES) <= reached, f'a patch is in no routine: {sorted((set(PATCHES) | set(BRANCHES)) - reached)}'
+ os.makedirs('src/ondevice/plan', exist_ok=True)
+ with open(f'src/ondevice/plan/{game}.plan', 'w') as f:
+     f.write(f'# Oracle of {game.title()} (USA): addresses for src/ondevice/translate.cpp; made by tools/ondevice_plan.py\n')
+@@ -166,6 +208,9 @@ with open(f'src/ondevice/plan/{game}.plan', 'w') as f:
+         f.write(f'label {b:02x} {a:04x}\n')
+     for b, a in sorted(T.local_by_addr):
+         f.write(f'local {b:02x} {a:04x}\n')
++    for word, table in (('patch', PATCHES), ('branch', BRANCHES)):
++        for (b, a), what in sorted(table.items()):
++            f.write(f'{word} {b:02x} {a:04x} {what}\n')
+     for b, a in order:
+         letters = flags[(b, a)] + ('S' if (b, a) in strict else '')
+         f.write(f'entry {b:02x} {a:04x} {letters or "-"}\n')
+-- 
+2.54.0 (Apple Git-157)
+
