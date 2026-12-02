@@ -54,9 +54,36 @@ object OthermBuild {
         running.forEach { it.destroyForcibly() }
     }
 
+    /**
+     * The finished game library the Mac builder put in `<external files>/staged/otherm` (`libotherm_main.so`, and `kit.txt` with this
+     * app's kit id and the library's size, written last): moved into the app's private folder when it is for this kit. The Mac makes it
+     * from the player's disc in about three minutes; the device would need twelve. Returns whether the library is there now.
+     */
+    private fun importStaged(ctx: Context): Boolean = runCatching {
+        val dir = File(ctx.getExternalFilesDir(null), "staged/otherm")
+        val lib = File(dir, "libotherm_main.so")
+        val note = File(dir, "kit.txt").takeIf { it.isFile }?.readLines().orEmpty()
+        if (!lib.isFile || note.size < 2 || note[0].trim() != kitId(ctx) || note[1].trim().toLongOrNull() != lib.length()) return@runCatching false
+        val game = File(root(ctx), "game")
+        game.deleteRecursively()
+        game.mkdirs()
+        val part = File(game, "libotherm_main.so.part")
+        lib.inputStream().use { i -> part.outputStream().use { o -> i.copyTo(o) } }
+        val library = gameLibrary(ctx)
+        if (!part.renameTo(library)) return@runCatching false
+        library.setReadOnly()
+        builtStamp(ctx).writeText(kitId(ctx))
+        File(root(ctx), "build").deleteRecursively()
+        dir.deleteRecursively()
+        Log.i(TAG, "took in the library the Mac built (${library.length()} bytes)")
+        true
+    }.getOrDefault(false)
+
     /** Blocks (call off the main thread) until [gameLibrary] is built from the unpacked disc in [disc]. */
     fun build(ctx: Context, disc: File, progress: (Float, String) -> Unit) {
         if (ready(ctx)) return
+        progress(0f, "Taking in the game")
+        if (importStaged(ctx) && ready(ctx)) return
         cancelled = false
         val started = SystemClock.elapsedRealtime()
         val kit = kitId(ctx)

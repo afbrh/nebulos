@@ -16,3 +16,4 @@ for f in "$ZSTD"/common/*.c "$ZSTD"/decompress/*.c; do
 done
 c++ -std=c++20 -O2 -I"$T" -I"$ZSTD" "$T/crypto.cpp" "$T/wwhd_extract.cpp" "$T/zarchive.cpp" "$OUT/obj"/*.o -o "$OUT/wwhd-extract"
 echo "built $OUT/wwhd-extract"
+bash "$HERE/tools/otherm_extract/build.sh" "$OUT/otherm_extract"
