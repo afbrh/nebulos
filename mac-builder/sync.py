@@ -107,8 +107,14 @@ def cmd_devices(a):
             _, files, _ = adb(s, "shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE")
             _, df, _ = adb(s, "shell", "df -k /storage/emulated/0 | tail -1")
             free = int(df.split()[3]) * 1024 if len(df.split()) > 3 and df.split()[3].isdigit() else 0
+            _, vols, _ = adb(s, "shell", "sm list-volumes public")
+            card = [l.split()[-1] for l in vols.splitlines() if " mounted " in l]
+            cardfree = 0
+            if card:
+                _, cdf, _ = adb(s, "shell", f"df -k /storage/{card[0]} | tail -1")
+                cardfree = int(cdf.split()[3]) * 1024 if len(cdf.split()) > 3 and cdf.split()[3].isdigit() else 0
             devs.append(dict(serial=s, model=model, installed=f"package:{PACKAGE}" in installed.split(),
-                             allFiles="allow" in files.lower(), freeBytes=free))
+                             allFiles="allow" in files.lower(), freeBytes=free, card=bool(card), cardFreeBytes=cardfree))
     print(json.dumps(devs))
 
 
@@ -123,10 +129,13 @@ def cmd_scan(a):
     print(json.dumps(rows))
 
 
+STORAGE_MODE = "auto"          # --storage: auto | card | internal (where the big game data goes)
+
+
 def builder(serial, *args, env_extra=None):
     """Runs one builder command; its output goes straight to the log. Returns the exit code."""
     cmd = [sys.executable, "-u", str(BUILDER)] + (["--serial", serial] if serial else []) + ["--package", PACKAGE] + [str(x) for x in args]
-    env = dict(os.environ, **(env_extra or {}))
+    env = dict(os.environ, NEBULOS_STORAGE=STORAGE_MODE, **(env_extra or {}))
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     for line in p.stdout:
         out(line.rstrip() if line.startswith("@@") else "  " + line.rstrip())
@@ -348,8 +357,12 @@ def main():
     s = sub.add_parser("sync")
     s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--apk", required=True); s.add_argument("--serial")
     s.add_argument("--force", action="store_true"); s.add_argument("--redo", help="comma-separated keys to copy again"); s.add_argument("--only"); s.set_defaults(f=cmd_sync)
+    for sp in sub.choices.values():
+        sp.add_argument("--storage", choices=["auto", "card", "internal"], default="auto")
     a = p.parse_args()
     PACKAGE = a.package
+    global STORAGE_MODE
+    STORAGE_MODE = a.storage
     a.f(a)
 
 

@@ -22,6 +22,12 @@ TARGETS = {
 }
 # free space the Mac needs while preparing (GB); 30 when not listed
 NEEDS_GB = {"galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1}
+# Where a card target goes on a device with no card (or when the user keeps game data on internal storage): the folder each core looks in when the game's
+# volume is not a card (core-tphd TphdFiles.gameDir, core-otherm OthermFiles.gameDir). Relative to the app's own folder.
+INTERNAL_ALT = {
+    "Nebulos-gamedata/000500001019e500_v81": "tphd-gamedata/000500001019e500_v81",
+    "Nebulos-gamedata/R3OE01": "otherm/Disc",
+}
 TPHD_ID = "000500001019e500_v81"
 
 

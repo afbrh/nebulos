@@ -15,6 +15,8 @@ struct Device: Decodable {
     let serial, model: String
     let installed, allFiles: Bool
     let freeBytes: Int64
+    let card: Bool?
+    let cardFreeBytes: Int64?
 }
 
 // MARK: - saved choices
@@ -29,6 +31,8 @@ enum Settings {
         set { if let v = newValue { d.set(Array(v).sorted(), forKey: "chosen") } else { d.removeObject(forKey: "chosen") } }
     }
     /// A Nebulos app file the user picked, used only when none is bundled with this program.
+    /// Where the big game data goes: "internal" or "card".
+    static var storage: String { get { d.string(forKey: "storage") ?? "internal" } set { d.set(newValue, forKey: "storage") } }
     static var apk: String { get { d.string(forKey: "apk") ?? "" } set { d.set(newValue, forKey: "apk") } }
     /// The Nebulos app file to put on the device: the one inside this program, else the one the user picked.
     static var apkPath: String {
@@ -136,6 +140,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let keysLabel = NSTextField(labelWithString: "")
     let apkLabel = NSTextField(labelWithString: "")
     let devicePopup = NSPopUpButton()
+    let storagePopup = NSPopUpButton()
     let deviceInfo = NSTextField(wrappingLabelWithString: "")
     let table = NSTableView()
     let log = NSTextView()
@@ -193,6 +198,12 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         devicePopup.action = #selector(deviceChanged)
         let devRow = NSStackView(views: [devLabel, devicePopup, refresh])
         devRow.spacing = 8
+        let stoLabel = NSTextField(labelWithString: "Game data goes on")
+        stoLabel.widthAnchor.constraint(equalToConstant: 210).isActive = true
+        storagePopup.target = self
+        storagePopup.action = #selector(storageChanged)
+        let stoRow = NSStackView(views: [stoLabel, storagePopup])
+        stoRow.spacing = 8
         deviceInfo.textColor = .secondaryLabelColor
         deviceInfo.font = .systemFont(ofSize: 12)
 
@@ -239,7 +250,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         logScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
         log.autoresizingMask = [.width]
 
-        let stack = NSStackView(views: [rows, devRow, deviceInfo, tableScroll, forceBox, buttons, progress, copyLabel, summary, logScroll])
+        let stack = NSStackView(views: [rows, devRow, stoRow, deviceInfo, tableScroll, forceBox, buttons, progress, copyLabel, summary, logScroll])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -316,6 +327,11 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         let remove = supported.filter { !isChosen($0) && $0.onDevice == true }
         let total = add.reduce(Int64(0)) { $0 + $1.size }
         summary.stringValue = games.isEmpty ? "" : "\(games.count) game files found; \(supported.count) can run in Nebulos (the rest have no core yet, shown grey). \(chosen.count) ticked: \(add.count) to add (\(sizeText(total)) of game files), \(remove.count) to take off the device (their saves stay)."
+        if storageFree > 0 && total > 0 {
+            let removed = remove.reduce(Int64(0)) { $0 + $1.size }
+            let need = total, have = storageFree + removed
+            summary.stringValue += need > have ? "\nNOT ENOUGH SPACE: the new games need roughly \(sizeText(need)) and about \(sizeText(have)) will be free. Untick some." : "\nSpace: the new games need roughly \(sizeText(need)); about \(sizeText(have)) will be free."
+        }
     }
 
     // MARK: choices
@@ -345,19 +361,41 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 
+    /// The two places the big game data can go, with what each has free; the card only when one is in the device.
+    func fillStorage() {
+        storagePopup.removeAllItems()
+        let free = device?.freeBytes ?? 0
+        storagePopup.addItem(withTitle: "Internal storage" + (free > 0 ? " (\(sizeText(free)) free)" : ""))
+        storagePopup.lastItem?.representedObject = "internal"
+        if device?.card == true {
+            storagePopup.addItem(withTitle: "SD card (\(sizeText(device?.cardFreeBytes ?? 0)) free)")
+            storagePopup.lastItem?.representedObject = "card"
+        } else if Settings.storage == "card" { Settings.storage = "internal" }
+        if let i = storagePopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == Settings.storage }) { storagePopup.selectItem(at: i) }
+        updateSummary()
+    }
+
+    @objc func storageChanged() {
+        Settings.storage = (storagePopup.selectedItem?.representedObject as? String) ?? "internal"
+        updateSummary()
+    }
+
+    var storageFree: Int64 { Settings.storage == "card" ? (device?.cardFreeBytes ?? 0) : (device?.freeBytes ?? 0) }
+
     @objc func deviceChanged() {
         guard let d = device else { deviceInfo.stringValue = "Needs adb (Android platform-tools) and USB debugging switched on in the device's developer options."; return }
         var t = d.installed ? "Nebulos is installed." : "Nebulos is not installed yet: Install / Sync puts it on the device."
         if d.installed { t += d.allFiles ? " All files access is on." : " All files access is OFF: switch it on for Nebulos in the device's settings (Apps > Nebulos > Permissions > All files access)." }
         t += " \(sizeText(d.freeBytes)) free in the device's own storage."
         deviceInfo.stringValue = t
+        fillStorage()
     }
 
     // MARK: actions
 
     @objc func check() {
         guard !Settings.roms.isEmpty else { chooseRoms(); return }
-        var args = ["scan", "--roms", Settings.roms]
+        var args = ["scan", "--roms", Settings.roms, "--storage", Settings.storage]
         if !Settings.keys.isEmpty { args += ["--keys", Settings.keys] }
         if !serial.isEmpty { args += ["--serial", serial] }
         capture(args) { code, text in
@@ -405,6 +443,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         }
         var args = ["sync", "--roms", Settings.roms, "--apk", Settings.apkPath, "--serial", serial, "--only", chosen.map { $0.key }.joined(separator: ",")]
         if !Settings.keys.isEmpty { args += ["--keys", Settings.keys] }
+        args += ["--storage", Settings.storage]
         if forceBox.state == .on { args.append("--force") }
         progress.doubleValue = 0
         games.forEach { if isChosen($0) { status[$0.key] = "waiting" } else if $0.onDevice == true && $0.supported { status[$0.key] = "waiting to be removed" } }

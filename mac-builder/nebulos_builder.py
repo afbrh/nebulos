@@ -261,10 +261,27 @@ def no_game_running(serial):
         die(f"a game is running on the device ({busy.split()[0]}); close it first")
 
 
+STORAGE = os.environ.get("NEBULOS_STORAGE", "auto")      # where the big game data goes: auto (the card when there is one) | card | internal
+
+
 def folders(serial):
+    """(the app's folder on internal storage, its folder on the SD card or None). With NEBULOS_STORAGE=internal the card is not used even when it is there."""
     card = [line.split()[-1] for line in shell(serial, "sm list-volumes public").splitlines() if " mounted " in line]
+    if STORAGE == "internal":
+        card = []
+    elif STORAGE == "card" and not card:
+        die("the game data was to go on the SD card, and the device has none")
     internal = f"/storage/emulated/0/Android/data/{PACKAGE}/files"
     return internal, (f"/storage/{card[0]}/Android/data/{PACKAGE}/files" if card else None)
+
+
+def card_remote(rel, internal, vol):
+    """Where a 'card' target goes: on the card, else the folder the core uses on internal storage."""
+    return f"{vol}/{rel}" if vol else f"{internal}/{prep_extra.INTERNAL_ALT[rel]}"
+
+
+def free_bytes(serial, path):
+    return int(shell(serial, f"df -k '{path}' | tail -1").split()[3]) * 1024
 
 
 def cmd_install(a):
@@ -364,7 +381,8 @@ def cmd_library(a):
     has_data = set(a.existing_data.split(",")) if a.existing_data else set()
     listed = set(json.loads(Path(a.files_from).read_text())) if a.files_from else None      # only these games (the ones the user chose)
     real = PACKAGE == "com.noryan.nebulos"
-    saves = f"{card}/_ROMS/_Nebulos".replace("/Android/data/%s/files" % PACKAGE, "") if real else f"{internal}/_Nebulos"
+    root = card.split("/Android/")[0] if card else "/storage/emulated/0"          # saves and the game list's paths live under the chosen storage
+    saves = f"{root}/_ROMS/_Nebulos" if real else f"{internal}/_Nebulos"
     entries = []
     for name, (system, core, kind) in registry.GAMES.items():
         rom = Path(a.roms) / name
@@ -377,7 +395,7 @@ def cmd_library(a):
         if kind == "rom":
             e["path"] = f"{hidden_dir(internal, card)}/{name}"
         elif core in has_data:
-            base = card.split("/Android/")[0] + "/_ROMS" if real else f"{internal}/library"
+            base = f"{root}/_ROMS" if real else f"{internal}/library"
             e["path"] = f"{base}/{name}"
             e["prepared"] = True
         else:
@@ -509,18 +527,23 @@ def cmd_switch_push(a):
         if card_local.is_dir():
             if not (card_local / "romfs.complete").is_file():
                 die(f"{core}: the RomFS is not complete")
-            (dump_local / "romfs.override").write_text(f"{vol}/Nebulos-gamedata/{tid}/romfs")
-        for local, remote in ((dump_local, f"{internal}/native-dumps/{tid}"), (card_local, f"{vol}/Nebulos-gamedata/{tid}")):
+            if vol:
+                (dump_local / "romfs.override").write_text(f"{vol}/Nebulos-gamedata/{tid}/romfs")
+            else:
+                (dump_local / "romfs.override").unlink(missing_ok=True)          # internal storage: the RomFS sits next to the ExeFS, no pointer
+        dump_remote = f"{internal}/native-dumps/{tid}"
+        card_remote_path = f"{vol}/Nebulos-gamedata/{tid}" if vol else dump_remote
+        for local, remote in ((dump_local, dump_remote), (card_local, card_remote_path)):
             if not local.is_dir() or (a.internal_only and local == card_local):
                 continue
             size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
-            free = int(shell(a.serial, f"df -k {remote.split('/Android/')[0] if 'Android' in remote else vol} | tail -1").split()[3]) * 1024
+            free = free_bytes(a.serial, vol if (vol and local == card_local) else "/storage/emulated/0")
             if free < size + 2 * 2**30:
                 die(f"{core}: {size / 2**30:.0f} GB to copy, {free / 2**30:.0f} GB free")
             t = time.time()
             make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
             push_progress(a.serial, local, remote, f"{local.parent.name if local.name in ('internal','card') else local.name}")
-            log(f"copied {core} ({'card' if local == card_local else 'internal'}): {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
+            log(f"copied {core} ({'card' if (vol and local == card_local) else 'internal'}): {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
 
 
 def cmd_switch_clean(a):
@@ -553,18 +576,16 @@ def cmd_extra_push(a):
             local = STAGE / kind / rel
             if not local.is_dir():
                 die(f"{core} is not prepared")
-            if kind == "card" and not vol:
-                die(f"{core}: this game's data goes to the SD card, and the device has none")
-            remote = f"{internal}/{rel}" if kind == "internal" else f"{vol}/{rel}"
+            remote = f"{internal}/{rel}" if kind == "internal" else card_remote(rel, internal, vol)
             size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
-            free = int(shell(a.serial, f"df -k {vol if kind == 'card' else '/storage/emulated/0'} | tail -1").split()[3]) * 1024
+            free = free_bytes(a.serial, vol if (kind == "card" and vol) else "/storage/emulated/0")
             if free < size + 2 * 2**30:
                 die(f"{core}: {size / 2**30:.1f} GB to copy, {free / 2**30:.1f} GB free")
             t = time.time()
             shell(a.serial, f"rm -rf '{remote}'", check=False)
             make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
             push_progress(a.serial, local, remote, f"{local.parent.name if local.name in ('internal','card') else local.name}")
-            log(f"copied {core} ({kind}): {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
+            log(f"copied {core} ({'card' if (kind == 'card' and vol) else 'internal'}): {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
 
 
 def cmd_extra_clean(a):
@@ -587,7 +608,14 @@ def cmd_remove(a):
     elif a.how == "mp4":
         paths = [f"{internal}/native-dumps/{MP4_ID}"] + ([f"{vol}/Nebulos-gamedata/{MP4_ID}"] if vol else [])
     elif a.how == "extra":
-        paths = [(f"{internal}/{rel}" if kind == "internal" else f"{vol}/{rel}") for kind, rel in prep_extra.TARGETS[a.core] if kind == "internal" or vol]
+        paths = []
+        for kind, rel in prep_extra.TARGETS[a.core]:
+            if kind == "internal":
+                paths.append(f"{internal}/{rel}")
+            else:                                  # wherever it may have gone: the card, and the folder used without one
+                paths.append(f"{internal}/{prep_extra.INTERNAL_ALT[rel]}")
+                if vol:
+                    paths.append(f"{vol}/{rel}")
     elif a.how == "jak":
         paths = [f"{internal}/jak/out/{a.core}"]
     elif a.how == "rom":
@@ -662,16 +690,20 @@ def cmd_gamecode_push(a):
 def cmd_mp4_push(a):
     internal, card = folders(a.serial)
     no_game_running(a.serial)
-    vol = card.split("/Android/")[0]
+    vol = card.split("/Android/")[0] if card else None
     dump_local, romfs_local = STAGE / "internal/native-dumps" / MP4_ID, STAGE / "card/Nebulos-gamedata" / MP4_ID
     if not (romfs_local / "romfs.complete").is_file():
         die("run mp4-prepare first")
-    free = int(shell(a.serial, f"df -k {vol} | tail -1").split()[3]) * 1024
+    free = free_bytes(a.serial, vol or "/storage/emulated/0")
     need = sum(p.stat().st_size for p in romfs_local.rglob("*") if p.is_file())
     if free < need + 2 * 2**30:
-        die(f"the card has {free / 2**30:.0f} GB free; {need / 2**30:.0f} GB are needed")
-    remote_dump, remote_romfs = f"{internal}/native-dumps/{MP4_ID}", f"{vol}/Nebulos-gamedata/{MP4_ID}"
-    (dump_local / "romfs.override").write_text(f"{remote_romfs}/romfs")       # the runtime reads the RomFS where it is
+        die(f"the {'card' if vol else 'internal storage'} has {free / 2**30:.0f} GB free; {need / 2**30:.0f} GB are needed")
+    remote_dump = f"{internal}/native-dumps/{MP4_ID}"
+    remote_romfs = f"{vol}/Nebulos-gamedata/{MP4_ID}" if vol else remote_dump
+    if vol:
+        (dump_local / "romfs.override").write_text(f"{remote_romfs}/romfs")       # the runtime reads the RomFS where it is
+    else:
+        (dump_local / "romfs.override").unlink(missing_ok=True)
     for local, remote in ((dump_local, remote_dump), (romfs_local, remote_romfs)):
         t = time.time()
         make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
