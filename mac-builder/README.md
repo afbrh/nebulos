@@ -44,3 +44,11 @@ right). The base app a user downloads is the full one, so this only matters for 
 - Only three games; the other cores have no preparer yet.
 - The base app still needs this Mac's source folders to be built (the plan's phase 4).
 - The add step takes the game-code library already built under `tphd-research`; it does not translate the game itself yet.
+
+## Clean install (2026-12-01, the whole flow on the Nova)
+The old app was removed, the 30-game app installed, All files access switched on by the user, then (one game at a time: prepare, copy, delete the
+Mac's copy) `jak-push`, `switch-prepare` + `switch-push` for the Switch games (`--internal-only` where the SD card part survived the reinstall and
+`switch-compare` had shown it identical), `romcopy` for the games a core reads or converts itself (Super Metroid, Zelda, Super Mario Bros.,
+Zero Mission, Fusion, Minish Cap, Majora's Mask, A Link to the Past, Super Mario World, Super Mario 64, Wind Waker HD, Echoes, Corruption, Samus
+Returns, A Link Between Worlds), `gamecode-push` (the two 3DS libraries), then `library`. Copy time: about 17 minutes. All 29 games then started.
+Switch 2 Ocarina is not in the list (its internal data went with the app).

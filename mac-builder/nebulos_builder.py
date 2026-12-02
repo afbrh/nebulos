@@ -9,6 +9,13 @@ prebuilt app, signs it with this Mac's key and copies everything to the device. 
     nebulos_builder.py compare REFERENCE_PACKAGE                        check prepared data against what a device made itself
     nebulos_builder.py library --roms DIR [--existing-data CORE,...]    write and copy the game list (any game found in DIR)
     nebulos_builder.py romcopy --roms DIR [CORE ...]                    copy the games a core reads on every launch
+    nebulos_builder.py switch-prepare --roms DIR --keys KEYS CORE ...   Switch games (smo dread wonder las sshd eow mpr mp4 botw totk)
+    nebulos_builder.py switch-compare CORE ...                          check the prepared files against what the device made itself (before a reinstall)
+    nebulos_builder.py switch-push [--internal-only] CORE ...           copy them (RomFS of the big ones to the SD card)
+    nebulos_builder.py switch-clean CORE ...                            delete the Mac's prepared copy of a game
+    nebulos_builder.py jak-prepare --roms DIR --apk APK GAME ...        Jak and Daxter (jak1 jak2 jak3): the game data from the disc
+    nebulos_builder.py jak-compare GAME ... / jak-push GAME ... / jak-clean GAME ...
+    nebulos_builder.py gamecode-push                                    the two 3DS games: copy the libraries built on the Mac from your game (albw, msr)
     nebulos_builder.py mp4-prepare --roms DIR --keys PROD_KEYS          Metroid Prime 4 1.1.0: base + update merged (needs ~56 GB free)
     nebulos_builder.py mp4-push                                         copy Prime 4 (its RomFS goes to the card)
 
@@ -18,6 +25,8 @@ import argparse, hashlib, json, os, secrets, shutil, subprocess, sys, time, zipf
 from pathlib import Path
 
 import games as registry
+import prep_switch
+import prep_jak
 
 HERE = Path(__file__).resolve().parent
 SOURCES = Path(os.environ.get("NEBULOS_SOURCES", HERE.parent.parent))
@@ -409,6 +418,153 @@ def cmd_mp4_prepare(a):
     log(f"done in {time.time() - t0:.0f} s: {files} RomFS files, {size / 1e9:.1f} GB")
 
 
+def rom_for(core, roms):
+    for name, (_, c, _kind) in registry.GAMES.items():
+        if c == core and (Path(roms) / name).is_file():
+            return Path(roms) / name
+    die(f"no game file for {core} in {roms}")
+
+
+def cmd_switch_prepare(a):
+    if not a.keys or not Path(a.keys).is_file():
+        die("Switch games need --keys (your own prod.keys)")
+    done = json.loads((WORK / "switch-prepared.json").read_text()) if (WORK / "switch-prepared.json").is_file() else {}
+    for core in a.cores:
+        if core not in prep_switch.SPECS:
+            die(f"{core} is not a Switch game the builder knows")
+        free = shutil.disk_usage(WORK).free
+        if free < 40 * 2**30:
+            die(f"at least 40 GB must be free on the Mac to prepare {core}; {free / 2**30:.0f} GB are")
+        log(f"preparing {core} ...")
+        done[core] = prep_switch.prepare(core, rom_for(core, a.roms), a.keys, SOURCES, STAGE, TMP, run, log)
+        (WORK / "switch-prepared.json").write_text(json.dumps(done, indent=1))
+
+
+def switch_paths(core, serial):
+    spec = prep_switch.SPECS[core]
+    internal, card = folders(serial)
+    vol = card.split("/Android/")[0] if card else None
+    return spec, internal, vol
+
+
+def cmd_switch_compare(a):
+    """Every file the device made itself (an earlier on-device preparation) against the Mac's: names and sizes, and a checksum for the small files."""
+    bad = False
+    for core in a.cores:
+        spec, internal, vol = switch_paths(core, a.serial)
+        tid = spec["title"]
+        for local, remote in ((STAGE / "internal/native-dumps" / tid, f"{internal}/native-dumps/{tid}"),
+                              (STAGE / "card/Nebulos-gamedata" / tid, f"{vol}/Nebulos-gamedata/{tid}")):
+            if not local.is_dir():
+                continue
+            log(f"comparing {core}: {local.parent.parent.name}/{local.name} ...")
+            out = shell(a.serial, f"cd '{remote}' 2>/dev/null && find . -type f -exec stat -c '%s %n' {{}} +", check=False)
+            device = {l.split(" ", 1)[1].removeprefix("./"): int(l.split(" ", 1)[0]) for l in out.splitlines() if " " in l}
+            mine = {str(p.relative_to(local)): p.stat().st_size for p in local.rglob("*") if p.is_file()}
+            ignore = {"romfs.override", "romfs.complete"}
+            only_dev = sorted(n for n in set(device) - set(mine) if n not in ignore)
+            only_mac = sorted(n for n in set(mine) - set(device) if n not in ignore)
+            diff = sorted(n for n in set(mine) & set(device) if mine[n] != device[n])
+            log(f"  {len(mine)} files on the Mac, {len(device)} on the device: {len(diff)} sizes differ, {len(only_dev)} only on the device, {len(only_mac)} only on the Mac")
+            for kind, names in (("size differs", diff), ("device only", only_dev), ("Mac only", only_mac)):
+                for n in names[:6]:
+                    log(f"    {kind}: {n}")
+            bad |= bool(diff or only_dev or only_mac)
+    sys.exit(1 if bad else 0)
+
+
+def cmd_switch_push(a):
+    no_game_running(a.serial)
+    for core in a.cores:
+        spec, internal, vol = switch_paths(core, a.serial)
+        tid = spec["title"]
+        dump_local, card_local = STAGE / "internal/native-dumps" / tid, STAGE / "card/Nebulos-gamedata" / tid
+        if not dump_local.is_dir():
+            die(f"{core} is not prepared")
+        if card_local.is_dir():
+            if not (card_local / "romfs.complete").is_file():
+                die(f"{core}: the RomFS is not complete")
+            (dump_local / "romfs.override").write_text(f"{vol}/Nebulos-gamedata/{tid}/romfs")
+        for local, remote in ((dump_local, f"{internal}/native-dumps/{tid}"), (card_local, f"{vol}/Nebulos-gamedata/{tid}")):
+            if not local.is_dir() or (a.internal_only and local == card_local):
+                continue
+            size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
+            free = int(shell(a.serial, f"df -k {remote.split('/Android/')[0] if 'Android' in remote else vol} | tail -1").split()[3]) * 1024
+            if free < size + 2 * 2**30:
+                die(f"{core}: {size / 2**30:.0f} GB to copy, {free / 2**30:.0f} GB free")
+            t = time.time()
+            make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
+            adb(a.serial, "push", f"{local}/.", remote, capture=True)
+            log(f"copied {core} ({'card' if local == card_local else 'internal'}): {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
+
+
+def cmd_switch_clean(a):
+    for core in a.cores:
+        tid = prep_switch.SPECS[core]["title"]
+        for d in (STAGE / "internal/native-dumps" / tid, STAGE / "card/Nebulos-gamedata" / tid):
+            shutil.rmtree(d, ignore_errors=True)
+        log(f"{core}: the Mac's copy is deleted")
+
+
+def cmd_jak_prepare(a):
+    for g in a.games:
+        free = shutil.disk_usage(WORK).free
+        if free < 25 * 2**30:
+            die(f"at least 25 GB must be free on the Mac for {g}; {free / 2**30:.0f} GB are")
+        iso = Path(a.roms) / prep_jak.GAMES[g]
+        if not iso.is_file():
+            die(f"{iso} is not there")
+        log(f"preparing {g} ...")
+        prep_jak.prepare(g, iso, a.apk, SOURCES, WORK, STAGE, log)
+
+
+def cmd_jak_compare(a):
+    internal, _ = folders(a.serial)
+    bad = False
+    for g in a.games:
+        local = STAGE / "internal/jak/out" / g
+        out = shell(a.serial, f"cd '{internal}/jak/out/{g}' 2>/dev/null && find . -type f -exec stat -c '%s %n' {{}} +", check=False)
+        device = {l.split(" ", 1)[1].removeprefix("./"): int(l.split(" ", 1)[0]) for l in out.splitlines() if " " in l}
+        mine = {str(p.relative_to(local)): p.stat().st_size for p in local.rglob("*") if p.is_file()}
+        only_dev, only_mac = sorted(set(device) - set(mine)), sorted(set(mine) - set(device))
+        diff = sorted(n for n in set(mine) & set(device) if mine[n] != device[n])
+        log(f"{g}: {len(mine)} files on the Mac, {len(device)} on the device: {len(diff)} sizes differ, {len(only_dev)} only on the device, {len(only_mac)} only on the Mac")
+        for kind, names in (("size differs", diff), ("device only", only_dev), ("Mac only", only_mac)):
+            for n in names[:6]:
+                log(f"    {kind}: {n}")
+        bad |= bool(diff or only_dev or only_mac)
+    sys.exit(1 if bad else 0)
+
+
+def cmd_jak_push(a):
+    internal, _ = folders(a.serial)
+    no_game_running(a.serial)
+    for g in a.games:
+        local = STAGE / "internal/jak/out" / g
+        remote = f"{internal}/jak/out/{g}"
+        size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
+        t = time.time()
+        make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
+        adb(a.serial, "push", f"{local}/.", remote, capture=True)
+        log(f"copied {g}: {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
+
+
+def cmd_jak_clean(a):
+    for g in a.games:
+        shutil.rmtree(STAGE / "internal/jak/out" / g, ignore_errors=True)
+        log(f"{g}: the Mac's copy is deleted")
+
+
+def cmd_gamecode_push(a):
+    """A Link Between Worlds and Samus Returns run libraries built on the Mac from the user's own game (their own build scripts)."""
+    no_game_running(a.serial)
+    for name, script in (("albw", SOURCES / "albw-src/nebulos/push.sh"), ("msr", SOURCES / "msr-src/nebulos/push.sh")):
+        if not script.is_file():
+            die(f"{script} is not there: build the {name} library first")
+        run(["sh", script, a.serial or ""], stdout=subprocess.DEVNULL)
+        log(f"{name}: library copied")
+
+
 def cmd_mp4_push(a):
     internal, card = folders(a.serial)
     no_game_running(a.serial)
@@ -467,6 +623,14 @@ def main():
     s = sub.add_parser("compare"); s.add_argument("reference"); s.set_defaults(f=cmd_compare)
     s = sub.add_parser("library"); s.add_argument("--roms", required=True); s.add_argument("--existing-data", help="cores whose prepared data is already on the device"); s.set_defaults(f=cmd_library)
     s = sub.add_parser("romcopy"); s.add_argument("--roms", required=True); s.add_argument("cores", nargs="*"); s.set_defaults(f=cmd_romcopy)
+    s = sub.add_parser("switch-prepare"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_prepare)
+    s = sub.add_parser("switch-compare"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_compare)
+    s = sub.add_parser("switch-push"); s.add_argument("--internal-only", action="store_true", help="the SD card part is already there and identical"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_push)
+    s = sub.add_parser("switch-clean"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_clean)
+    s = sub.add_parser("jak-prepare"); s.add_argument("--roms", required=True); s.add_argument("--apk", required=True); s.add_argument("games", nargs="+", choices=list(prep_jak.GAMES)); s.set_defaults(f=cmd_jak_prepare)
+    for n, f in (("jak-compare", cmd_jak_compare), ("jak-push", cmd_jak_push), ("jak-clean", cmd_jak_clean)):
+        s = sub.add_parser(n); s.add_argument("games", nargs="+", choices=list(prep_jak.GAMES)); s.set_defaults(f=f)
+    s = sub.add_parser("gamecode-push"); s.set_defaults(f=cmd_gamecode_push)
     s = sub.add_parser("mp4-prepare"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.set_defaults(f=cmd_mp4_prepare)
     s = sub.add_parser("mp4-push"); s.set_defaults(f=cmd_mp4_push)
     p.add_argument("--package", default="com.noryan.nebulos.trial")

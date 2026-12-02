@@ -4,8 +4,8 @@ from pathlib import Path
 
 # kind: how the core gets its game on the device
 #   data     prepared game files are copied; the ROM is not needed once they are there
-#   import   as data, but the core keeps its data in app-private storage (the app imports it from a drop folder: not done yet)
-#   rom      the core reads the game file on every launch: a private copy goes in the app's own folder
+#   import   as data, but the core keeps its data in app-private storage (the app would import it from a drop folder: not built; no game uses it now)
+#   rom      the core reads the game file (every launch, or once to build its own data on the device): a private copy goes in the app's own folder
 GAMES = {
     # file name: (system, core, kind)
     "Super Mario Odyssey.xci": ("SWITCH", "smo", "data"),
@@ -20,14 +20,14 @@ GAMES = {
     "The Legend of Zelda - Tears of the Kingdom.xci": ("SWITCH", "totk", "data"),
     "The Legend of Zelda - Ocarina of Time.nup": ("SWITCH2", "longshot", "data"),
     "The Legend of Zelda - Twilight Princess.wua": ("WIIU", "tphd", "data"),
-    "The Legend of Zelda - The Wind Waker.wua": ("WIIU", "wwhd", "import"),
+    "The Legend of Zelda - The Wind Waker.wua": ("WIIU", "wwhd", "rom"),
     "Jak and Daxter The Precursor Legacy.iso": ("PS2", "jak", "data"),
     "Jak II.iso": ("PS2", "jak", "data"),
     "Jak 3.iso": ("PS2", "jak", "data"),
-    "Super Mario 64.z64": ("N64", "sm64", "import"),
-    "The Legend of Zelda - Majora's Mask.z64": ("N64", "twoship", "import"),
-    "The Legend of Zelda - A Link to the Past.sfc": ("SNES", "zelda3", "import"),
-    "Super Mario World.sfc": ("SNES", "smw", "import"),
+    "Super Mario 64.z64": ("N64", "sm64", "rom"),
+    "The Legend of Zelda - Majora's Mask.z64": ("N64", "twoship", "rom"),
+    "The Legend of Zelda - A Link to the Past.sfc": ("SNES", "zelda3", "rom"),
+    "Super Mario World.sfc": ("SNES", "smw", "rom"),
     "Metroid - Super Metroid.sfc": ("SNES", "supermetroid", "rom"),
     "The Legend of Zelda.nes": ("NES", "zelda1", "rom"),
     "Super Mario Bros.nes": ("NES", "smb1", "rom"),
