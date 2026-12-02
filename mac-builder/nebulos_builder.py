@@ -514,8 +514,9 @@ def cmd_extra_prepare(a):
         if core not in prep_extra.TARGETS:
             die(f"{core} is not a game the builder prepares this way")
         free = shutil.disk_usage(WORK).free
-        if free < 30 * 2**30:
-            die(f"at least 30 GB must be free on the Mac to prepare {core}; {free / 2**30:.0f} GB are")
+        need = prep_extra.NEEDS_GB.get(core, 30)
+        if free < need * 2**30:
+            die(f"at least {need} GB must be free on the Mac to prepare {core}; {free / 2**30:.0f} GB are")
         log(f"preparing {core} ...")
         prep_extra.prepare(core, rom_for(core, a.roms), dict(work=WORK, stage=STAGE, tmp=TMP), log)
 

@@ -70,6 +70,7 @@ class Sm64Activity : SDLActivity() {
         }
         try {
             Sm64Files.stageBundled(this)?.let { return fail(it) }
+            if (!Sm64Files.isExtracted(this)) Sm64Files.linkExternal(this)
             if (!Sm64Files.isExtracted(this)) {
                 val romFile = File(rom)
                 if (!romFile.isFile) return fail("The ROM was not found: $rom")

@@ -29,6 +29,27 @@ object Sm64Files {
     fun isExtracted(ctx: Context) = archive(ctx).length() > 0 && stamp(ctx).isFile
     fun markExtracted(ctx: Context) { stamp(ctx).writeText("1") }
 
+    /**
+     * Where the Mac builder puts the finished game archive (`<external files>/native-dumps/sm64`: `sm64.o2r`, then `.sm64-extracted` last), as
+     * for the Switch games: the Mac can write there, the private folder it cannot. Returns whether the archive in [dataDir] now is that one
+     * (a link to it: the engine reads it in place, nothing is copied).
+     */
+    fun linkExternal(ctx: Context): Boolean = try {
+        val dir = File(ctx.getExternalFilesDir(null), "native-dumps/sm64")
+        val ext = File(dir, GAME_ARCHIVE)
+        if (ext.length() == 0L || !File(dir, ".sm64-extracted").isFile) false
+        else {
+            archive(ctx).delete()
+            android.system.Os.symlink(ext.absolutePath, archive(ctx).absolutePath)
+            markExtracted(ctx)
+            Log.i(TAG, "using the archive the Mac made: ${ext.length()} bytes")
+            true
+        }
+    } catch (t: Throwable) {
+        Log.e(TAG, "linking the Mac's archive failed", t)
+        false
+    }
+
     fun sha1(f: File): String {
         val md = MessageDigest.getInstance("SHA-1")
         f.inputStream().use { i ->

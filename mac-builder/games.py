@@ -24,7 +24,7 @@ GAMES = {
     "Jak and Daxter The Precursor Legacy.iso": ("PS2", "jak", "data"),
     "Jak II.iso": ("PS2", "jak", "data"),
     "Jak 3.iso": ("PS2", "jak", "data"),
-    "Super Mario 64.z64": ("N64", "sm64", "rom"),
+    "Super Mario 64.z64": ("N64", "sm64", "data"),
     "The Legend of Zelda - Majora's Mask.z64": ("N64", "twoship", "rom"),
     "The Legend of Zelda - A Link to the Past.sfc": ("SNES", "zelda3", "rom"),
     "Super Mario World.sfc": ("SNES", "smw", "rom"),

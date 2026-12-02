@@ -10,10 +10,13 @@ WORK_TOOLS = "tools-src"
 # core -> [("internal" | "card", folder relative to that root)]
 TARGETS = {
     "smg2": [("internal", "native-dumps/SB4E01")],
+    "sm64": [("internal", "native-dumps/sm64")],
     "tphd": [("card", "Nebulos-gamedata/000500001019e500_v81")],
     # the unpacked disc (the card), and the game library built from it (the app takes it in from the staged folder)
     "otherm": [("card", "Nebulos-gamedata/R3OE01"), ("internal", "staged/otherm")],
 }
+# free space the Mac needs while preparing (GB); 30 when not listed
+NEEDS_GB = {"sm64": 1}
 TPHD_ID = "000500001019e500_v81"
 
 
@@ -174,3 +177,34 @@ def _prepare_otherm(rom, ctx, log):
     (staged / "kit.txt").write_text(f"{kit_id}\n{lib.stat().st_size}\n")      # last: the app takes the library in only when this is there
     shutil.rmtree(build, ignore_errors=True)
     return dict(files=files, bytes=size + lib.stat().st_size)
+
+
+SM64_ROMS = {"9bef1128717f958171a4afac3ed78ee2bb4e86ce", "8a20a5c83d6ceb0f0506cfc9fa20d8f438cafe51"}      # US, JP (big-endian .z64)
+
+
+def _prepare_sm64(rom, ctx, log):
+    """Super Mario 64: the game archive sm64.o2r, made by Torch from the ROM (about a second here, the device ran the same program)."""
+    work = Path(ctx["work"])
+    src = Path(os.environ.get("SM64_SRC", work.parent / "sm64-src"))
+    torch = src / "Torch/cmake-build-release/torch"
+    if not torch.is_file() or not (src / "config.yml").is_file():
+        raise SystemExit(f"error: Torch and the recipes are not there ({src})")
+    sha = hashlib.sha1(Path(rom).read_bytes()).hexdigest()
+    if sha not in SM64_ROMS:
+        raise SystemExit("error: this is not a supported Super Mario 64 ROM (US or JP, big-endian .z64)")
+    build = Path(ctx["tmp"]) / "sm64-build"
+    shutil.rmtree(build, ignore_errors=True)
+    build.mkdir(parents=True)
+    shutil.copy2(src / "config.yml", build)
+    shutil.copytree(src / "assets", build / "assets")
+    r = subprocess.run([str(torch), "o2r", str(rom), "-u", "3.0.0"], cwd=build, capture_output=True, text=True)
+    archive = build / "sm64.o2r"
+    if r.returncode or not archive.is_file() or archive.stat().st_size == 0:
+        raise SystemExit("error: Torch failed: " + (r.stdout + r.stderr).strip()[-300:])
+    out = Path(ctx["stage"]) / "internal/native-dumps/sm64"
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(archive, out / "sm64.o2r")
+    (out / ".sm64-extracted").write_text("1")      # last: the app uses the archive only when this is there
+    shutil.rmtree(build, ignore_errors=True)
+    files, size = _count(out)
+    return dict(files=files, bytes=size)
