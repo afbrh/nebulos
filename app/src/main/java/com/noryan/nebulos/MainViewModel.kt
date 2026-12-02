@@ -74,8 +74,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // A computer-prepared library (PreparedLibrary) reads no ROMs folder: it needs no All files access.
     val accessGranted = MutableStateFlow(Environment.isExternalStorageManager() || BuildConfig.COMPUTER_LIBRARY_ONLY)
     val romDir = MutableStateFlow(prefs.romDir)
-    val listLayout = MutableStateFlow(com.noryan.nebulos.data.ListLayout.parse(prefs.listLayout))
-    fun setListLayout(l: com.noryan.nebulos.data.ListLayout) { listLayout.value = l; prefs.listLayout = l.name }
     val biosDir = MutableStateFlow(prefs.biosDir)
     val setup = MutableStateFlow<Setup>(Setup.Ready)
     val scanning = MutableStateFlow(false)

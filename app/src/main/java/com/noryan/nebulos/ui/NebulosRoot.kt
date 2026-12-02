@@ -118,7 +118,7 @@ fun NebulosRoot(vm: MainViewModel) {
                 s is Setup.ChooseSave -> SaveChooseScreen(s.candidates, s.cancellable, onChoose = vm::chooseSave, onSearchAgain = vm::searchSaveAgain,
                     onPick = { savePicker.launch(null) }, onCancel = vm::cancelSetup)
                 s is Setup.NotFound -> NotFoundScreen(s.cancellable, onPick = { romPicker.launch(null) }, onSearchAgain = { vm.startRomSearch() }, onCancel = vm::cancelSetup)
-                else -> MainScreen(vm, pickRom = { romPicker.launch(null) }, pickBios = { biosPicker.launch(null) }, pickSave = { savePicker.launch(null) })
+                else -> MainScreen(vm, pickSave = { savePicker.launch(null) })
             }
             LaunchProgressScreen(vm)
         }
@@ -154,7 +154,7 @@ internal fun LogoMark(size: Int) {
 }
 
 @Composable
-private fun MainScreen(vm: MainViewModel, pickRom: () -> Unit, pickBios: () -> Unit, pickSave: () -> Unit) {
+private fun MainScreen(vm: MainViewModel, pickSave: () -> Unit) {
     val collections by vm.collections.collectAsStateWithLifecycle()
     val saved by vm.selectedTab.collectAsStateWithLifecycle()
     val settingsOpen by vm.settingsOpen.collectAsStateWithLifecycle()
@@ -229,7 +229,7 @@ private fun MainScreen(vm: MainViewModel, pickRom: () -> Unit, pickBios: () -> U
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when {
                     editor != null -> CollectionEditorScreen(vm)
-                    settingsOpen -> SettingsTab(vm, pickRom, pickBios, pickSave)
+                    settingsOpen -> SettingsTab(vm, pickSave)
                     tab == CollectionRules.GAMES_TAB -> GameList(vm, null)
                     else -> GameList(vm, tab)
                 }
@@ -300,41 +300,14 @@ private val BY_SERIES_THEN_RELEASE = compareBy<com.noryan.nebulos.data.GameEntit
     { if (it.system == "WIIU" || it.system == "SWITCH2") 1 else 0 },   // two files of one name (Twilight Princess, Ocarina of Time): the original, then the remake
 )
 
-/** Name of the tab that holds every game that is not part of a series. */
-private const val OTHER_TAB = "Other"
+/** Series first, in this order, when the library has them; every other game comes after, in [BY_SERIES_THEN_RELEASE] order. */
+private val PINNED_SERIES = listOf("The Legend of Zelda", "Metroid", "Metroid Prime", "Super Mario", PS2_HEADING)
 
-/** Tabs that always come first, in this order, when the library has them. */
-private val PINNED_TABS = listOf("The Legend of Zelda", "Metroid", "Metroid Prime", "Super Mario", PS2_HEADING)
-
-/** Tabs: Zelda, Metroid, Metroid Prime, Mario, PS2 (always in that order), then any other series with the most games first (ties by name), then OTHER with every game that is not part of one. */
-private fun categoriesOf(games: List<com.noryan.nebulos.data.GameEntity>, layout: com.noryan.nebulos.data.ListLayout = com.noryan.nebulos.data.ListLayout.OPTIMIZED,
-                         isNative: (com.noryan.nebulos.data.GameEntity) -> Boolean = { false }): List<Category> {
-    when (layout) {
-        // One A-Z list (a single category draws no tabs).
-        com.noryan.nebulos.data.ListLayout.ALPHABETICAL ->
-            return listOf(Category("All Games", games.sortedBy { it.title.lowercase() }.map { ListRow(it, false) }))
-        // One tab per console, in the console order of the System enum (OTHER last), games A-Z.
-        com.noryan.nebulos.data.ListLayout.SYSTEM -> {
-            val bySystem = games.groupBy { g -> sysOf(g) ?: System.OTHER }
-            return System.entries.filter { it in bySystem }.sortedBy { it == System.OTHER }
-                .map { s -> Category(systemLabel(s), bySystem.getValue(s).sortedBy { it.title.lowercase() }.map { ListRow(it, false) }) }
-        }
-        // Two lists: games on a native port / recomp core (A-Z by series, each series by release), and emulated games (a game with no core counts as emulated), A-Z.
-        com.noryan.nebulos.data.ListLayout.NATIVE_EMULATED -> {
-            val (nat, emu) = games.sortedBy { it.title.lowercase() }.partition(isNative)
-            return listOfNotNull(
-                nat.takeIf { it.isNotEmpty() }?.let { Category("Recompiled", it.sortedWith(BY_SERIES_THEN_RELEASE).map { g -> ListRow(g, false) }) },
-                emu.takeIf { it.isNotEmpty() }?.let { Category("Emulated", it.map { g -> ListRow(g, false) }) },
-            )
-        }
-        com.noryan.nebulos.data.ListLayout.OPTIMIZED -> Unit
-    }
-    val groups = games.groupBy { headingOf(it) }.filter { it.key != null && (it.value.size >= 2 || it.key == PS2_HEADING) }
-    val out = groups.entries.sortedWith(compareBy({ PINNED_TABS.indexOf(it.key).let { i -> if (i < 0) PINNED_TABS.size else i } }, { -it.value.size }, { it.key!!.lowercase() })).map { (s, members) ->
-        Category(s!!, members.sortedWith(compareBy({ if (s == PS2_HEADING) 0 else ReleaseOrder.rank(s, it.title) }, { it.title.lowercase() })).map { ListRow(it, true) })
-    }
-    val rest = games.filter { g -> headingOf(g)?.let { it in groups.keys } != true }
-    return if (rest.isEmpty()) out else out + Category(OTHER_TAB, rest.map { ListRow(it, false) })
+/** The whole library as one raw list (no tabs): Zelda, Metroid, Metroid Prime, Mario, PS2, then the rest; each series in release order. Full titles. */
+private fun categoriesOf(games: List<com.noryan.nebulos.data.GameEntity>): List<Category> {
+    fun rank(g: com.noryan.nebulos.data.GameEntity) = PINNED_SERIES.indexOf(headingOf(g)).let { if (it < 0) PINNED_SERIES.size else it }
+    val sorted = games.sortedWith(compareBy<com.noryan.nebulos.data.GameEntity>({ rank(it) }).then(BY_SERIES_THEN_RELEASE))
+    return listOf(Category("All Games", sorted.map { ListRow(it, false) }))
 }
 
 /** The game list: the whole library ([collectionId] == null) or one collection's games. Same rows; A / tap opens the launch panel. */
@@ -363,11 +336,8 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     val games = if (collectionId == null) all else CollectionRules.gamesOf(all, members[collectionId].orEmpty())
     val cols = collections.orEmpty()
     // Series (see [seriesOf]) are tabs across the top; the selected tab's games are listed under them. Fewer than two tabs = a plain list.
-    val layout by vm.listLayout.collectAsStateWithLifecycle()
-    val cats = remember(games, layout, tick, all.size) {
-        categoriesOf(games, layout) { g -> vm.coreFor(g)?.core?.id?.let { com.noryan.nebulos.data.GameSpecificCores.isNativePort(it) } == true }
-    }
-    var catSel by remember(collectionId, layout) { mutableStateOf<String?>(null) }
+    val cats = remember(games, tick, all.size) { categoriesOf(games) }
+    var catSel by remember(collectionId) { mutableStateOf<String?>(null) }
     val cat = cats.firstOrNull { it.name == catSel } ?: cats.firstOrNull()
     val rows = cat?.rows.orEmpty()
     // Shoulder buttons step the selected tab (stops at the ends). A press that happened before this list appeared is ignored.
@@ -382,7 +352,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     if (collectionId == null && games.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(if (scanning) "SCANNING..." else "NO GAMES FOUND\nPress X to open SETTINGS and check the ROM folder.", textAlign = TextAlign.Center,
+            Text(if (scanning) "SCANNING..." else "NO GAMES YET\nRun the Nebulos Mac builder to add games.", textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
@@ -395,7 +365,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
             }
         }
     }
-    // Pull the list down (touch) to rescan the ROM folder; the spinner shows while the scan runs.
+    // Pull the list down (touch) to reload the game list; the spinner shows while the scan runs.
     PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.rescan() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
     LazyColumn(Modifier.fillMaxSize()) {
         if (launching) item { Text("PREPARING ROM...", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
@@ -421,7 +391,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
                         if (e.key == Key.ButtonA) { if (e.type == KeyEventType.KeyUp) open(); true } else false
                     },
                     dim = core == null,
-                    tint = if (layout != com.noryan.nebulos.data.ListLayout.NATIVE_EMULATED && core != null && com.noryan.nebulos.data.GameSpecificCores.isNativePort(core.core.id)) com.noryan.nebulos.ui.theme.NativePortColor else null,   // the RECOMPILED / EMULATED view already says it
+                    tint = null,
                     onClick = open
                 )
                 if (launchFor == g.id) {
@@ -517,13 +487,8 @@ private fun openHomeAppSettings(ctx: android.content.Context) {
 }
 
 @Composable
-private fun SettingsTab(vm: MainViewModel, pickRom: () -> Unit, pickBios: () -> Unit, pickSave: () -> Unit) {
+private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
     val ctx = LocalContext.current
-    val romDir by vm.romDir.collectAsStateWithLifecycle()
-    val biosDir by vm.biosDir.collectAsStateWithLifecycle()
-    val biosLines by vm.biosLines.collectAsStateWithLifecycle()
-    val biosNote by vm.biosNote.collectAsStateWithLifecycle()
-    val status by vm.status.collectAsStateWithLifecycle()
     val saveInfo by vm.saveInfo.collectAsStateWithLifecycle()
     val saveStatus by vm.saveStatus.collectAsStateWithLifecycle()
     val saveWarning by vm.saveWarning.collectAsStateWithLifecycle()
@@ -531,33 +496,12 @@ private fun SettingsTab(vm: MainViewModel, pickRom: () -> Unit, pickBios: () -> 
     val tick by vm.prefsTick.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf<String?>(null) }
     fun toggle(k: String) { open = if (open == k) null else k }
-    val allFiles by rememberAllFilesGranted()
     val apps = remember { launchableApps(ctx) }   // re-read each time Settings opens
     // A plain list: each setting's name on the left, its value on the right. A row that is open folds its options down under it, indented.
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
         item {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppIconRow(apps) { launchApp(ctx, it) } }
-        }
-        item {
-            SettingRow("ROM FOLDER", romDir?.let(::friendlyPath) ?: "NONE CHOSEN", open == "folder", { toggle("folder") }) {
-                FocusLine("SEARCH AGAIN", right = "AUTO-FIND") { vm.startRomSearch() }
-                FocusLine("PICK FOLDER...") { pickRom() }
-                FocusLine("RESCAN NOW", right = status.ifEmpty { null }) { vm.rescan() }
-                Note("Nebulos opens games by real path (All files access is ${if (allFiles) "on" else "OFF - press A on ALL FILES ACCESS below"}). Folders starting with . or _ and emulator data folders are not scanned.")
-                if (!allFiles) FocusLine("ALL FILES ACCESS", right = "OFF (TAP)") { openAllFilesAccess(ctx) }
-            }
-        }
-        item {
-            SettingRow("BIOS FOLDER", biosDir?.let(::friendlyPath) ?: "NONE (OPTIONAL)", open == "bios", { toggle("bios") }) {
-                if (biosDir == null) Note("No BIOS folder chosen. Games that need one will say so.")
-                FocusLine("SEARCH AGAIN", right = "AUTO-FIND") { vm.searchBios(first = false) }
-                FocusLine("PICK FOLDER...") { pickBios() }
-                if (biosDir != null) FocusLine("IMPORT NOW") { vm.runBiosImport() }
-                if (biosNote.isNotEmpty()) Note(biosNote)
-                biosLines.forEach { l -> Note(l) }
-                Note("Copies Switch prod.keys + firmware into the cores. Your files are only read; newer copies are never overwritten.")
-            }
         }
         item {
             val saveName = if (saveWarning != null) "APP STORAGE (WARNING)" else saveInfo?.path?.let(::friendlyPath) ?: "NOT SET UP YET"
@@ -572,22 +516,6 @@ private fun SettingsTab(vm: MainViewModel, pickRom: () -> Unit, pickBios: () -> 
             }
         }
         if (saveWarning != null && open != "save") item { Note("WARNING: $saveWarning") }
-        item {
-            val layout by vm.listLayout.collectAsStateWithLifecycle()
-            // A / tap steps to the next layout; Left / Right step either way (wrapping).
-            val cycle = { d: Int ->
-                val all = com.noryan.nebulos.data.ListLayout.entries
-                vm.setListLayout(all[((layout.ordinal + d) % all.size + all.size) % all.size])
-            }
-            val keys = Modifier.onPreviewKeyEvent { e ->
-                when {
-                    e.key == Key.DirectionLeft -> { if (e.type == KeyEventType.KeyDown) cycle(-1); true }
-                    e.key == Key.DirectionRight -> { if (e.type == KeyEventType.KeyDown) cycle(1); true }
-                    else -> false
-                }
-            }
-            FocusLine("GAME LIST", keys, right = "< ${layout.label}${if (layout == com.noryan.nebulos.data.ListLayout.OPTIMIZED) " (DEFAULT)" else ""} >") { cycle(1) }
-        }
         item {
             val isHome by rememberIsHomeApp()
             FocusLine("NEBULOS SET AS HOME LAUNCHER", right = if (isHome) "YES" else "NO", onClick = { openHomeAppSettings(ctx) })
