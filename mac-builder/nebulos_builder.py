@@ -27,6 +27,7 @@ from pathlib import Path
 import games as registry
 import prep_switch
 import prep_jak
+import prep_extra
 
 HERE = Path(__file__).resolve().parent
 SOURCES = Path(os.environ.get("NEBULOS_SOURCES", HERE.parent.parent))
@@ -507,6 +508,48 @@ def cmd_switch_clean(a):
         log(f"{core}: the Mac's copy is deleted")
 
 
+def cmd_extra_prepare(a):
+    """Games prepared by prep_extra (the data the device used to make from the game file itself)."""
+    for core in a.cores:
+        if core not in prep_extra.TARGETS:
+            die(f"{core} is not a game the builder prepares this way")
+        free = shutil.disk_usage(WORK).free
+        if free < 30 * 2**30:
+            die(f"at least 30 GB must be free on the Mac to prepare {core}; {free / 2**30:.0f} GB are")
+        log(f"preparing {core} ...")
+        prep_extra.prepare(core, rom_for(core, a.roms), dict(work=WORK, stage=STAGE, tmp=TMP), log)
+
+
+def cmd_extra_push(a):
+    no_game_running(a.serial)
+    internal, card = folders(a.serial)
+    vol = card.split("/Android/")[0] if card else None
+    for core in a.cores:
+        for kind, rel in prep_extra.TARGETS[core]:
+            local = STAGE / kind / rel
+            if not local.is_dir():
+                die(f"{core} is not prepared")
+            if kind == "card" and not vol:
+                die(f"{core}: this game's data goes to the SD card, and the device has none")
+            remote = f"{internal}/{rel}" if kind == "internal" else f"{vol}/{rel}"
+            size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
+            free = int(shell(a.serial, f"df -k {vol if kind == 'card' else '/storage/emulated/0'} | tail -1").split()[3]) * 1024
+            if free < size + 2 * 2**30:
+                die(f"{core}: {size / 2**30:.1f} GB to copy, {free / 2**30:.1f} GB free")
+            t = time.time()
+            shell(a.serial, f"rm -rf '{remote}'", check=False)
+            make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
+            adb(a.serial, "push", f"{local}/.", remote, capture=True)
+            log(f"copied {core} ({kind}): {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
+
+
+def cmd_extra_clean(a):
+    for core in a.cores:
+        for kind, rel in prep_extra.TARGETS[core]:
+            shutil.rmtree(STAGE / kind / rel, ignore_errors=True)
+        log(f"{core}: the Mac's copy is deleted")
+
+
 def cmd_jak_prepare(a):
     for g in a.games:
         free = shutil.disk_usage(WORK).free
@@ -631,6 +674,9 @@ def main():
     s = sub.add_parser("jak-prepare"); s.add_argument("--roms", required=True); s.add_argument("--apk", required=True); s.add_argument("games", nargs="+", choices=list(prep_jak.GAMES)); s.set_defaults(f=cmd_jak_prepare)
     for n, f in (("jak-compare", cmd_jak_compare), ("jak-push", cmd_jak_push), ("jak-clean", cmd_jak_clean)):
         s = sub.add_parser(n); s.add_argument("games", nargs="+", choices=list(prep_jak.GAMES)); s.set_defaults(f=f)
+    s = sub.add_parser("extra-prepare"); s.add_argument("--roms", required=True); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_extra_prepare)
+    for n, f in (("extra-push", cmd_extra_push), ("extra-clean", cmd_extra_clean)):
+        s = sub.add_parser(n); s.add_argument("cores", nargs="+"); s.set_defaults(f=f)
     s = sub.add_parser("gamecode-push"); s.set_defaults(f=cmd_gamecode_push)
     s = sub.add_parser("mp4-prepare"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.set_defaults(f=cmd_mp4_prepare)
     s = sub.add_parser("mp4-push"); s.set_defaults(f=cmd_mp4_push)

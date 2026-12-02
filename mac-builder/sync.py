@@ -18,6 +18,7 @@ from pathlib import Path
 import games as registry
 import prep_jak
 import prep_switch
+import prep_extra
 
 HERE = Path(__file__).resolve().parent
 BUILDER = HERE / "nebulos_builder.py"
@@ -28,7 +29,7 @@ ADB = str(SDK / "platform-tools/adb")
 PACKAGE = "com.noryan.nebulos"
 STATE = WORK / "sync-state.json"
 # data that the builder does not prepare yet: the game's data stays as it is on the device (its own scripts put it there)
-NOT_AUTOMATED = {"tphd": "Twilight Princess HD", "longshot": "Ocarina of Time (Switch 2)"}
+NOT_AUTOMATED = {"longshot": "Ocarina of Time (Switch 2)"}
 GAMECODE = {"albw", "msr"}      # the two 3DS games: libraries built on the Mac from the user's own game
 
 
@@ -54,6 +55,8 @@ def plan(roms):
         elif core == "jak":
             how = "jak"
             key = next(k for k, v in prep_jak.GAMES.items() if v == name)
+        elif core in prep_extra.TARGETS:
+            how, key = "extra", core
         elif core in NOT_AUTOMATED:
             how, key = "manual", core
         elif core in GAMECODE:
@@ -157,7 +160,7 @@ def cmd_sync(a):
     adopt(serial, plan(a.roms), mine)
     save_state(st)
     # the order: the big prepared ones first, then one call for the private copies
-    jobs = [r for r in rows if r["how"] in ("switch", "mp4", "jak")]
+    jobs = [r for r in rows if r["how"] in ("switch", "mp4", "jak", "extra")]
     rom_rows = [r for r in rows if r["how"] == "rom"]
     total = len(jobs) + (1 if rom_rows else 0) + 1
     n = 0
@@ -185,6 +188,8 @@ def cmd_sync(a):
             steps = [["switch-prepare", "--roms", a.roms, *keys, core], ["switch-push", core], ["switch-clean", core]]
         elif r["how"] == "mp4":
             steps = [["mp4-prepare", "--roms", a.roms, *keys], ["mp4-push"], ["switch-clean", "mp4"]]
+        elif r["how"] == "extra":
+            steps = [["extra-prepare", "--roms", a.roms, core], ["extra-push", core], ["extra-clean", core]]
         else:
             steps = [["jak-prepare", "--roms", a.roms, "--apk", a.apk, k], ["jak-push", k], ["jak-clean", k]]
         bad = False
@@ -195,7 +200,9 @@ def cmd_sync(a):
         if bad:
             failed.append(r["title"])
             out(f"@@job {k} failed")
-            if steps[0][0] != "jak-prepare":
+            if r["how"] == "extra":
+                builder(serial, "extra-clean", core)
+            elif steps[0][0] != "jak-prepare":
                 builder(serial, "switch-clean", core)       # never leave a half-made copy of a big game on the Mac
         else:
             mark(r)
@@ -231,7 +238,7 @@ def cmd_sync(a):
     save_state(st)
     files = WORK / "library-files.json"
     files.write_text(json.dumps([r["file"] for r in listed]))
-    have = [r["core"] for r in listed if r["how"] in ("switch", "mp4", "jak", "manual")]
+    have = [r["core"] for r in listed if r["how"] in ("switch", "mp4", "jak", "extra", "manual")]
     if builder(serial, "library", "--roms", a.roms, "--existing-data", ",".join(sorted(set(have))), "--files-from", files):
         failed.append("game list")
     out(f"@@progress {total} {total}")
