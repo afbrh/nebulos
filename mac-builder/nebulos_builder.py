@@ -338,12 +338,13 @@ def cmd_library(a):
     already on the device (their games get no file at all)."""
     internal, card = folders(a.serial)
     has_data = set(a.existing_data.split(",")) if a.existing_data else set()
+    listed = set(json.loads(Path(a.files_from).read_text())) if a.files_from else None      # only these games (the ones the user chose)
     real = PACKAGE == "com.noryan.nebulos"
     saves = f"{card}/_ROMS/_Nebulos".replace("/Android/data/%s/files" % PACKAGE, "") if real else f"{internal}/_Nebulos"
     entries = []
     for name, (system, core, kind) in registry.GAMES.items():
         rom = Path(a.roms) / name
-        if not rom.is_file():
+        if not rom.is_file() or (listed is not None and name not in listed):
             continue
         e = {"title": registry.title_of(name), "file": name, "system": system, "size": rom.stat().st_size, "core": core}
         gid = registry.disc_id(rom) if system in ("GAMECUBE", "WII", "PS2") else None
@@ -621,7 +622,7 @@ def main():
     s = sub.add_parser("install"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("push"); s.add_argument("games", nargs="*", choices=[[], *GAMES]); s.set_defaults(f=cmd_push)
     s = sub.add_parser("compare"); s.add_argument("reference"); s.set_defaults(f=cmd_compare)
-    s = sub.add_parser("library"); s.add_argument("--roms", required=True); s.add_argument("--existing-data", help="cores whose prepared data is already on the device"); s.set_defaults(f=cmd_library)
+    s = sub.add_parser("library"); s.add_argument("--roms", required=True); s.add_argument("--existing-data", help="cores whose prepared data is already on the device"); s.add_argument("--files-from", help="JSON list of game file names: list only these"); s.set_defaults(f=cmd_library)
     s = sub.add_parser("romcopy"); s.add_argument("--roms", required=True); s.add_argument("cores", nargs="*"); s.set_defaults(f=cmd_romcopy)
     s = sub.add_parser("switch-prepare"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_prepare)
     s = sub.add_parser("switch-compare"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_compare)

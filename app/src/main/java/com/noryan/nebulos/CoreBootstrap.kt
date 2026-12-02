@@ -11,8 +11,7 @@ import com.noryan.nebulos.api.CoreRegistry
  */
 object CoreBootstrap {
     private const val TAG = "CoreBootstrap"
-    // "ico", "sotc" and "darkchronicle" are parked (settings.gradle.kts parkedCores): not listed, so their games show NO CORE.
-    val CORE_IDS = listOf("primehack", "shipwright", "twoship", "wwhd", "jak", "botw", "totk", "darkcloud", "smo", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "zelda2")
+    val CORE_IDS = listOf("primehack", "shipwright", "twoship", "wwhd", "jak", "sotc", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "zelda2")
 
     private val DISPLAY_CASE = mapOf(
         "primehack" to listOf("PrimeHack", "Primehack"),

@@ -20,6 +20,8 @@ enum Settings {
     static let d = UserDefaults.standard
     static var roms: String { get { d.string(forKey: "roms") ?? "" } set { d.set(newValue, forKey: "roms") } }
     static var keys: String { get { d.string(forKey: "keys") ?? "" } set { d.set(newValue, forKey: "keys") } }
+    /// Games the user switched off (everything found is on by default).
+    static var unchosen: Set<String> { get { Set(d.stringArray(forKey: "unchosen") ?? []) } set { d.set(Array(newValue).sorted(), forKey: "unchosen") } }
     static var apk: String { get { d.string(forKey: "apk") ?? "" } set { d.set(newValue, forKey: "apk") } }
 }
 
@@ -125,11 +127,13 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let table = NSTableView()
     let log = NSTextView()
     let progress = NSProgressIndicator()
-    let summary = NSTextField(labelWithString: "")
+    let summary = NSTextField(wrappingLabelWithString: "")
     let checkButton = NSButton(title: "Check games", target: nil, action: nil)
     let installButton = NSButton(title: "Install app", target: nil, action: nil)
     let copyButton = NSButton(title: "Copy games to device", target: nil, action: nil)
     let stopButton = NSButton(title: "Stop", target: nil, action: nil)
+    let allButton = NSButton(title: "Choose all", target: nil, action: nil)
+    let noneButton = NSButton(title: "Choose none", target: nil, action: nil)
     let forceBox = NSButton(checkboxWithTitle: "Copy everything again (even games already copied)", target: nil, action: nil)
 
     var games: [Game] = []
@@ -178,11 +182,11 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         deviceInfo.textColor = .secondaryLabelColor
         deviceInfo.font = .systemFont(ofSize: 12)
 
-        for (i, (id, title, w)) in [("title", "Game", 360.0), ("how", "How", 190.0), ("size", "Size", 80.0), ("status", "State", 200.0)].enumerated() {
+        for (i, (id, title, w)) in [("send", "Send", 46.0), ("title", "Game", 340.0), ("how", "How", 190.0), ("size", "Size", 80.0), ("status", "State", 200.0)].enumerated() {
             let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
             c.title = title
             c.width = w
-            if i == 0 { c.minWidth = 200 }
+            if id == "title" { c.minWidth = 200 }
             table.addTableColumn(c)
         }
         table.dataSource = self
@@ -200,7 +204,9 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         copyButton.keyEquivalent = "\r"
         stopButton.target = self; stopButton.action = #selector(stop)
         stopButton.isEnabled = false
-        let buttons = NSStackView(views: [checkButton, installButton, copyButton, stopButton])
+        allButton.target = self; allButton.action = #selector(chooseAll)
+        noneButton.target = self; noneButton.action = #selector(chooseNone)
+        let buttons = NSStackView(views: [checkButton, allButton, noneButton, installButton, copyButton, stopButton])
         buttons.spacing = 8
 
         progress.isIndeterminate = false
@@ -261,12 +267,26 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 
+    func isChosen(_ g: Game) -> Bool { g.found && !Settings.unchosen.contains(g.key) }
+
+    @objc func toggleChosen(_ b: NSButton) {
+        let g = games[b.tag]
+        var u = Settings.unchosen
+        if b.state == .on { u.remove(g.key) } else { u.insert(g.key) }
+        Settings.unchosen = u
+        updateSummary()
+    }
+
+    @objc func chooseAll() { Settings.unchosen = []; table.reloadData(); updateSummary() }
+    @objc func chooseNone() { Settings.unchosen = Set(games.map { $0.key }); table.reloadData(); updateSummary() }
+
     func baseStatus(_ g: Game) -> String { g.found ? "ready" : "not in the folder" }
 
     func updateSummary() {
         let found = games.filter { $0.found }
-        let total = found.reduce(Int64(0)) { $0 + $1.size }
-        summary.stringValue = games.isEmpty ? "" : "\(found.count) of \(games.count) games found in the folder (\(sizeText(total)) of game files)."
+        let chosen = found.filter { isChosen($0) }
+        let total = chosen.reduce(Int64(0)) { $0 + $1.size }
+        summary.stringValue = games.isEmpty ? "" : "\(found.count) of \(games.count) games found in the folder. \(chosen.count) chosen to send (\(sizeText(total)) of game files). Games you switch off are left out of the game list on the device; data already there stays."
     }
 
     // MARK: choices
@@ -343,14 +363,16 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         guard !Settings.roms.isEmpty else { chooseRoms(); return }
         guard device != nil else { alert("No device", "Connect the device with USB and press Refresh."); return }
         guard !Settings.apk.isEmpty else { alert("App file missing", "Choose the Nebulos app file first. The Jak games read it."); return }
-        let needsKeys = games.contains { $0.found && ($0.how == "switch" || $0.how == "mp4") }
+        let chosen = games.filter { isChosen($0) }
+        if chosen.isEmpty { alert("Nothing chosen", "Tick the games to send in the Send column."); return }
+        let needsKeys = chosen.contains { $0.how == "switch" || $0.how == "mp4" }
         if needsKeys && Settings.keys.isEmpty { alert("Keys missing", "The Switch games need your prod.keys. Choose them first."); return }
         if let d = device, !d.installed { alert("Nebulos is not installed", "Press Install app first."); return }
-        var args = ["sync", "--roms", Settings.roms, "--apk", Settings.apk, "--serial", serial]
+        var args = ["sync", "--roms", Settings.roms, "--apk", Settings.apk, "--serial", serial, "--only", chosen.map { $0.key }.joined(separator: ",")]
         if !Settings.keys.isEmpty { args += ["--keys", Settings.keys] }
         if forceBox.state == .on { args.append("--force") }
         progress.doubleValue = 0
-        games.forEach { if $0.found { status[$0.key] = "waiting" } }
+        games.forEach { if isChosen($0) { status[$0.key] = "waiting" } }
         table.reloadData()
         begin(args, title: "Copying games", onLine: { l in
             let p = l.split(separator: " ", maxSplits: 3).map(String.init)
@@ -384,6 +406,13 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let g = games[row]
         let id = tableColumn?.identifier.rawValue ?? ""
+        if id == "send" {
+            let b = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleChosen(_:)))
+            b.tag = row
+            b.state = isChosen(g) ? .on : .off
+            b.isEnabled = g.found
+            return b
+        }
         let cell = NSTextField(labelWithString: "")
         cell.lineBreakMode = .byTruncatingTail
         let st = status[g.key] ?? ""

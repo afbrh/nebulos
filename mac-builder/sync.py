@@ -127,17 +127,35 @@ def cmd_install(a):
     out("installed")
 
 
+def adopt(serial, rows, mine):
+    """A game the builder has no note about, but the device's own game list holds, counts as copied."""
+    code, text, _ = adb(serial, "shell", f"cat /storage/emulated/0/Android/data/{PACKAGE}/files/nebulos-library.json")
+    try:
+        listed = {g["file"] for g in json.loads(text)["games"]}
+    except (ValueError, KeyError):
+        return
+    added = 0
+    for r in rows:
+        if r["found"] and r["file"] in listed and r["key"] not in mine:
+            added += 1
+            mine[r["key"]] = dict(size=r["size"], mtime=r["mtime"])
+    if added:
+        out(f"the device's game list already holds {added} of these games: they count as copied")
+
+
 def cmd_sync(a):
     rows = [r for r in plan(a.roms) if r["found"]]
-    everything = list(rows)
-    if a.only:
+    if a.only is not None:
         want = set(a.only.split(","))
-        rows = [r for r in rows if r["key"] in want or r["core"] in want]
+        rows = [r for r in rows if r["key"] in want]
+    selected = list(rows)
     skipped_manual = [r for r in rows if r["how"] == "manual"]
     rows = [r for r in rows if r["how"] != "manual"]
     serial = a.serial or ""
     st = state()
     mine = st.setdefault(serial, {})
+    adopt(serial, plan(a.roms), mine)
+    save_state(st)
     # the order: the big prepared ones first, then one call for the private copies
     jobs = [r for r in rows if r["how"] in ("switch", "mp4", "jak")]
     rom_rows = [r for r in rows if r["how"] == "rom"]
@@ -208,9 +226,13 @@ def cmd_sync(a):
     n += 1
     out(f"@@progress {n - 1} {total}")
     out("== game list ==")
-    # every prepared game of the folder is listed, except the ones that failed just now (a partial run leaves the others as they are)
-    have = [r["core"] for r in everything if r["how"] in ("switch", "mp4", "jak", "manual") and r["title"] not in failed]
-    if builder(serial, "library", "--roms", a.roms, "--existing-data", ",".join(sorted(set(have)))):
+    # the list: the chosen games whose data is on the device (copied now or before), and the chosen ones the builder does not copy
+    listed = [r for r in selected if r["how"] == "manual" or (r["key"] in mine and r["title"] not in failed)]
+    save_state(st)
+    files = WORK / "library-files.json"
+    files.write_text(json.dumps([r["file"] for r in listed]))
+    have = [r["core"] for r in listed if r["how"] in ("switch", "mp4", "jak", "manual")]
+    if builder(serial, "library", "--roms", a.roms, "--existing-data", ",".join(sorted(set(have))), "--files-from", files):
         failed.append("game list")
     out(f"@@progress {total} {total}")
     for r in skipped_manual:

@@ -58,6 +58,9 @@ MORE_GAMES = {
     "New Super Mario Bros. U Deluxe.xci": ("SWITCH", "nsmbu", "rom"),
     "Dark Cloud.iso": ("PS2", "darkcloud", "rom"),
     "Metroid Prime Trilogy.rvz": ("WII", "primehack", "rom"),
+    "Dark Chronicle.iso": ("PS2", "darkchronicle", "rom"),
+    "ICO.iso": ("PS2", "ico", "rom"),
+    "Shadow of the Colossus.iso": ("PS2", "sotc", "rom"),
 }
 GAMES.update(MORE_GAMES)
 
