@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.api.ui.UiOptions
@@ -31,7 +32,13 @@ class Sm64Activity : SDLActivity() {
     private val ready = CountDownLatch(1)
     @Volatile private var failed = false
 
-    override fun getLibraries(): Array<String> = arrayOf("SDL2_sm64", "sm64_main")
+    /** libsm64_main.so holds the game's decompiled code, so the APK does not carry it: the Mac builder makes it ([StagedGameLibrary]). SDL2 is the app's own. */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, Sm64Core.id, "sm64_main", Sm64Core.ENGINE_ID, Sm64Core.GAME_TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf("SDL2_sm64")
+    }
+
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, Sm64Core.id, "sm64_main").absolutePath
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

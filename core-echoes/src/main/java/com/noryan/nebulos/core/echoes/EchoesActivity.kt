@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import java.io.File
 import org.metroidprime2.port.MetroidPrime2Activity
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 import com.noryan.nebulos.recomp.RecompSaveData
@@ -25,6 +26,15 @@ class EchoesActivity : MetroidPrime2Activity() {
     private lateinit var session: EchoesSession
     private var hooks: NebulosCoreHost.Hooks? = null
     private val ui = Handler(Looper.getMainLooper())
+
+    /** The port's library holds game-derived code, so the APK does not carry it: the Mac builder made it ([StagedGameLibrary]). */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, EchoesCore.id, "metroid_prime2_port", EchoesCore.ENGINE_ID, EchoesCore.GAME_TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf()
+    }
+
+    /** SDL starts the game from the library [getLibraries] loaded (the app's own private copy). */
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, EchoesCore.id, "metroid_prime2_port").absolutePath
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Only the Nebulos virtual pad (vendor 0x5243 / product 0x0001) may become a gamepad: real controllers are consumed by Nebulos's InputRouter.

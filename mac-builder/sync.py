@@ -33,7 +33,7 @@ VIEW = WORK / "roms-view"          # links named as the builder knows the games,
 HACTOOL = SOURCES / "hactool-src/hactool"
 WWHD = WORK / "tools/wwhd-extract"
 # data that the builder does not prepare yet: the game's data stays as it is on the device (its own scripts put it there)
-NOT_AUTOMATED = {"longshot": "Ocarina of Time (Switch 2)"}
+NOT_AUTOMATED = {}
 GAMECODE = {"albw", "msr"}      # the two 3DS games: libraries built on the Mac from the user's own game
 
 
@@ -54,6 +54,8 @@ def classify(name, core, canonical):
         return "mp4", core
     if core == "jak":
         return "jak", next(k for k, v in prep_jak.GAMES.items() if v == canonical)
+    if core in prep_extra.LIBRARIES:
+        return "rom", canonical          # the game file as a private copy; its game library (built on the Mac from it) is copied in addition
     if core in prep_extra.TARGETS:
         return "extra", core
     if core in NOT_AUTOMATED:
@@ -246,13 +248,19 @@ def cmd_sync(a):
     total = len(jobs) + (1 if rom_rows else 0) + 1
     n = 0
     failed = []
+    jak_support = []
 
     def fresh(r):
         k = mine.get(r["key"])
-        return bool(k) and k["size"] == r["size"] and k["mtime"] == r["mtime"] and not a.force and r["key"] not in set((a.redo or "").split(","))
+        ok = bool(k) and k["size"] == r["size"] and k["mtime"] == r["mtime"] and not a.force and r["key"] not in set((a.redo or "").split(","))
+        if ok and r["core"] in prep_extra.LIB_CORES:       # its game library is made for one engine id: a new app build means building it again
+            ok = k.get("lib") == prep_extra.engine_id(r["core"])
+        return ok
 
     def mark(r):
         mine[r["key"]] = dict(size=r["size"], mtime=r["mtime"])
+        if r["core"] in prep_extra.LIB_CORES:
+            mine[r["key"]]["lib"] = prep_extra.engine_id(r["core"])
         save_state(st)
 
     for r in jobs:
@@ -273,6 +281,9 @@ def cmd_sync(a):
             steps = [["extra-prepare", "--roms", roms, core], ["extra-push", core], ["extra-clean", core]]
         else:
             steps = [["jak-prepare", "--roms", roms, "--apk", a.apk, k], ["jak-push", k], ["jak-clean", k]]
+            if not jak_support:            # the support files (not in the APK) go over once for all three games
+                steps += [["extra-prepare", "--roms", roms, "jak"], ["extra-push", "jak"], ["extra-clean", "jak"]]
+                jak_support.append(1)
         bad = False
         for s in steps:
             if builder(serial, *s, env_extra={"NEBULOS_LABEL": r["title"]}):
@@ -298,7 +309,15 @@ def cmd_sync(a):
             out("== games the app reads itself (a private copy on the device) ==")
             bad = builder(serial, "romcopy", "--roms", roms, *sorted({r["core"] for r in todo}))
             for r in todo:
-                if bad:
+                row_bad = bad
+                if r["core"] in prep_extra.LIBRARIES and not bad:
+                    out(f"== {r['title']}: its game library, built from your copy ==")
+                    for step in (["extra-prepare", "--roms", roms, r["core"]], ["extra-push", r["core"]]):
+                        if builder(serial, *step, env_extra={"NEBULOS_LABEL": r["title"]}):
+                            row_bad = True
+                            break
+                    builder(serial, "extra-clean", r["core"])
+                if row_bad:
                     failed.append(r["title"])
                     out(f"@@job {r['key']} failed")
                 else:

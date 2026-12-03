@@ -23,6 +23,9 @@ object Sm64Core : CoreDescriptor {
 
     const val EXTRA_ROM_PATH = "nebulos.sm64.path"
     const val GAME_TITLE = "Super Mario 64"
+
+    /** Raised when the engine's calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     const val STATE_UNAVAILABLE_REASON = "Super Mario 64 (Ghostship) uses the game's own save files."
 
     private val TITLE = Regex("super\\s*mario\\s*64(?!\\s*ds)", RegexOption.IGNORE_CASE)

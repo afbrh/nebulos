@@ -19,27 +19,10 @@ android {
         minSdk = 30
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "VERSION_NAME", "\"Chronicle (Dark Cloud, nebulos patches)\"")
-        externalNativeBuild {
-            cmake {
-                targets("chronicle_main")
-                arguments += listOf(
-                    "-DPLATFORM=ANDROID", "-DANDROID_STL=c++_static", "-DDC_BUILD_TESTS=OFF",
-                    "-DDC_NEBULOS_SDL3_STATIC=${sdlStatic.absolutePath}", "-DDC_NEBULOS_VPAD_SOURCE=${vpad.absolutePath}",
-                    "-DGLSLANG_VALIDATOR=${glslang.absolutePath}",
-                )
-                cppFlags += "-std=c++26"
-            }
-        }
     }
-    externalNativeBuild { cmake { path = src.resolve("CMakeLists.txt"); version = "3.31.6" } }
     sourceSets { getByName("main") { assets.srcDirs(src.resolve("port/android/app/src/main/assets")) } }   // translated strings, fonts, button glyphs
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { buildConfig = true }
-    buildTypes {
-        // the port is far too slow at -O0: optimise both variants
-        release { externalNativeBuild { cmake { arguments("-DCMAKE_BUILD_TYPE=Release") } } }
-        debug { externalNativeBuild { cmake { arguments("-DCMAKE_BUILD_TYPE=RelWithDebInfo") } } }
-    }
 }
 
 dependencies {

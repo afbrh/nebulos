@@ -24,6 +24,9 @@ object SmwCore : CoreDescriptor {
     const val EXTRA_ROM_PATH = "nebulos.smw.path"
     const val GAME_TITLE = "Super Mario World"
 
+    /** Raised when the engine\'s calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
+
     private val TITLE = Regex("super\\W*mario\\W*world(?!\\W*2)", RegexOption.IGNORE_CASE)
     fun isSuperMarioWorldTitle(title: String): Boolean = TITLE.containsMatchIn(title)
 

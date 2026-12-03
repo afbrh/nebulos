@@ -21,6 +21,8 @@ object TphdCore : CoreDescriptor {
 
     const val EXTRA_ROM_PATH = "nebulos.tphd.path"
     const val GAME_TITLE = "Twilight Princess HD"
+    /** Raised when the engine's calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     const val TITLE_ID = "000500001019e500_v81"
     const val STATE_UNAVAILABLE_REASON = "Twilight Princess HD (recompiled) uses the game's own saves."
 

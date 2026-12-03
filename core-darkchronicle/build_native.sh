@@ -23,7 +23,7 @@ if [ ! -f "$B/build.ninja" ] || [ "${1:-}" = "configure-only" ]; then
   [ "${1:-}" = "configure-only" ] && exit 0
 fi
 cmake --build "$B" --target darkchronicle -j "${JOBS:-8}" -- ${KEEP_GOING:+-k 0}
-mkdir -p "$SRC/nebulos-jniLibs/arm64-v8a"
-cp "$B/libdarkchronicle_main.so" "$SRC/nebulos-jniLibs/arm64-v8a/"
-"$TC/llvm-strip" --strip-unneeded "$SRC/nebulos-jniLibs/arm64-v8a/libdarkchronicle_main.so"
-ls -l "$SRC/nebulos-jniLibs/arm64-v8a/"
+mkdir -p "$SRC/nebulos-gamelib"
+cp "$B/libdarkchronicle_main.so" "$SRC/nebulos-gamelib/"
+"$TC/llvm-strip" --strip-unneeded "$SRC/nebulos-gamelib/libdarkchronicle_main.so"
+ls -l "$SRC/nebulos-gamelib/"

@@ -7,6 +7,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.api.ui.UiOptions
@@ -29,7 +30,13 @@ class DarkChronicleActivity : SDLActivity() {
     private var hooks: NebulosCoreHost.Hooks? = null
     private val runDir: File get() = File(filesDir, "darkchronicle")
 
-    override fun getLibraries(): Array<String> = arrayOf("darkchronicle_main")   // SDL3 is inside it (static)
+    /** libdarkchronicle_main (SDL3 inside, static) holds the game's decompiled code, so the APK does not carry it: the Mac builder made it ([StagedGameLibrary]). */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, DarkChronicleCore.id, "darkchronicle_main", DarkChronicleCore.ENGINE_ID, DarkChronicleCore.TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf()
+    }
+
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, DarkChronicleCore.id, "darkchronicle_main").absolutePath
 
     /**
      * The first run writes a config.json with the desktop defaults (FPS counter on, no frame cap): once, turn the counter off and cap at 60.
@@ -90,6 +97,10 @@ class DarkChronicleActivity : SDLActivity() {
         runCatching { copyAssets("darkchronicle", runDir) }.onFailure {
             Log.e(TAG, "assets: $it"); fail("The game's runtime files could not be set up: ${it.message}"); return false
         }
+        // the game's scripts (decompiled game logic) are not in the APK either: the Mac builder made scripts.zip beside the library
+        runCatching { unpackScripts() }.onFailure {
+            Log.e(TAG, "scripts: $it"); fail("The game's scripts could not be set up: ${it.message}"); return false
+        }
         val iso = intent?.getStringExtra(DarkChronicleCore.EXTRA_ROM_PATH)?.let(::File)
         val data = File(runDir, "data")
         val zip = File(runDir, "data.zip")
@@ -105,13 +116,33 @@ class DarkChronicleActivity : SDLActivity() {
         runOnUiThread { hooks?.setLoadingText("Preparing ${DarkChronicleCore.TITLE} from your disc (first launch only, several minutes)") }
         zip.delete(); File(runDir, "data.json").delete(); stamp.delete()
         // the extractor wants the build's gameplay seed beside the game root as data.zip (it publishes the finished archive over it)
-        runCatching { copyTree("darkchronicle-seed/data.zip", zip) }.onFailure { Log.e(TAG, "seed: $it"); fail("The game's gameplay data is missing from this build."); return false }
+        runCatching { StagedGameLibrary.extra(this, DarkChronicleCore.id, "data.zip").inputStream().use { i -> zip.outputStream().use { o -> i.copyTo(o) } } }.onFailure { Log.e(TAG, "seed: $it"); fail("The game's gameplay data is missing from this build."); return false }
         val err = try { nativeExtract(iso.absolutePath, data.absolutePath) } catch (t: Throwable) { "extractor unavailable: $t" }
         if (err != null) {
             Log.e(TAG, "extract: $err"); fail("The disc image could not be converted: $err"); return false
         }
         stamp.writeText(want!!)
         return true
+    }
+
+    /** Unpacks the staged scripts.zip into the run directory's scripts folder (again only when the library behind it changed). */
+    private fun unpackScripts() {
+        val zip = StagedGameLibrary.extra(this, DarkChronicleCore.id, "scripts.zip")
+        val into = File(runDir, "scripts")
+        val marker = File(runDir, ".scripts")
+        val stamp = "${zip.length()}|${zip.lastModified()}"
+        if (!zip.isFile) throw IllegalStateException("scripts.zip is not on this device; run the Nebulos Builder on your Mac")
+        if (marker.isFile && marker.readText() == stamp && into.isDirectory) return
+        into.deleteRecursively()
+        java.util.zip.ZipInputStream(zip.inputStream().buffered()).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                val f = File(runDir, e.name).canonicalFile
+                if (!f.path.startsWith(runDir.canonicalPath + File.separator)) continue
+                if (e.isDirectory) f.mkdirs() else { f.parentFile?.mkdirs(); f.outputStream().use { o -> z.copyTo(o) } }
+            }
+        }
+        marker.writeText(stamp)
     }
 
     private fun fail(message: String) = runOnUiThread { hooks?.error(DarkChronicleCore.TITLE, message, fatal = true) }

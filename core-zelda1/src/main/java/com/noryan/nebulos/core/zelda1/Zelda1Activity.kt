@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.api.ui.UiOptions
@@ -30,8 +31,14 @@ class Zelda1Activity : SDLActivity() {
     private val ui = Handler(Looper.getMainLooper())
     private val ready = CountDownLatch(1)
 
-    /** SDL2 is part of the game's library. */
-    override fun getLibraries(): Array<String> = arrayOf("zelda1_main")
+    /** SDL2 is part of the game's library, which the APK does not carry: the Mac builder made it from the player's ROM ([StagedGameLibrary]). */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, Zelda1Core.id, "zelda1_main", Zelda1Core.ENGINE_ID, Zelda1Core.GAME_TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf()
+    }
+
+    /** SDL starts the game from the library [getLibraries] loaded (the app's own private copy, not the native library folder). */
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, Zelda1Core.id, "zelda1_main").absolutePath
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -23,6 +23,9 @@ object SunshineCore : CoreDescriptor {
 
     const val EXTRA_ROM_PATH = "nebulos.sunshine.path"
     const val GAME_TITLE = "Super Mario Sunshine"
+
+    /** Raised when the engine's calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     const val STATE_UNAVAILABLE_REASON = "Super Mario Sunshine (PC port) uses the game's own saves."
 
     fun isSunshineGameId(gameId: String): Boolean = gameId.uppercase() == "GMSE01"

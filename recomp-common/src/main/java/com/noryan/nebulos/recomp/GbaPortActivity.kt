@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.api.ui.UiOptions
@@ -29,6 +30,8 @@ abstract class GbaPortActivity : SDLActivity() {
     protected abstract val gameTitle: String
     protected abstract val romSha1: String
     protected abstract val romPathExtra: String
+    /** The engine id the Mac builder stamps on the library it builds ([StagedGameLibrary]). */
+    protected abstract val engineId: String
 
     private lateinit var session: GbaPortSession
     private var hooks: NebulosCoreHost.Hooks? = null
@@ -36,8 +39,14 @@ abstract class GbaPortActivity : SDLActivity() {
     private val ready = CountDownLatch(1)
     private var rom = ""
 
-    /** SDL3 is inside the game's library. */
-    override fun getLibraries(): Array<String> = arrayOf("${coreId}_main")
+    /** SDL3 is inside the game's library, which the APK does not carry: the Mac builder made it ([StagedGameLibrary]). */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, coreId, "${coreId}_main", engineId, gameTitle)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf()
+    }
+
+    /** SDL starts the game from the library [getLibraries] loaded (the app's own private copy, not the native library folder). */
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, coreId, "${coreId}_main").absolutePath
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -25,6 +25,8 @@ object GalaxyCore : CoreDescriptor {
     const val EXTRA_ROM_PATH = "nebulos.galaxy.path"
     const val EXTRA_GAME_ID = "nebulos.galaxy.gameId"
     const val GAME_TITLE = "Super Mario Galaxy"
+    /** Raised when the engine\'s calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     const val STATE_UNAVAILABLE_REASON = "Super Mario Galaxy (Nebula) uses the game's own saves."
 
     private val GAME_IDS = setOf("RMGE01", "RMGP01", "RMGJ01")

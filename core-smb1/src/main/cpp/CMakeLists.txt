@@ -1,12 +1,14 @@
 # libSuperMarioBrosRecomp.so: SuperMarioBrosNESRecomp (../../../../../smb1-src, local branch nebulos-local; NESRecomp's cycle runtime) with the code generated
 # from the user's own ROM, + SDL2 linked in statically (the renamed copy made by smb1-src/nebulos/rename_sdl.sh). The project's own CMakeLists is used as it
 # is; its one executable is made a shared library here (SDL's JNI functions and the game's SDL_main live together). Run smb1-src/nebulos/build_host.sh first.
-# The library holds recompiled game code: never in a public release.
+# The library holds recompiled game code: the Mac builder builds it from the player's ROM (mac-builder/prep_extra.py) and it never goes into the APK.
 cmake_minimum_required(VERSION 3.24)
 project(smb1_nebulos C CXX)
 
 get_filename_component(PORT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../smb1-src" ABSOLUTE)
-get_filename_component(HOSTBUILD "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../smb1-build" ABSOLUTE)
+if(NOT DEFINED HOSTBUILD)
+  get_filename_component(HOSTBUILD "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../smb1-build" ABSOLUTE)
+endif()
 foreach(needed "${HOSTBUILD}/smb.nes" "${HOSTBUILD}/mac/nesrecomp-host/NESRecomp")
   if(NOT EXISTS "${needed}")
     message(FATAL_ERROR "missing ${needed}: run smb1-src/nebulos/build_host.sh")

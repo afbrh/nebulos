@@ -34,7 +34,10 @@ internal object CorruptionFiles {
         if (db.exists()) return
         db.parentFile?.mkdirs()
         val part = File(db.path + ".part")
-        ctx.assets.open("corruption/RFL_DB.dat").use { i -> part.outputStream().use { o -> i.copyTo(o) } }
+        // made from the player's own program file: the Mac builder stages it with the game library (it is not in the APK)
+        val source = com.noryan.nebulos.api.StagedGameLibrary.extra(ctx, CorruptionCore.id, "RFL_DB.dat")
+        if (!source.isFile) throw java.io.IOException("The default Mii is not on this device yet: build the game with the Nebulos Builder")
+        source.inputStream().use { i -> part.outputStream().use { o -> i.copyTo(o) } }
         if (!part.renameTo(db)) throw java.io.IOException("Could not add the default Mii")
     }
 

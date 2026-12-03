@@ -23,6 +23,8 @@ object EchoesCore : CoreDescriptor {
 
     const val EXTRA_ROM_PATH = "nebulos.echoes.path"
     const val GAME_TITLE = "Metroid Prime 2: Echoes"
+    /** Raised when the engine\'s calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     const val STATE_UNAVAILABLE_REASON = "Metroid Prime 2: Echoes (native port) uses the game's own memory card saves."
 
     // The Metroid Prime Trilogy discs (R3ME01 / R3MP01) are deliberately NOT accepted (the user wants the individual games only, for now): the Trilogy stays with PrimeHack.

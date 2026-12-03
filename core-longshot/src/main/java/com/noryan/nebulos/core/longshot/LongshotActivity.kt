@@ -7,6 +7,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 import dev.longshot.sdl.SDLActivity
@@ -23,7 +24,17 @@ class LongshotActivity : SDLActivity() {
     private var gameDir: File? = null
     private var userDir: File? = null
 
-    override fun getLibraries(): Array<String> = arrayOf("SDL3ls", "ls_glue", "ls_main")
+    /**
+     * The game's library (ls_main) holds code translated from the player's game, so the APK does not carry it: the Mac builder made it ([StagedGameLibrary]).
+     * SDL3 and the glue are the app's own.
+     */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, LongshotCore.id, "ls_main", LongshotCore.ENGINE_ID, LongshotCore.GAME_TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf("SDL3ls", "ls_glue")
+    }
+
+    /** SDL starts the game from the library loaded above (the app's own private copy). */
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, LongshotCore.id, "ls_main").absolutePath
 
     /** The manifest's landscape stays: SDL would turn a resizable window to whatever way the user lets screens turn. */
     override fun setOrientationBis(w: Int, h: Int, resizable: Boolean, hint: String?) {}
@@ -88,7 +99,7 @@ class LongshotActivity : SDLActivity() {
     /** The prepared files: `Nebulos-gamedata/oot-switch2` on the volume that holds the ROM. */
     private fun dataDir(rom: String): File {
         val volume = Regex("^(/storage/[^/]+)/").find(rom)?.groupValues?.get(1)?.let { File(it) }
-        val base = if (volume != null && volume.isDirectory) File(volume, "Nebulos-gamedata")
+        val base = if (volume != null && volume.isDirectory && volume.canWrite()) File(volume, "Nebulos-gamedata")
                    else File(getExternalFilesDir(null) ?: filesDir, "longshot-gamedata")
         return File(base, "oot-switch2")
     }

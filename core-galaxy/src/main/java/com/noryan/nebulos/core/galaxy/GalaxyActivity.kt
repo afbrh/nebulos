@@ -12,6 +12,7 @@ import java.io.File
 import dev.nebula.galaxy.GameActivity
 import dev.nebula.galaxy.NebulosBridge
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 import com.noryan.nebulos.recomp.RecompSaveData
@@ -61,12 +62,17 @@ class GalaxyActivity : GameActivity() {
             Thread.sleep(Long.MAX_VALUE)
         }
         ui.post { h?.setLoadingText("Starting Super Mario Galaxy"); h?.onGameReadyAfterPicture(settleMs = 1500) }
-        return super.getArguments()
+        // The game's code (libsmg_game.so, and the plain one beside it) is not in the APK: the Mac builder made it, and the app keeps it in its own folder.
+        val args = super.getArguments()
+        val at = args.indexOf("--module")
+        if (at >= 0 && at + 1 < args.size) args[at + 1] = StagedGameLibrary.file(this, GalaxyCore.id, "smg_game").absolutePath
+        return args
     }
 
     private class Failure(message: String) : Exception(message)
 
     private fun prepare(h: NebulosCoreHost.Hooks?) {
+        StagedGameLibrary.check(this, GalaxyCore.id, "smg_game", GalaxyCore.ENGINE_ID, GalaxyCore.GAME_TITLE)?.let { throw Failure(it) }
         val data = NebulosBridge.dataDir(this)
         RecompSaveData.link(this, "galaxy", data, sub = "saves", linkName = "saves")   // the game's saves live in the _Nebulos folder
         if (NebulosBridge.installed(this)) return

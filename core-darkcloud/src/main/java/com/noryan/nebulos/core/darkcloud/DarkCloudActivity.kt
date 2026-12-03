@@ -7,6 +7,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.api.ui.UiOptions
@@ -25,7 +26,13 @@ class DarkCloudActivity : SDLActivity() {
     private lateinit var session: RecompSession
     private var hooks: NebulosCoreHost.Hooks? = null
 
-    override fun getLibraries(): Array<String> = arrayOf("chronicle_main")   // SDL3 is inside it (static)
+    /** libchronicle_main (SDL3 inside, static) holds the game's decompiled code, so the APK does not carry it: the Mac builder made it ([StagedGameLibrary]). */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, DarkCloudCore.id, "chronicle_main", DarkCloudCore.ENGINE_ID, DarkCloudCore.TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf()
+    }
+
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, DarkCloudCore.id, "chronicle_main").absolutePath
 
     /** One time: a config.json saved while the FPS counter was still on by default keeps it on; turn it off once (marker file). */
     private fun hideFpsOnce() {

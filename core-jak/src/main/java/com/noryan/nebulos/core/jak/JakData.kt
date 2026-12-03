@@ -3,6 +3,7 @@ package com.noryan.nebulos.core.jak
 import android.content.Context
 import android.os.StatFs
 import android.util.Log
+import com.noryan.nebulos.api.StagedGameLibrary
 import java.io.File
 import java.io.IOException
 
@@ -64,12 +65,24 @@ internal object JakData {
     }
 
     private fun installSupport(ctx: Context, proj: File, progress: (String) -> Unit) {
+        // The GOAL sources (the game's decompiled code), type tables and support files are not in the APK: the Mac builder zips them beside the runtime
+        // ([StagedGameLibrary]; the staged "library" is a zip named libjak_assets.so).
+        StagedGameLibrary.check(ctx, JakCore.id, "jak_assets", JakCore.ENGINE_ID, "Jak and Daxter")?.let { throw IOException(it) }
+        val zip = StagedGameLibrary.file(ctx, JakCore.id, "jak_assets")
         val marker = File(proj, SUPPORT_MARKER)
-        if (marker.isFile && marker.readText().trim() == DATA_VERSION && File(proj, "game/assets").isDirectory) return
+        val want = "$DATA_VERSION|${zip.length()}|${zip.lastModified()}"
+        if (marker.isFile && marker.readText().trim() == want && File(proj, "game/assets").isDirectory) return
         progress("Preparing game files")
-        copyAssetTree(ctx, "jak", proj)
+        java.util.zip.ZipInputStream(zip.inputStream().buffered()).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                val f = File(proj, e.name).canonicalFile
+                if (!f.path.startsWith(proj.canonicalPath + File.separator)) continue
+                if (e.isDirectory) f.mkdirs() else { f.parentFile?.mkdirs(); f.outputStream().use { o -> z.copyTo(o) } }
+            }
+        }
         File(proj, "goal_src/user").mkdirs(); File(proj, "user").mkdirs()
-        marker.writeText(DATA_VERSION)
+        marker.writeText(want)
     }
 
     private fun copyAssetTree(ctx: Context, assetPath: String, dest: File) {

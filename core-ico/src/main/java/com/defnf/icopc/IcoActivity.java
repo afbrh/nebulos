@@ -45,7 +45,16 @@ public class IcoActivity extends SDLActivity {
 
     @Override
     protected String[] getLibraries() {
-        return new String[] {"ico_main"};   // Nebulos core: SDL3 is linked statically into libico_main.so
+        // Nebulos core: SDL3 is linked statically into libico_main.so, the game's decompiled code, which the APK does not carry: the Mac builder makes it
+        String message = com.noryan.nebulos.api.StagedGameLibrary.load(this, com.noryan.nebulos.core.ico.IcoCore.INSTANCE.getId(), "ico_main",
+            com.noryan.nebulos.core.ico.IcoCore.ENGINE_ID, com.noryan.nebulos.core.ico.IcoCore.TITLE);
+        if (message != null) throw new UnsatisfiedLinkError(message);
+        return new String[] {};
+    }
+
+    @Override
+    protected String getMainSharedObject() {
+        return com.noryan.nebulos.api.StagedGameLibrary.INSTANCE.file(this, com.noryan.nebulos.core.ico.IcoCore.INSTANCE.getId(), "ico_main").getAbsolutePath();
     }
 
     // The picture reaches into the display cutout (the notch). The theme says

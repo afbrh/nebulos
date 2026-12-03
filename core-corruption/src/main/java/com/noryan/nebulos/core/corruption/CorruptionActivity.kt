@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 import dev.corruption.sdl.SDLActivity
@@ -25,7 +26,15 @@ class CorruptionActivity : SDLActivity() {
     private var rom = ""
     private var problem: String? = null
 
-    override fun getLibraries(): Array<String> = arrayOf("mp3_main")
+    /** The game's library is not in the APK: the Mac builder made it from the player's disc ([StagedGameLibrary]). */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, CorruptionCore.id, "mp3_main", CorruptionCore.ENGINE_ID, CorruptionCore.GAME_TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf()
+    }
+
+    /** SDL starts the game from the library [getLibraries] loaded (the app's own private copy). */
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, CorruptionCore.id, "mp3_main").absolutePath
+
     override fun getArguments(): Array<String> = arrayOf("--iso", rom)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,6 +43,7 @@ class CorruptionActivity : SDLActivity() {
         env("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT", "0x5243/0x0001")
         env("SDL_JOYSTICK_HIDAPI", "0")
         env("SDL_ACCELEROMETER_AS_JOYSTICK", "0")
+        StagedGameLibrary.refresh(this, CorruptionCore.id, "mp3_main", CorruptionCore.ENGINE_ID)     // takes in the staged Mii database too
         try {
             env("MP3_BASE_DIR", CorruptionFiles.prepare(this).absolutePath)
             com.noryan.nebulos.api.save.SaveRoot.adopt(intent)

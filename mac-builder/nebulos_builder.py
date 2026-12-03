@@ -317,6 +317,29 @@ def library(serial, games):
     return {"version": 1, "saves": f"{internal}/_Nebulos", "games": entries}
 
 
+def push_tar(serial, local, remote, label):
+    """A folder of very many small files, sent as one tar stream; progress is the size read back from the device every two seconds."""
+    total = sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
+    print(f"@@copy 0 {total} {label}", flush=True)
+    env = dict(os.environ, COPYFILE_DISABLE="1")
+    tar = subprocess.Popen(["/usr/bin/tar", "-cf", "-", "--format=gnutar", "--no-xattrs", "--no-mac-metadata", "-C", str(local), "."], stdout=subprocess.PIPE, env=env)
+    cmd = [ADB] + (["-s", serial] if serial else []) + ["exec-in", f"tar -x -o -m -f - -C '{remote}'"]
+    rx = subprocess.Popen(cmd, stdin=tar.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    tar.stdout.close()
+    while True:
+        try:
+            rx.wait(timeout=2)
+            break
+        except subprocess.TimeoutExpired:
+            done = shell(serial, f"du -sk '{remote}' 2>/dev/null | cut -f1", check=False)
+            if done.isdigit():
+                print(f"@@copy {min(int(done) * 1024, total)} {total} {label}", flush=True)
+    tar.wait()
+    if rx.returncode or tar.returncode:
+        die(f"copying to {remote} failed: {(rx.stderr.read() or '')[:300]}")
+    print(f"@@copy {total} {total} {label}", flush=True)
+
+
 def make_folders(serial, root, relative):
     """In an app's external folder the device's `adb push` may not create folders itself ("secure_mkdirs failed"): make them first."""
     paths = "".join(f"{root}/{r}\0" if r else f"{root}\0" for r in relative)
@@ -573,25 +596,30 @@ def cmd_extra_push(a):
     vol = card.split("/Android/")[0] if card else None
     for core in a.cores:
         for kind, rel in prep_extra.TARGETS[core]:
+            if getattr(a, "libs", False) and not rel.startswith("staged/"):
+                continue                      # --libs: only the game library, not the data
             local = STAGE / kind / rel
             if not local.is_dir():
                 die(f"{core} is not prepared")
             remote = f"{internal}/{rel}" if kind == "internal" else card_remote(rel, internal, vol)
             size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file())
             free = free_bytes(a.serial, vol if (kind == "card" and vol) else "/storage/emulated/0")
-            if free < size + 2 * 2**30:
+            if free < size + (2 * 2**30 if size > 2**27 else 2**28):      # 2 GB of room for big copies, 256 MB for a library
                 die(f"{core}: {size / 2**30:.1f} GB to copy, {free / 2**30:.1f} GB free")
             t = time.time()
             shell(a.serial, f"rm -rf '{remote}'", check=False)
             make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
-            push_progress(a.serial, local, remote, f"{local.parent.name if local.name in ('internal','card') else local.name}")
+            if rel == "longshot-small":              # ~143,000 small files: one tar stream (adb push would take hours)
+                push_tar(a.serial, local, remote, os.environ.get("NEBULOS_LABEL") or "Ocarina of Time")
+            else:
+                push_progress(a.serial, local, remote, f"{local.parent.name if local.name in ('internal','card') else local.name}")
             log(f"copied {core} ({'card' if (kind == 'card' and vol) else 'internal'}): {size / 1e9:.2f} GB in {time.time() - t:.0f} s")
 
 
 def cmd_extra_clean(a):
     for core in a.cores:
         for kind, rel in prep_extra.TARGETS[core]:
-            shutil.rmtree(STAGE / kind / rel, ignore_errors=True)
+            prep_extra.rmtree_all(STAGE / kind / rel)
         log(f"{core}: the Mac's copy is deleted")
 
 
@@ -620,6 +648,8 @@ def cmd_remove(a):
         paths = [f"{internal}/jak/out/{a.core}"]
     elif a.how == "rom":
         paths = [f"{hidden_dir(internal, card)}/{a.file}"]
+        if a.core in prep_extra.LIBRARIES:             # the game library staged for the app (the copy it took in lives in its private folder)
+            paths += [f"{internal}/{rel}" for kind, rel in prep_extra.TARGETS[a.core] if kind == "internal"]
     else:
         log(f"{a.core}: nothing to remove (its data is not kept by this tool)")
         return
@@ -759,7 +789,7 @@ def main():
         s = sub.add_parser(n); s.add_argument("games", nargs="+", choices=list(prep_jak.GAMES)); s.set_defaults(f=f)
     s = sub.add_parser("extra-prepare"); s.add_argument("--roms", required=True); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_extra_prepare)
     for n, f in (("extra-push", cmd_extra_push), ("extra-clean", cmd_extra_clean)):
-        s = sub.add_parser(n); s.add_argument("cores", nargs="+"); s.set_defaults(f=f)
+        s = sub.add_parser(n); s.add_argument("cores", nargs="+"); s.add_argument("--libs", action="store_true", help="only the game library (staged/...), not the data"); s.set_defaults(f=f)
     s = sub.add_parser("gamecode-push"); s.set_defaults(f=cmd_gamecode_push)
     s = sub.add_parser("mp4-prepare"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.set_defaults(f=cmd_mp4_prepare)
     s = sub.add_parser("mp4-push"); s.set_defaults(f=cmd_mp4_push)

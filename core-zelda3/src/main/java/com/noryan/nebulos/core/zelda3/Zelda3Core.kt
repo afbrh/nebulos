@@ -24,6 +24,9 @@ object Zelda3Core : CoreDescriptor {
     const val EXTRA_ROM_PATH = "nebulos.zelda3.path"
     const val GAME_TITLE = "A Link to the Past"
 
+    /** Raised when the engine\'s calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
+
     private val TITLE = Regex("link\\W+to\\W+the\\W+past", RegexOption.IGNORE_CASE)
     fun isLinkToThePastTitle(title: String): Boolean = TITLE.containsMatchIn(title)
 

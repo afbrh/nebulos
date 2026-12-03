@@ -1,13 +1,17 @@
 # libzelda1_main.so: LegendOfZeldaNESRecomp (../../../../../zelda1-src, local branch nebulos-local; NESRecomp's cycle runtime) with the code generated from
 # the user's own ROM, + SDL2 linked in statically (the renamed copy made by zelda1-src/nebulos/rename_sdl.sh). One library: SDL's JNI functions and the
-# game's SDL_main live together. Run zelda1-src/nebulos/build_host.sh first. The library holds recompiled game code: never in a public release.
+# game's SDL_main live together. Run zelda1-src/nebulos/build_host.sh first. The library holds recompiled game code: it is built on the player's Mac by zelda1-src/nebulos/build_android.sh (the Mac builder runs it) and never goes into the APK.
 cmake_minimum_required(VERSION 3.22)
 project(zelda1_nebulos C CXX)
 
 get_filename_component(PORT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../zelda1-src" ABSOLUTE)
-get_filename_component(HOSTBUILD "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../zelda1-build" ABSOLUTE)
+if(NOT DEFINED HOSTBUILD)
+  get_filename_component(HOSTBUILD "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../zelda1-build" ABSOLUTE)
+endif()
 set(NESRECOMP "${PORT}/nesrecomp")
-set(ROM "${HOSTBUILD}/zelda.nes")
+if(NOT DEFINED ROM)
+  set(ROM "${HOSTBUILD}/zelda.nes")
+endif()
 set(RECOMPILER "${HOSTBUILD}/mac/nesrecomp-host/NESRecomp")
 foreach(needed "${ROM}" "${RECOMPILER}" "${HOSTBUILD}/mac/zelda_accepted_images.c")
   if(NOT EXISTS "${needed}")

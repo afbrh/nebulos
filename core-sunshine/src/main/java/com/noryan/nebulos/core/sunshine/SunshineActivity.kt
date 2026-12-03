@@ -12,6 +12,7 @@ import java.io.File
 import dev.chasem.sms.sdl.SDLActivity
 import dev.chasem.sms.sdl.TouchController
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 import com.noryan.nebulos.recomp.RecompSaveData
@@ -26,7 +27,14 @@ class SunshineActivity : SDLActivity() {
     private var hooks: NebulosCoreHost.Hooks? = null
     private val ui = Handler(Looper.getMainLooper())
 
-    override fun getLibraries(): Array<String> = arrayOf("SDL2", "smsbootstrap")
+    /**
+     * libsms.so holds the game's decompiled code, so the APK does not carry it: the Mac builder makes it ([StagedGameLibrary]). The bootstrap loads it itself
+     * (into a reserved low address range) from the folder named by `--libraries`, so it is only taken in and checked here.
+     */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.check(this, SunshineCore.id, "sms", SunshineCore.ENGINE_ID, SunshineCore.GAME_TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf("SDL2", "smsbootstrap")
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -59,7 +67,7 @@ class SunshineActivity : SDLActivity() {
             Thread.sleep(Long.MAX_VALUE)
         }
         val a = ArrayList<String>()
-        a += listOf("--data", data.absolutePath, "--libraries", applicationInfo.nativeLibraryDir, "--disc", rom)
+        a += listOf("--data", data.absolutePath, "--libraries", StagedGameLibrary.file(this, SunshineCore.id, "sms").parent!!, "--disc", rom)
         a += listOf("--env", "SMS_SAVE_DIR=" + File(saves, "card-a").absolutePath)
         a += listOf("--env", "SMS_SETTINGS=" + File(data, "settings.txt").absolutePath)
         a += listOf("--env", "SMS_ANDROID_CONTROLLER_MAPPINGS=" + File(files, "controller-mappings.txt").absolutePath)

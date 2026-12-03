@@ -26,6 +26,8 @@ object SotcCore : CoreDescriptor {
     /** The recompiled game code is specific to this release. */
     val SERIALS = setOf("SCUS-97472")
     const val TITLE = "Shadow of the Colossus"
+    /** Raised when the engine\'s calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
 
     const val EXTRA_ROM_PATH = "nebulos.sotc.path"
     const val STATE_UNAVAILABLE_REASON = "Shadow of the Colossus (Celosia) uses the game's own saves."

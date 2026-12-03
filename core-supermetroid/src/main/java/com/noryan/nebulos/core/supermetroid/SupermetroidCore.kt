@@ -25,6 +25,9 @@ object SupermetroidCore : CoreDescriptor {
     const val EXTRA_ROM_PATH = "nebulos.supermetroid.path"
     const val GAME_TITLE = "Super Metroid"
 
+    /** Raised when the engine\'s calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
+
     private val TITLE = Regex("super\\W*metroid", RegexOption.IGNORE_CASE)
     fun isSuperMetroidTitle(title: String): Boolean = TITLE.containsMatchIn(title)
 

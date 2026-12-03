@@ -85,6 +85,8 @@ def disc_id(path):
                 base = 0x58 if head[:3] in (b"RVZ", b"WIA") else 0x8000 if head[:4] == b"CISO" else 0x200 if head[:4] == b"WBFS" else 0
                 if ext == ".iso" and head[0x8001:0x8006] == b"CD001":
                     return ps2_serial(f)
+                if ext == ".iso" and head[:12] == b"\x00" + b"\xff" * 10 + b"\x00":      # raw 2352-byte sectors (user data after a 24-byte header)
+                    return ps2_serial(f, raw=True)
                 i = head[base:base + 6]
                 if len(i) == 6 and all(0x20 <= c <= 0x7E for c in i) and (
                         struct.unpack(">I", head[base + 0x1C:base + 0x20])[0] == 0xC2339F3D
@@ -95,10 +97,17 @@ def disc_id(path):
     return None
 
 
-def ps2_serial(f, sector=2048):
+def ps2_serial(f, sector=2048, raw=False):
     """SYSTEM.CNF's BOOT2 line of a plain 2048-byte-sector ISO: 'cdrom0:\\SCUS_971.24;1' -> 'SCUS-97124'."""
     import re
     def read(lba, n):
+        if raw:
+            out = b""
+            while len(out) < n:
+                f.seek(lba * 2352 + 24)
+                out += f.read(2048)
+                lba += 1
+            return out[:n]
         f.seek(lba * sector)
         return f.read(n)
     pvd = read(16, sector)

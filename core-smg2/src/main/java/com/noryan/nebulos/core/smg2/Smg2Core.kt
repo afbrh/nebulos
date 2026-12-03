@@ -24,6 +24,8 @@ object Smg2Core : CoreDescriptor {
 
     const val EXTRA_ROM_PATH = "nebulos.smg2.path"
     const val GAME_TITLE = "Super Mario Galaxy 2"
+    /** Raised when the engine\'s calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     const val STATE_UNAVAILABLE_REASON = "Super Mario Galaxy 2 (native port) uses the game's own save file."
 
     private val GAME_IDS = setOf("SB4E01")

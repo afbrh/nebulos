@@ -21,7 +21,6 @@ android {
     }
     sourceSets {
         getByName("main") {
-            jniLibs.srcDir(jniStage)
             assets.srcDir(dcAssets)     // scripts/, glyphs/ and fonts/ the game reads beside its run directory
         }
     }
@@ -32,11 +31,8 @@ android {
 // The port's non-disc runtime files (Luau scripts, button glyphs, fonts) come from the repository, not from the disc.
 val prepareDcAssets = tasks.register<Copy>("prepareDarkChronicleAssets") {
     into(dcAssets)
-    from(src.resolve("port/src/luau")) { into("darkchronicle/scripts") }
     from(src.resolve("port/assets/glyphs")) { into("darkchronicle/glyphs") }
     from(src.resolve("port/assets/fonts")) { into("darkchronicle/fonts") }
-    // the build's gameplay seed archive: the extractor checks the disc conversion against it (copied beside data/ only while extracting)
-    from(src.resolve("port/build/android/assets")) { include("data.zip"); into("darkchronicle-seed") }
 }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(prepareDcAssets) }
 

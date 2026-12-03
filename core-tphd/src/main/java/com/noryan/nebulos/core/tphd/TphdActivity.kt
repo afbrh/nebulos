@@ -1,5 +1,6 @@
 package com.noryan.nebulos.core.tphd
 
+import com.noryan.nebulos.api.StagedGameLibrary
 import android.os.Bundle
 import android.system.Os
 import android.util.Log
@@ -26,7 +27,14 @@ class TphdActivity : SDLActivity() {
     @Volatile private var gameDir: String = ""
     @Volatile private var saveDir: String = ""
 
-    override fun getLibraries(): Array<String> = arrayOf("tphd_main")
+    /** The game's library is not in the APK: the Mac builder made it from the player's game ([StagedGameLibrary]). */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, TphdCore.id, "tphd_main", TphdCore.ENGINE_ID, TphdCore.GAME_TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf()
+    }
+
+    /** SDL starts the game from the library [getLibraries] loaded (the app's own private copy). */
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, TphdCore.id, "tphd_main").absolutePath
 
     /** Called on SDL's game thread: waits until the files are ready. */
     override fun getArguments(): Array<String> {

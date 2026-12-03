@@ -2,7 +2,7 @@
 # Builds the OpenGOAL native pieces from ../../jak-android-src (branch android-port) and stages them for :core-jak:
 #   src/main/jniLibs/arm64-v8a/libjak_main.so       the game (SDL3 static, renamed Java/JNI package)
 #   src/main/jniLibs/arm64-v8a/libjak_extractor.so  disc -> game data, an executable run on the device (if built)
-#   src/main/assets/jak/{game/assets,game/graphics/opengl_renderer/shaders_es,...}  support files copied to the app's data dir
+#   gamelib/jak/{game/assets,game/graphics/opengl_renderer/shaders_es,...}  support files copied to the app's data dir
 # Usage: native/build.sh            (everything)    native/build.sh --assets-only
 set -e
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,7 +11,7 @@ source $HOME/Desktop/claude/nebulos/tools-build-env.sh >/dev/null 2>&1 || true
 NDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/27.3.13750724"
 STRIP="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
 B="$SRC/build/android-nebulos"
-LIBS="$HERE/src/main/jniLibs/arm64-v8a"; ASSETS="$HERE/src/main/assets/jak"
+LIBS="$HERE/src/main/jniLibs/arm64-v8a"; ASSETS="$HERE/gamelib/jak"
 mkdir -p "$LIBS" "$ASSETS"
 
 if [ "$1" != "--assets-only" ]; then

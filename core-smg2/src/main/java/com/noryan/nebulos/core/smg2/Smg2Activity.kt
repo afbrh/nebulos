@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.api.ui.UiOptions
@@ -34,7 +35,14 @@ class Smg2Activity : SDLActivity() {
     private val ready = CountDownLatch(1)
     @Volatile private var failed = false
 
-    override fun getLibraries(): Array<String> = arrayOf("nebula_smg2")
+    /** The game's library is not in the APK: the Mac builder compiled it ([StagedGameLibrary]). */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, Smg2Core.id, "nebula_smg2", Smg2Core.ENGINE_ID, Smg2Core.GAME_TITLE)?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf()
+    }
+
+    /** SDL starts the game from the library [getLibraries] loaded (the app's own private copy). */
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, Smg2Core.id, "nebula_smg2").absolutePath
 
     // Aurora presents through its own surface, which is where the WebGPU swapchain attaches.
     override fun createSDLSurface(context: android.content.Context): SDLSurface = AuroraSurface(context)

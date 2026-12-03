@@ -18,6 +18,9 @@ import com.noryan.nebulos.api.System
  */
 object ShipwrightCore : CoreDescriptor {
     override val id = "shipwright"
+
+    /** Raised when the engine's calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     override val displayName = "Ship of Harkinian (Ocarina of Time)"
     override val systems = setOf(System.N64)
     override val version: String get() = BuildConfig.VERSION_NAME

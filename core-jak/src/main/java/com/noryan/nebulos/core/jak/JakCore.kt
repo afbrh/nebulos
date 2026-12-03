@@ -22,6 +22,9 @@ import java.io.File
  */
 object JakCore : CoreDescriptor {
     override val id = "jak"
+
+    /** Raised when the engine's calls into the support files change; the Mac builder stamps the zip it builds with the same id. */
+    const val ENGINE_ID = "1"
     override val displayName = "OpenGOAL (Jak and Daxter)"
     override val systems = setOf(System.PS2)
     override val version: String get() = BuildConfig.VERSION_NAME

@@ -19,6 +19,9 @@ import com.noryan.nebulos.api.System
  */
 object TwoshipCore : CoreDescriptor {
     override val id = "twoship"
+
+    /** Raised when the engine's calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     override val displayName = "2 Ship 2 Harkinian (Majora's Mask)"
     override val systems = setOf(System.N64)
     override val version: String get() = BuildConfig.VERSION_NAME

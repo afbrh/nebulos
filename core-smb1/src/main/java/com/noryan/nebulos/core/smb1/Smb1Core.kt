@@ -24,6 +24,8 @@ object Smb1Core : CoreDescriptor {
 
     const val EXTRA_ROM_PATH = "nebulos.smb1.path"
     const val GAME_TITLE = "Super Mario Bros."
+    /** Raised when the engine's calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
 
     // the first game only: the title itself, with nothing but region / revision tags after it ("Super Mario Bros. 3" and others stay with their own engines)
     private val TITLE = Regex("^\\s*super\\s+mario\\s+bros\\.?\\s*([(\\[].*)?$", RegexOption.IGNORE_CASE)

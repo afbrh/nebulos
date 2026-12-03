@@ -26,6 +26,9 @@ object IcoCore : CoreDescriptor {
     val SERIALS = setOf("SCUS-97113", "SCES-50760", "SCPS-11003", "SCPS-56001", "SCPS-55001", "SCUS-97158")
     const val TITLE = "ICO"
 
+    /** Raised when the engine's calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
+
     const val EXTRA_ROM_PATH = "nebulos.ico.path"
     const val STATE_UNAVAILABLE_REASON = "ICO (ico-pc) uses the game's own saves."
 

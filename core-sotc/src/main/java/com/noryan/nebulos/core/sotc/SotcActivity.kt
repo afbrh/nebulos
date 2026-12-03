@@ -15,6 +15,7 @@ import android.view.SurfaceView
 import android.view.ViewGroup
 import android.view.WindowManager
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 import java.io.File
@@ -44,7 +45,9 @@ class SotcActivity : NativeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         prepareProcessEnvironment()
-        SotcNative.listener = null   // touches SotcNative: loads libps2EntryRunner.so for JNI before the native side starts
+        // The game's library is not in the APK (it holds recompiled game code): take in what the Mac builder staged and load it (registers it for JNI name lookup).
+        val missing = StagedGameLibrary.load(this, SotcCore.id, "ps2EntryRunner", SotcCore.ENGINE_ID, SotcCore.TITLE)
+        SotcNative.listener = null
         super.onCreate(savedInstanceState)   // starts the native side (it waits for the data)
         window.takeSurface(null)             // the picture goes through the SurfaceView below
         window.takeInputQueue(null)          // controller events come through the views, to Nebulos
@@ -69,6 +72,7 @@ class SotcActivity : NativeActivity() {
         h.setTargetFps(60)
         hideSystemBars()
 
+        if (missing != null) { h.error(SotcCore.TITLE, missing, fatal = true); return }
         SotcNative.listener = { kind, _ -> if (kind == 0) runOnUiThread { hooks?.onGameReady() } }
         val iso = intent?.getStringExtra(SotcCore.EXTRA_ROM_PATH)
         thread(name = "sotc-import") {

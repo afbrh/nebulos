@@ -1,12 +1,8 @@
 package com.noryan.nebulos.core.sotc
 
-/** JNI into libps2EntryRunner.so (ps2_android_nebulos.cpp in celosia-src). All calls are safe before the library is loaded. */
+/** JNI into libps2EntryRunner.so (ps2_android_nebulos.cpp in celosia-src), which the Mac builder stages. Calls fail with UnsatisfiedLinkError while it is not there. */
 object SotcNative {
-    init {
-        // NativeActivity dlopens the library itself, which does not register it for JNI name lookup (nor call JNI_OnLoad):
-        // loading it here (the same file, the same handle) does.
-        System.loadLibrary("ps2EntryRunner")
-    }
+    // The library is loaded by SotcActivity (StagedGameLibrary.load, which registers it for JNI name lookup before NativeActivity's loader opens the same file).
 
     /** Native -> Java events: 0 = the game is up. Set by the activity. */
     @Volatile var listener: ((Int, String) -> Unit)? = null

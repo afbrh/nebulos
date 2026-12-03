@@ -25,6 +25,9 @@ object DarkCloudCore : CoreDescriptor {
     val SERIALS = setOf("SCUS-97111")
     const val TITLE = "Dark Cloud"
 
+    /** Raised when the engine's calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
+
     const val EXTRA_ROM_PATH = "nebulos.darkcloud.path"
     const val STATE_UNAVAILABLE_REASON = "Dark Cloud (Chronicle) uses the game's own saves."
 

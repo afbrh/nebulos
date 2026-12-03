@@ -7,3 +7,7 @@ local.properties
 .externalNativeBuild/
 .kotlin/
 .DS_Store
+core-wwhd/prebuilt-libs/
+core-jak/gamelib/
+core-sotc/native/gamelib/
+__pycache__/

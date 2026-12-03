@@ -22,7 +22,7 @@ android {
         buildConfigField("String", "VERSION_NAME", "\"ico-pc v0.11.12+ (nebulos patches)\"")
         externalNativeBuild {
             cmake {
-                targets("ico_pc", "main_hook", "hook_impl", "file_redirect_hook")
+                targets("main_hook", "hook_impl", "file_redirect_hook")      // not ico_pc: libico_main (the game) is built by the Mac builder (mac-builder/prep_extra.py), outside the APK
                 arguments += listOf(
                     "-DCMAKE_TOOLCHAIN_FILE=${src.absolutePath}/cmake/toolchains/android-arm64.cmake",
                     "-DANDROID_STL=c++_static", "-DICO_HEADLESS=OFF", "-DICO_LINK_EXE=ON", "-DICO_VERSION_LABEL=v0.11.12", "-DICO_RC_TOOLS=OFF",

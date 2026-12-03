@@ -12,6 +12,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import com.dishii.soh.MainActivity
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 
@@ -29,6 +30,14 @@ class ShipwrightActivity : MainActivity() {
     private var hooks: NebulosCoreHost.Hooks? = null
 
     override fun isNebulosEmbedded() = true
+
+    /** libsoh.so holds the game's decompiled code, so the APK does not carry it: the Mac builder makes it ([StagedGameLibrary]). SDL2 is the app's own. */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, ShipwrightCore.id, "soh", ShipwrightCore.ENGINE_ID, "Ocarina of Time")?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf("SDL2soh")
+    }
+
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, ShipwrightCore.id, "soh").absolutePath
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val rom = intent.getStringExtra(ShipwrightCore.EXTRA_ROM_PATH)

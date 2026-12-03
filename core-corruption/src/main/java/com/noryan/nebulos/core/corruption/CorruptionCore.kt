@@ -21,6 +21,8 @@ object CorruptionCore : CoreDescriptor {
 
     const val EXTRA_ROM_PATH = "nebulos.corruption.path"
     const val GAME_TITLE = "Metroid Prime 3: Corruption"
+    /** Raised when the engine\'s calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     const val STATE_UNAVAILABLE_REASON = "Metroid Prime 3: Corruption (recompiled) uses the game's own saves."
 
     fun isCorruptionGameId(gameId: String): Boolean = gameId.uppercase() == "RM3E01"

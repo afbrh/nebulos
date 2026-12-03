@@ -21,6 +21,8 @@ object LongshotCore : CoreDescriptor {
 
     const val EXTRA_ROM_PATH = "nebulos.longshot.path"
     const val GAME_TITLE = "Ocarina of Time"
+    /** Raised when the engine\'s calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
     const val STATE_UNAVAILABLE_REASON = "Ocarina of Time (Longshot) uses the game's own saves."
 
     private val TITLE = Regex("ocarina\\W*of\\W*time", RegexOption.IGNORE_CASE)

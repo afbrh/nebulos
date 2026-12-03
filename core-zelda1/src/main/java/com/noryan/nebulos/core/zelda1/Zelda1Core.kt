@@ -24,6 +24,8 @@ object Zelda1Core : CoreDescriptor {
 
     const val EXTRA_ROM_PATH = "nebulos.zelda1.path"
     const val GAME_TITLE = "The Legend of Zelda"
+    /** Raised when the engine's calls into the game library change; the Mac builder stamps the library it builds with the same id. */
+    const val ENGINE_ID = "1"
 
     // the first game only: the title itself, with nothing but region / revision tags after it ("Zelda II" and hacks with their own names stay with the emulators)
     private val TITLE = Regex("^\\s*(the\\s+)?legend\\s+of\\s+zelda(,\\s*the)?\\s*([(\\[].*)?$", RegexOption.IGNORE_CASE)

@@ -12,6 +12,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import com.twoshipfork.mm.MainActivity
 import com.noryan.nebulos.api.NebulosCoreHost
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 
@@ -29,6 +30,14 @@ class TwoshipActivity : MainActivity() {
     private var hooks: NebulosCoreHost.Hooks? = null
 
     override fun isNebulosEmbedded() = true
+
+    /** lib2ship.so holds the game's decompiled code, so the APK does not carry it: the Mac builder makes it ([StagedGameLibrary]). SDL2 is the app's own. */
+    override fun getLibraries(): Array<String> {
+        StagedGameLibrary.load(this, TwoshipCore.id, "2ship", TwoshipCore.ENGINE_ID, "Majora's Mask")?.let { throw UnsatisfiedLinkError(it) }
+        return arrayOf("SDL2twoship")
+    }
+
+    override fun getMainSharedObject(): String = StagedGameLibrary.file(this, TwoshipCore.id, "2ship").absolutePath
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val rom = intent.getStringExtra(TwoshipCore.EXTRA_ROM_PATH)

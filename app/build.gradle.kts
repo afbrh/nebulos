@@ -16,9 +16,9 @@ android {
         minSdk = 30
         targetSdk = 35
         // Release numbering is a plain count: every release adds 1 to versionName (the 9th release is "9"). versionCode also adds 1 per
-        // release; it is 20 for release 18 (release 17 was 19, release 16 was 18, release 15 was 17, release 14 was 16, release 13 was 15, release 12 was 14, release 11 was 13, release 10 was 12, release 9 was 11) because 0.7.0 already used 10 and Android never installs a lower code over a higher one.
-        versionCode = 21
-        versionName = "19"
+        // release; it is 22 for release 20 (release 19 was 21, release 18 was 20, release 17 was 19, release 16 was 18, release 15 was 17, release 14 was 16, release 13 was 15, release 12 was 14, release 11 was 13, release 10 was 12, release 9 was 11) because 0.7.0 already used 10 and Android never installs a lower code over a higher one.
+        versionCode = 22
+        versionName = "20"
         ndk { abiFilters += "arm64-v8a" }
         // -Pnebulos.trial: the Mac builder's trial app, installed beside Nebulos (own id, folders and saves). It is not offered as
         // a home screen, so installing it leaves the device's home choice alone.
@@ -65,6 +65,11 @@ android {
         // -Pnebulos.base: the app as it may be downloaded. Libraries made from the user's own game are left out; the Mac builder
         // adds them (mac-builder/nebulos_builder.py apk).
         if (project.hasProperty("nebulos.base")) jniLibs.excludes += "**/libtphd_main.so"
+        // Libraries holding the game's code (decompiled or recompiled) are never in the APK: the Mac builder makes them and the app takes them in
+        // (nebulos-api StagedGameLibrary). The builder builds once with -Pnebulos.keepgamelibs=true to take them out of that build.
+        if (!project.hasProperty("nebulos.keepgamelibs")) jniLibs.excludes += listOf(
+            "**/libzelda3_main.so", "**/libsmw_main.so", "**/libsupermetroid_main.so", "**/libsms.so", "**/libsoh.so", "**/lib2ship.so",
+        )
         // Programs shipped as native libraries (:core-otherm's compiler and translator): packed exactly as built.
         jniLibs.keepDebugSymbols += "**/libotm_*.so"
         jniLibs.pickFirsts += listOf(

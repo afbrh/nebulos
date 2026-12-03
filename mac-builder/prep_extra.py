@@ -2,33 +2,80 @@
 
 Each preparer writes into the stage folder: `stage/internal/<rel>` is copied to the app's own folder on the device, `stage/card/<rel>` to the SD card.
 TARGETS says which folders a game owns (so they can be copied and deleted); `prepare()` makes them and returns a small summary."""
-import hashlib, json, os, shutil, subprocess, time
+import hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
 WORK_TOOLS = "tools-src"
 
 # core -> [("internal" | "card", folder relative to that root)]
 TARGETS = {
-    "smg2": [("internal", "native-dumps/SB4E01")],
-    "sm64": [("internal", "native-dumps/sm64")],
-    "shipwright": [("internal", "native-dumps/shipwright")],
-    "galaxy": [("internal", "native-dumps/galaxy")],
-    "zelda3": [("internal", "native-dumps/zelda3")],
-    "smw": [("internal", "native-dumps/smw")],
-    "twoship": [("internal", "native-dumps/twoship")],
-    "tphd": [("card", "Nebulos-gamedata/000500001019e500_v81")],
+    "smg2": [("internal", "native-dumps/SB4E01"), ("internal", "staged/smg2")],
+    "sm64": [("internal", "native-dumps/sm64"), ("internal", "staged/sm64")],
+    "shipwright": [("internal", "native-dumps/shipwright"), ("internal", "staged/shipwright")],
+    "galaxy": [("internal", "native-dumps/galaxy"), ("internal", "staged/galaxy")],
+    "zelda3": [("internal", "native-dumps/zelda3"), ("internal", "staged/zelda3")],
+    "smw": [("internal", "native-dumps/smw"), ("internal", "staged/smw")],
+    "twoship": [("internal", "native-dumps/twoship"), ("internal", "staged/twoship")],
+    # the unpacked game (the card) and the library recompiled from its program (the app takes it in from the staged folder)
+    "tphd": [("card", "Nebulos-gamedata/000500001019e500_v81"), ("internal", "staged/tphd")],
     # the unpacked disc (the card), and the game library built from it (the app takes it in from the staged folder)
     "otherm": [("card", "Nebulos-gamedata/R3OE01"), ("internal", "staged/otherm")],
+    # Ocarina of Time (Switch 2): the big game files, image and shader files (the card), and the ~143,000 small files, which the core reads as a mod overlay
+    "longshot": [("card", "Nebulos-gamedata/oot-switch2"), ("internal", "longshot-small"), ("internal", "staged/longshot")],
+    # cores whose native library holds code made from the player's game (translated or recompiled): the APK does not carry it. It is built here from the
+    # player's ROM and copied to <app files>/staged/<core>, where the core takes it in (nebulos-api StagedGameLibrary)
+    "zelda1": [("internal", "staged/zelda1")],
+    "smb1": [("internal", "staged/smb1")],
+    "mzm": [("internal", "staged/mzm")],
+    "mfusion": [("internal", "staged/mfusion")],
+    "echoes": [("internal", "staged/echoes")],
+    "corruption": [("internal", "staged/corruption")],
+    "sotc": [("internal", "staged/sotc")],
+    # decompilation ports (the game's code rebuilt from public source): the library is compiled here too and the APK does not carry it
+    "darkcloud": [("internal", "staged/darkcloud")],
+    "ico": [("internal", "staged/ico")],
+    "darkchronicle": [("internal", "staged/darkchronicle")],
+    "supermetroid": [("internal", "staged/supermetroid")],
+    "sunshine": [("internal", "staged/sunshine")],
+    "jak": [("internal", "staged/jak")],
 }
+# cores whose decompiled-code library is built by Gradle inside the app build (nebulos/app excludes it from the APK; see app/build.gradle.kts)
+GRADLE_LIBS = {"zelda3": "libzelda3_main.so", "smw": "libsmw_main.so", "supermetroid": "libsupermetroid_main.so", "sunshine": "libsms.so",
+               "shipwright": "libsoh.so", "twoship": "lib2ship.so"}
+# the game-library cores: their game file still goes to the device as a private copy (romcopy); the library is built and copied in addition
+LIBRARIES = {"zelda1", "smb1", "mzm", "mfusion", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
+# every core with a staged library (its engine id is tracked per device: a new app build means building the library again)
+LIB_CORES = LIBRARIES | set(GRADLE_LIBS) | {"sm64", "jak", "tphd", "smg2", "longshot", "galaxy"}
 # free space the Mac needs while preparing (GB); 30 when not listed
-NEEDS_GB = {"galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1}
+NEEDS_GB = {"sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "zelda1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
 # Where a card target goes on a device with no card (or when the user keeps game data on internal storage): the folder each core looks in when the game's
 # volume is not a card (core-tphd TphdFiles.gameDir, core-otherm OthermFiles.gameDir). Relative to the app's own folder.
 INTERNAL_ALT = {
     "Nebulos-gamedata/000500001019e500_v81": "tphd-gamedata/000500001019e500_v81",
     "Nebulos-gamedata/R3OE01": "otherm/Disc",
+    "Nebulos-gamedata/oot-switch2": "longshot-gamedata/oot-switch2",     # core-longshot LongshotActivity.gameDir
 }
 TPHD_ID = "000500001019e500_v81"
+
+
+def engine_id(core):
+    """The engine id the core's app code carries (`ENGINE_ID = "..."` in core-<core>): a library is only taken in when its stamp matches it."""
+    import re
+    for kt in sorted((Path(__file__).resolve().parent.parent / f"core-{core}/src").rglob("*.kt")):
+        m = re.search(r'(?:ENGINE_ID|engineId)\s*=\s*"([^"]+)"', kt.read_text())
+        if m:
+            return m.group(1)
+    raise SystemExit(f"error: core-{core} has no ENGINE_ID")
+
+
+def stage_library(core, lib, stage):
+    """Puts a built game library where extra-push copies it from, with the stamp the app checks (written last)."""
+    out = Path(stage) / "internal" / f"staged/{core}"
+    out.mkdir(parents=True, exist_ok=True)
+    dest = out / lib.name
+    shutil.copy2(lib, dest)
+    (out / "build.txt").write_text(f"{engine_id(core)}\n{dest.stat().st_size}\n")
+    return dict(files=2, bytes=dest.stat().st_size)
 
 
 def _count(folder):
@@ -36,12 +83,29 @@ def _count(folder):
     return len(files), sum(p.stat().st_size for p in files)
 
 
+def rmtree_all(path):
+    """shutil.rmtree, repeated: on a folder with 100,000+ files APFS sometimes answers "Directory not empty" on the first pass."""
+    for _ in range(6):
+        if not Path(path).exists():
+            return
+        shutil.rmtree(path, ignore_errors=True)
+    if Path(path).exists():
+        raise SystemExit(f"could not delete {path}")
+
+
 def prepare(core, rom, ctx, log):
     """ctx: dict(work=<work folder>, stage=<stage folder>, tmp=<tmp folder>, run=<function>)."""
     t0 = time.time()
     for kind, rel in TARGETS[core]:
-        shutil.rmtree(Path(ctx["stage"]) / kind / rel, ignore_errors=True)
-    info = globals()[f"_prepare_{core}"](rom, ctx, log)
+        rmtree_all(Path(ctx["stage"]) / kind / rel)
+    fn = globals().get(f"_prepare_{core}")
+    info = fn(rom, ctx, log) if fn else dict(files=0, bytes=0)
+    if core in GRADLE_LIBS:
+        lib = _stage_gradle_lib(core, GRADLE_LIBS[core], ctx, log)
+        info = dict(files=info.get("files", 0) + lib["files"], bytes=info.get("bytes", 0) + lib["bytes"])
+    elif core == "sm64":
+        lib = _sm64_library(ctx, log)
+        info = dict(files=info.get("files", 0) + lib["files"], bytes=info.get("bytes", 0) + lib["bytes"])
     info["seconds"] = round(time.time() - t0)
     log(f"  {core}: {info.get('files', 0)} files, {info.get('bytes', 0) / 1e9:.1f} GB, {info['seconds']} s")
     return info
@@ -61,7 +125,25 @@ def _prepare_smg2(rom, ctx, log):
         raise SystemExit("error: reading the disc failed: " + (r.stderr or r.stdout).strip()[-300:])
     (out / "nebulos-dump.json").write_text(json.dumps({"ok": True, "gameId": "SB4E01", "source": "disc image (nod, on the Mac)"}))
     files, size = _count(out)
-    return dict(files=files, bytes=size)
+    lib = _smg2_library(ctx, log)
+    return dict(files=files + 2, bytes=size + lib["bytes"])
+
+
+def _smg2_library(ctx, log):
+    """The library Astral Italian's source (a decompilation) compiles to for the device: libnebula_smg2.so, built from astral-src by smg2-research/build_lib.sh
+    (incremental when the build tree is there)."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    script = sources / "smg2-research/build_lib.sh"
+    if not script.is_file():
+        raise SystemExit(f"error: {script} is not there")
+    log("  smg2: compiling the game for the device ...")
+    work = Path(ctx["tmp"])
+    work.mkdir(parents=True, exist_ok=True)
+    _sh(["sh", script], work / "smg2-build.log", "compiling the game")
+    lib = sources / "astral-src/nebulos-gamelib/libnebula_smg2.so"
+    if not lib.is_file():
+        raise SystemExit("error: the library was not made")
+    return stage_library("smg2", lib, ctx["stage"])
 
 
 def _prepare_tphd(rom, ctx, log):
@@ -80,7 +162,45 @@ def _prepare_tphd(rom, ctx, log):
     part.rename(parent / "game")
     (parent / "game.complete").write_text(TPHD_ID)
     files, size = _count(parent)
-    return dict(files=files, bytes=size)
+    lib = _tphd_library(parent / "game/code/Zelda.rpx", ctx, log)
+    return dict(files=files + 2, bytes=size + lib["bytes"])
+
+
+def _tphd_library(rpx, ctx, log):
+    """The library the project's recompiler makes from the game's program (Zelda.rpx), compiled for the device. Holds the game's translated code."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    src, research = sources / "tphd-src", sources / "tphd-research"
+    zstd = sources / "astral-src/build/android-arm64/_deps/zstd-src"
+    for need in (src / "tools/recomp/recomp.py", research / "deps.cmake", zstd):
+        if not need.exists():
+            raise SystemExit(f"error: {need} is not there")
+    cm, ninja, ndk = _cmake_tools("29")
+    work = Path(ctx["work"]) / "cache/tphd-android"          # kept between runs: the build tree makes the next build quick
+    gen = work / "gen"
+    rmtree_all(gen)
+    work.mkdir(parents=True, exist_ok=True)
+    log("  tphd: recompiling the game's program ...")
+    _sh([sys.executable, "tools/recomp/recomp.py", rpx, gen], work / "recomp.log", "the recompiler", cwd=src)
+    log("  tphd: compiling for the device (several minutes the first time) ...")
+    _sh([cm, "-S", src, "-B", work / "build", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
+         f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}", "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-33",
+         "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release", "-DWWHD_RENDERER=VULKAN", f"-DGEN_DIR={gen}",
+         f"-DCMAKE_PROJECT_wwhd_recomp_INCLUDE={research / 'deps.cmake'}", "-DWWHD_BUNDLED_ZSTD=ON", f"-DFETCHCONTENT_SOURCE_DIR_ZSTD={zstd}",
+         "-DFETCHCONTENT_FULLY_DISCONNECTED=ON", "-DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew;/usr/local", "-DPKG_CONFIG_EXECUTABLE=/usr/bin/false"],
+        work / "configure.log", "configuring the device build")
+    _sh([cm, "--build", work / "build", "--target", "wwhd", "--parallel", str(min(8, os.cpu_count() or 4))], work / "build.log", "compiling the game")
+    found = sorted((work / "build").rglob("libtphd_main.so"))
+    if not found:
+        raise SystemExit("error: the library was not made")
+    lib = work / "libtphd_main.so"
+    shutil.copy2(found[0], lib)
+    strip = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
+    if strip.is_file():
+        subprocess.run([str(strip), "--strip-unneeded", str(lib)], check=False)
+    info = stage_library("tphd", lib, ctx["stage"])
+    lib.unlink()
+    rmtree_all(gen)
+    return info
 
 
 OTHERM_DOL_SHA256 = "8aa8be89f491ddc70ba52efb42171140184c0ad25fe056b0e08e8eaa67841a22"
@@ -344,4 +464,512 @@ def _prepare_galaxy(rom, ctx, log):
     (out / ".store-version").write_text(version_file.read_text().strip())
     (out / ".ready").write_text("1")           # last
     files, size = _count(out)
-    return dict(files=files, bytes=size)
+    lib = _galaxy_library(ctx, log)
+    return dict(files=files + lib["files"], bytes=size + lib["bytes"])
+
+
+def _galaxy_library(ctx, log):
+    """Galaxy 1's game code (the Petari decompilation, compiled for the device): libsmg_game.so + libsmg_game_plain.so, built with the NDK from smg-nebula/native.
+    Cached in WORK/cache/galaxy by engine id; the existing build in platform/android/gamelib seeds it."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    src = Path(os.environ.get("SMG_SRC", sources / "smg-nebula"))
+    eng = engine_id("galaxy")
+    cache = Path(ctx["work"]) / "cache/galaxy" / eng
+    libs = ("libsmg_game.so", "libsmg_game_plain.so")
+    if not all((cache / n).is_file() for n in libs):
+        cm, ninja, ndk = _cmake_tools("28.2")
+        build = Path(ctx["tmp"]) / "galaxy-module"
+        build.mkdir(parents=True, exist_ok=True)
+        log("  galaxy: compiling the game for the device ...")
+        _sh([cm, "-G", "Ninja", "-S", src / "native", "-B", build, f"-DCMAKE_MAKE_PROGRAM={ninja}",
+             f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake", "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-31",
+             "-DCMAKE_BUILD_TYPE=Release", f"-DNEBULA_PETARI_DIR={src}/native/petari", "-DNEBULA_LTO=OFF"], Path(ctx["tmp"]) / "galaxy-configure.log", "configuring the game")
+        _sh([cm, "--build", build, "--target", "smg_game", "smg_game_plain"], Path(ctx["tmp"]) / "galaxy-build.log", "compiling the game")
+        cache.mkdir(parents=True, exist_ok=True)
+        for n in libs:
+            found = next(build.rglob(n), None)
+            if not found:
+                raise SystemExit(f"error: {n} was not made")
+            shutil.copy2(found, cache / n)
+    out = Path(ctx["stage"]) / "internal/staged/galaxy"
+    out.mkdir(parents=True, exist_ok=True)
+    for n in libs:
+        shutil.copy2(cache / n, out / n)
+    size = (out / libs[0]).stat().st_size
+    (out / "build.txt").write_text(f"{eng}\n{size}\n")
+    return dict(files=3, bytes=size + (out / libs[1]).stat().st_size)
+
+
+def _prepare_longshot(rom, ctx, log):
+    """Longshot's game files are built from the user's own game by the Longshot tools (not by this builder): they are taken as they are from the archive
+    folder, hard-linked into the stage (no second copy on the Mac; nothing here ever goes into the repo or the app). Set NEBULOS_LONGSHOT_DATA to
+    another `game` folder."""
+    root = Path(os.environ.get("NEBULOS_LONGSHOT_DATA", Path(__file__).resolve().parents[2] / "longshot-mac-archive/nebulos-app-data-longshot/game"))
+    image = Path(os.environ.get("NEBULOS_LONGSHOT_IMAGE", Path(__file__).resolve().parents[2] / "longshot-android/work/sa/image/image.bin"))
+    for need in (root / "romfs", image, root / "longshot_shaders.bin"):
+        if not need.exists():
+            raise SystemExit(f"Longshot's prepared files are not there: {need}")
+    card = Path(ctx["stage"]) / "card/Nebulos-gamedata/oot-switch2"
+    small = Path(ctx["stage"]) / "internal/longshot-small/mods/small"
+    files = nbytes = 0
+
+    def put(src, dst):
+        nonlocal files, nbytes
+        for attempt in range(4):
+            try:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if dst.exists():
+                    dst.unlink()
+                try:
+                    os.link(src, dst)
+                except OSError:
+                    shutil.copy2(src, dst)
+                break
+            except FileNotFoundError:           # APFS has dropped the new folder from under a very large tree: make it again
+                if attempt == 3:
+                    raise
+                time.sleep(0.2)
+        files += 1
+        nbytes += os.path.getsize(src)
+
+    for r, _dirs, names in os.walk(root / "romfs"):
+        rel = Path(r).relative_to(root)
+        for n in names:
+            src = Path(r) / n
+            put(src, (card if src.stat().st_size > 131072 else small) / rel / n)
+    # folders the small files need but no file of theirs created, so empty ones exist on both sides
+    for r, dirs, _n in os.walk(root / "romfs"):
+        for d in dirs:
+            for base in (card, small):
+                (base / Path(r).relative_to(root) / d).mkdir(parents=True, exist_ok=True)
+    for n in ("longshot_shaders.bin", "longshot_pipeline_states_shipped.bin", "language.txt"):
+        if (root / n).is_file():
+            put(root / n, card / n)
+    for r, _d, names in os.walk(root / "texts"):
+        for n in names:
+            put(Path(r) / n, card / Path(r).relative_to(root) / n)
+    put(image, card / "image.bin")
+    log(f"  longshot: {files} files linked from {root}")
+    lib = _longshot_library(ctx, log)
+    return dict(files=files + 2, bytes=nbytes + lib["bytes"])
+
+
+def _longshot_library(ctx, log):
+    """libls_main.so: the game's code translated from the exefs the player's game holds (longshot-android/lift.sh) and compiled (build.sh). A long build the
+    first time; the result is kept in the work folder's cache for this exefs and engine id."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    ls = sources / "longshot-android"
+    main = ls / "exefs/main"
+    if not main.is_file():
+        raise SystemExit(f"error: {main} is not there (the game's program, kept from the player's copy)")
+    key = hashlib.sha1(main.read_bytes()).hexdigest()[:16] + "-" + engine_id("longshot")
+    cache = Path(ctx["work"]) / "cache/longshot" / key
+    if (cache / "libls_main.so").is_file():
+        log("  longshot: using the library built from this game before")
+    else:
+        work = Path(ctx["tmp"])
+        work.mkdir(parents=True, exist_ok=True)
+        log("  longshot: translating the game's code ...")
+        _sh(["bash", ls / "lift.sh"], work / "longshot-build.log", "translating the game's code")
+        log("  longshot: compiling for the device (a long time the first time) ...")
+        _sh(["bash", ls / "build.sh"], work / "longshot-build.log", "compiling the game")
+        built = ls / "work/sa/build/libls_main.so"
+        if not built.is_file():
+            raise SystemExit("error: the library was not made")
+        _, _, ndk = _cmake_tools("29")
+        strip = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
+        rmtree_all(cache)
+        cache.mkdir(parents=True)
+        subprocess.run([str(strip), "--strip-unneeded", "-o", str(cache / "libls_main.so"), str(built)], check=True)
+    return stage_library("longshot", cache / "libls_main.so", ctx["stage"])
+
+
+# ---- decompilation ports built by Gradle with the app ------------------------------------------------------------------------------------------
+
+_FULL_APK = {}
+
+
+def _full_apk_libs(ctx, log):
+    """Builds the app once with -Pnebulos.keepgamelibs=true (the libraries the APK leaves out are kept in), keeps that APK in the work folder and builds the
+    normal APK again so the app's own output is the clean one."""
+    if "apk" in _FULL_APK:
+        return _FULL_APK["apk"]
+    root = Path(__file__).resolve().parent.parent
+    apk = root / "app/build/outputs/apk/release/app-release.apk"
+    keep = Path(ctx["tmp"]) / "full-apk/app-full.apk"
+    keep.parent.mkdir(parents=True, exist_ok=True)
+    log("  building the app with the game libraries in (a long time) ...")
+    _sh(["bash", "-c", "source tools-build-env.sh && ./gradlew :app:assembleRelease -Pnebulos.keepgamelibs=true -q"], Path(ctx["tmp"]) / "full-apk.log", "building the app", cwd=root)
+    shutil.copy2(apk, keep)
+    _sh(["bash", "-c", "source tools-build-env.sh && ./gradlew :app:assembleRelease -q"], Path(ctx["tmp"]) / "clean-apk.log", "building the app", cwd=root)
+    _FULL_APK["apk"] = keep
+    return keep
+
+
+def _stage_gradle_lib(core, lib_name, ctx, log):
+    """The core's game library: from the cache for this engine id, else out of the full app build (see _full_apk_libs)."""
+    import zipfile
+    cache = _decomp_cache(core, ctx)
+    if (cache / lib_name).is_file():
+        log(f"  {core}: using the library built before")
+    else:
+        apk = _full_apk_libs(ctx, log)
+        with zipfile.ZipFile(apk) as z:
+            name = f"lib/arm64-v8a/{lib_name}"
+            if name not in z.namelist():
+                raise SystemExit(f"error: {lib_name} is not in the full app build")
+            cache.mkdir(parents=True, exist_ok=True)
+            (cache / lib_name).write_bytes(z.read(name))
+    return stage_library(core, cache / lib_name, ctx["stage"])
+
+
+def _sm64_library(ctx, log):
+    """Super Mario 64: libsm64_main.so (the decompiled game inside Ghostship), built by sm64-src/nebulos/build_native.sh."""
+    sources = _sources()
+    def build():
+        script = sources / "sm64-src/nebulos/build_native.sh"
+        if not script.is_file():
+            raise SystemExit(f"error: {script} is not there")
+        log("  sm64: compiling the game for the device ...")
+        Path(ctx["tmp"]).mkdir(parents=True, exist_ok=True)
+        _sh(["bash", script], Path(ctx["tmp"]) / "sm64-build.log", "compiling the game", cwd=script.parent)
+        return sources / "sm64-src/nebulos/gamelib/libsm64_main.so"
+    return stage_library("sm64", _decomp_lib("sm64", "libsm64_main.so", ctx, log, build), ctx["stage"])
+
+
+def _prepare_jak(rom, ctx, log):
+    """OpenGOAL (Jak 1-3): the support files the engine reads (the GOAL sources of the games, decompiler configs, shaders), zipped for the app. Made by
+    core-jak/native/build.sh --assets-only into core-jak/gamelib/jak."""
+    import zipfile
+    root = Path(__file__).resolve().parent.parent
+    folder = root / "core-jak/gamelib/jak"
+    if not (folder / "goal_src").is_dir():
+        log("  jak: collecting the support files ...")
+        _sh(["bash", root / "core-jak/native/build.sh", "--assets-only"], Path(ctx["tmp"]) / "jak-assets.log", "collecting the support files", cwd=root / "core-jak")
+    cache = _decomp_cache("jak", ctx)
+    zipped = cache / "libjak_assets.so"
+    if not zipped.is_file():
+        cache.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            for f in sorted(folder.rglob("*")):
+                if f.is_file():
+                    z.write(f, f.relative_to(folder))
+    return stage_library("jak", zipped, ctx["stage"])
+
+
+# ---- decompilation ports: library built from the port's public source (cached by engine id; the source is the same for every player) ----------------
+
+def _decomp_cache(core, ctx):
+    return Path(ctx["work"]) / "cache" / core / engine_id(core)
+
+
+def _decomp_lib(core, lib_name, ctx, log, build):
+    """The cached library for this engine id, else build() makes it (returns the path of the built, stripped file)."""
+    cache = _decomp_cache(core, ctx)
+    if (cache / lib_name).is_file():
+        log(f"  {core}: using the library built before")
+        return cache / lib_name
+    built = Path(build())
+    _, _, ndk = _cmake_tools("28")
+    strip = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
+    cache.mkdir(parents=True, exist_ok=True)
+    subprocess.run([str(strip), "--strip-unneeded", "-o", str(cache / lib_name), str(built)], check=True)
+    return cache / lib_name
+
+
+def _sources():
+    return Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+
+
+def _prepare_darkcloud(rom, ctx, log):
+    """Dark Cloud: Chronicle (the decompilation as a native SDL3 + Vulkan program), compiled with the NDK its Android build pins. The disc is read at run time."""
+    def build():
+        sources = _sources()
+        src = sources / "Chronicle"
+        root = Path(__file__).resolve().parent.parent
+        cm, ninja, ndk = _cmake_tools("27.0")
+        out = Path(ctx["tmp"]) / "darkcloud-build"
+        rmtree_all(out)
+        log("  darkcloud: compiling the game (a long time the first time) ...")
+        _sh([cm, "-G", "Ninja", "-S", src, "-B", out, f"-DCMAKE_MAKE_PROGRAM={ninja}",
+             f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake", "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-30",
+             "-DCMAKE_BUILD_TYPE=Release", "-DPLATFORM=ANDROID", "-DANDROID_STL=c++_static", "-DDC_BUILD_TESTS=OFF", "-DCMAKE_CXX_FLAGS=-std=c++26",
+             f"-DDC_NEBULOS_SDL3_STATIC={sources}/botwrecomp-src/android/deps/out-static", f"-DDC_NEBULOS_VPAD_SOURCE={root}/recomp-common/src/main/cpp/recomp_vpad.c",
+             f"-DGLSLANG_VALIDATOR={Path.home()}/android-dev/bin/glslangValidator"], Path(ctx["tmp"]) / "darkcloud-configure.log", "configuring the game")
+        _sh([cm, "--build", out, "--target", "chronicle_main"], Path(ctx["tmp"]) / "darkcloud-build.log", "compiling the game")
+        return next(out.rglob("libchronicle_main.so"))
+    return stage_library("darkcloud", _decomp_lib("darkcloud", "libchronicle_main.so", ctx, log, build), ctx["stage"])
+
+
+def _prepare_ico(rom, ctx, log):
+    """ICO: ico-pc (the decompilation as a native SDL3 + Vulkan program), compiled with the NDK; its hook libraries stay in the app."""
+    def build():
+        sources = _sources()
+        src = sources / "ico-pc"
+        root = Path(__file__).resolve().parent.parent
+        cm, ninja, ndk = _cmake_tools("28.2")
+        out = Path(ctx["tmp"]) / "ico-build"
+        rmtree_all(out)
+        log("  ico: compiling the game (a long time the first time) ...")
+        _sh([cm, "-G", "Ninja", "-S", src, "-B", out, f"-DCMAKE_MAKE_PROGRAM={ninja}",
+             f"-DCMAKE_TOOLCHAIN_FILE={src}/cmake/toolchains/android-arm64.cmake", "-DANDROID_STL=c++_static", "-DICO_HEADLESS=OFF", "-DICO_LINK_EXE=ON",
+             "-DICO_VERSION_LABEL=v0.11.12", "-DICO_RC_TOOLS=OFF", "-DICO_RHI_D3D12=OFF", "-DICO_RHI_D3D11=OFF", "-DICO_RHI_OPENGL=OFF",
+             "-DICO_SHADERS_DXIL=OFF", "-DICO_SHADERS_GLSL=OFF", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+             f"-DICO_ADRENOTOOLS_SRC={src}/tools/toolchain/deps/adrenotools/8fae8ce254dfc1344527e05301e43f37dea2df80",
+             f"-DICO_NEBULOS_SDL3_STATIC={sources}/botwrecomp-src/android/deps/out-static", f"-DICO_NEBULOS_VPAD_SOURCE={root}/recomp-common/src/main/cpp/recomp_vpad.c"],
+            Path(ctx["tmp"]) / "ico-configure.log", "configuring the game")
+        _sh([cm, "--build", out, "--target", "ico_pc"], Path(ctx["tmp"]) / "ico-build.log", "compiling the game")
+        return next(out.rglob("libico_main.so"))
+    return stage_library("ico", _decomp_lib("ico", "libico_main.so", ctx, log, build), ctx["stage"])
+
+
+def _prepare_darkchronicle(rom, ctx, log):
+    """Dark Chronicle (PAL): ChronicleTwo, built by its build_native.sh (CMake + Cargo, hours the first time); its Luau scripts (the game's logic) and the
+    gameplay seed archive are staged beside the library as zip files."""
+    import zipfile
+    sources = _sources()
+    src = sources / "ChronicleTwo"
+    def build():
+        script = Path(__file__).resolve().parent.parent / "core-darkchronicle/build_native.sh"
+        if not script.is_file():
+            raise SystemExit(f"error: {script} is not there")
+        log("  darkchronicle: compiling the game (hours the first time) ...")
+        Path(ctx["tmp"]).mkdir(parents=True, exist_ok=True)
+        _sh(["bash", script], Path(ctx["tmp"]) / "darkchronicle-build.log", "compiling the game", cwd=script.parent)
+        return src / "nebulos-gamelib/libdarkchronicle_main.so"
+    lib = _decomp_lib("darkchronicle", "libdarkchronicle_main.so", ctx, log, build)
+    info = stage_library("darkchronicle", lib, ctx["stage"])
+    out = Path(ctx["stage"]) / "internal/staged/darkchronicle"
+    scripts = src / "port/src/luau"
+    seed = src / "port/build/android/assets/data.zip"
+    if not scripts.is_dir() or not seed.is_file():
+        raise SystemExit(f"error: {scripts} or {seed} is not there")
+    with zipfile.ZipFile(out / "scripts.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(scripts.rglob("*")):
+            if f.is_file():
+                z.write(f, Path("scripts") / f.relative_to(scripts))
+    shutil.copy2(seed, out / "data.zip")
+    (out / "build.txt").write_text(f"{engine_id('darkchronicle')}\n{(out / lib.name).stat().st_size}\n")     # again, last
+    return dict(files=4, bytes=sum(p.stat().st_size for p in out.iterdir()))
+
+
+# ---- game libraries (built from the player's ROM, outside the APK) ------------------------------------------------------------------------
+
+def _cmake_tools(ndk_version="28"):
+    sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+    cm = sorted((sdk / "cmake").glob("*/bin/cmake"))
+    ndk = os.environ.get("ANDROID_NDK_HOME")
+    ndk = Path(ndk) if ndk else (sorted((sdk / "ndk").glob(f"{ndk_version}.*")) or sorted((sdk / "ndk").glob("*")))[-1]
+    if not cm or not ndk.is_dir():
+        raise SystemExit("error: the Android SDK's CMake and NDK are needed to build this game's library")
+    return cm[-1], cm[-1].parent / "ninja", ndk
+
+
+def _sh(cmd, log_file, what, cwd=None):
+    with open(log_file, "w") as f:
+        r = subprocess.run([str(c) for c in cmd], stdout=f, stderr=subprocess.STDOUT, cwd=cwd)
+    if r.returncode:
+        tail = Path(log_file).read_text()[-700:]
+        raise SystemExit(f"error: {what} failed:\n{tail}")
+
+
+def _nes_library(core, rom, ctx, log, src_name, rom_name, host_target, lib_name, host_args):
+    """NESRecomp cores: the recompiler is built for the Mac, run on the player's ROM to write the game's C code, which is compiled for the device with the NDK."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    src = sources / src_name
+    cpp = Path(__file__).resolve().parent.parent / f"core-{core}/src/main/cpp"
+    if not (src / "nebulos/deps/SDL2").is_dir() or not cpp.is_dir():
+        raise SystemExit(f"error: {src} is not set up (run its nebulos/rename_sdl.sh)")
+    cm, ninja, ndk = _cmake_tools()
+    work = Path(ctx["tmp"]) / f"{core}-build"
+    rmtree_all(work)
+    host = work / "host"
+    host.mkdir(parents=True)
+    shutil.copy2(rom, host / rom_name)
+    log(f"  {core}: building the recompiler ...")
+    _sh([cm, "-S", src, "-B", host / "mac", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release",
+         f"-DNESRECOMP_ROM={host / rom_name}", "-DNESRECOMP_RECOMP_UI=OFF", *host_args], work / "host-configure.log", "configuring the recompiler")
+    _sh([cm, "--build", host / "mac", "--target", host_target], work / "host-build.log", "building the recompiler")
+    log(f"  {core}: recompiling the game and compiling it for the device ...")
+    _sh([cm, "-S", cpp, "-B", work / "android", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
+         f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}", "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-30",
+         "-DCMAKE_BUILD_TYPE=Release", f"-DHOSTBUILD={host}", f"-DROM={host / rom_name}"], work / "android-configure.log", "configuring the device build")
+    _sh([cm, "--build", work / "android", "--target", lib_name], work / "android-build.log", "compiling the game")
+    found = sorted((work / "android").rglob(f"lib{lib_name}.so"))
+    if not found:
+        raise SystemExit("error: the library was not made")
+    lib = found[0]
+    strip = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
+    if strip.is_file():
+        subprocess.run([str(strip), "--strip-unneeded", str(lib)], check=False)
+    info = stage_library(core, lib, ctx["stage"])
+    rmtree_all(work)
+    return info
+
+
+def _prepare_zelda1(rom, ctx, log):
+    """The Legend of Zelda (NES, USA V1.1): the library LegendOfZeldaNESRecomp makes from the player's ROM."""
+    return _nes_library("zelda1", rom, ctx, log, "zelda1-src", "zelda.nes", "LegendOfZeldaNESRecomp", "zelda1_main", ["-DZELDA_ROM_VARIANT=usa11"])
+
+
+def _prepare_smb1(rom, ctx, log):
+    """Super Mario Bros. (NES, World): the library SuperMarioBrosNESRecomp makes from the player's ROM."""
+    return _nes_library("smb1", rom, ctx, log, "smb1-src", "smb.nes", "SuperMarioBrosRecomp", "SuperMarioBrosRecomp", [])
+
+
+def _gba_library(core, log, ctx, src_name, flag):
+    """The GBA decompilation ports (kalasyan's metroid-zm-recomp / metroid-fs-recomp): the open decompilation compiled for the device. Nothing of the game
+    is in it (the ROM is read at run time), but it is the game's code, so the app does not carry it either."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    root = Path(__file__).resolve().parent.parent
+    src = sources / src_name
+    sdl = sources / "botwrecomp-src/android/deps/out-static"
+    vpad = root / "recomp-common/src/main/cpp/recomp_vpad.c"
+    imgui = src / "nebulos/deps/imgui"
+    for need in (src / "CMakeLists.txt", sdl, vpad, imgui):
+        if not need.exists():
+            raise SystemExit(f"error: {need} is not there")
+    cm, ninja, ndk = _cmake_tools("27")
+    work = Path(ctx["tmp"]) / f"{core}-build"
+    rmtree_all(work)
+    work.mkdir(parents=True)
+    log(f"  {core}: compiling for the device ...")
+    _sh([cm, "-S", src, "-B", work / "android", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
+         f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}", "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-30",
+         f"-D{flag}_HOST=sdl", f"-D{flag}_REGION=us", "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release", f"-DNEBULOS_CORE={core}",
+         f"-DNEBULOS_SDL3_STATIC={sdl}", f"-DNEBULOS_VPAD_SOURCE={vpad}", f"-DFETCHCONTENT_SOURCE_DIR_IMGUI={imgui}"],
+        work / "configure.log", "configuring")
+    _sh([cm, "--build", work / "android", "--target", "main"], work / "build.log", "compiling the game")
+    found = sorted((work / "android").rglob(f"lib{core}_main.so"))
+    if not found:
+        raise SystemExit("error: the library was not made")
+    strip = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
+    if strip.is_file():
+        subprocess.run([str(strip), "--strip-unneeded", str(found[0])], check=False)
+    info = stage_library(core, found[0], ctx["stage"])
+    rmtree_all(work)
+    return info
+
+
+def _prepare_mzm(rom, ctx, log):
+    """Metroid: Zero Mission (US)."""
+    return _gba_library("mzm", log, ctx, "mzm-src", "MZM")
+
+
+def _prepare_mfusion(rom, ctx, log):
+    """Metroid Fusion (US)."""
+    return _gba_library("mfusion", log, ctx, "mf-src", "MF")
+
+
+def _prepare_echoes(rom, ctx, log):
+    """Metroid Prime 2: Echoes: the port's library, built from the port's source tree (prime-research/echoes-core-src, see build_native.sh; about 5 minutes
+    when the build tree is there, much longer from scratch). The disc is read at run time."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    port = sources / "prime-research/echoes-core-src"
+    script = port / "build_native.sh"
+    if not script.is_file():
+        raise SystemExit(f"error: {script} is not there")
+    log("  echoes: compiling the port for the device ...")
+    work = Path(ctx["tmp"])
+    work.mkdir(parents=True, exist_ok=True)
+    _sh(["sh", script], work / "echoes-build.log", "compiling the port", cwd=port)
+    lib = port / "nebulos-gamelib/libmetroid_prime2_port.so"
+    if not lib.is_file():
+        raise SystemExit("error: the library was not made")
+    return stage_library("echoes", lib, ctx["stage"])
+
+
+def _disc_fingerprint(path):
+    """Size plus a hash of the first and last megabyte: names one disc image without reading all of it."""
+    path = Path(path)
+    size = path.stat().st_size
+    h = hashlib.sha1(str(size).encode())
+    with open(path, "rb") as f:
+        h.update(f.read(2**20))
+        f.seek(max(0, size - 2**20))
+        h.update(f.read(2**20))
+    return h.hexdigest()[:16]
+
+
+def _prepare_corruption(rom, ctx, log):
+    """Metroid Prime 3: Corruption: the library the project's translator makes from the player's disc (extract the build inputs, translate the program,
+    the RSO modules and hooks, compile about 14,000 files). The first build takes a long time; the result is kept in the work folder's cache for this
+    disc and engine id, so the next sync only copies it."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    src, research = sources / "mp3-src", sources / "mp3-research"
+    eid = engine_id("corruption")
+    cache = Path(ctx["work"]) / "cache/corruption" / f"{_disc_fingerprint(rom)}-{eid}"
+    if (cache / "libmp3_main.so").is_file() and (cache / "RFL_DB.dat").is_file():
+        log("  corruption: using the library built from this disc before")
+    else:
+        dotnet = sources / "otherm-src/toolchain/dotnet/dotnet"
+        extract = src / "host-bin/nod_extract_build_inputs"
+        for need in (dotnet, extract, research / "prepare.sh", research / "build_android.sh", research / "package.sh"):
+            if not need.exists():
+                raise SystemExit(f"error: {need} is not there")
+        env = dict(os.environ, DOTNET_ROOT=str(dotnet.parent), DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1", MKW_TARGET_OS="android")
+        work = Path(ctx["tmp"])
+        work.mkdir(parents=True, exist_ok=True)
+
+        def step(cmd, name, cwd):
+            with open(work / "corruption-build.log", "a") as f:
+                f.write(f"\n== {name}\n")
+                f.flush()
+                r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT)
+            if r.returncode:
+                raise SystemExit(f"error: {name} failed:\n" + (work / "corruption-build.log").read_text()[-700:])
+
+        (work / "corruption-build.log").write_text("")
+        log("  corruption: reading the disc ...")
+        inputs = src / "recomp/.tools/disc-extraction-rm3e01"
+        rmtree_all(inputs)
+        step([extract, rom, inputs, "RSO/Rev2 Production/"], "reading the disc", src)
+        log("  corruption: translating the game's program ...")
+        cli = "third_party/WiiCompiled/translator/src/Translator.Cli"
+        step([dotnet, "build", f"{cli}/Translator.Cli.csproj", "-c", "Release", "-v", "quiet"], "building the translator", src / "recomp")
+        step([dotnet, f"{cli}/bin/Release/net8.0/Translator.Cli.dll", "translate-recursive", "0x80006320", "--project",
+              "config/RM3E01_00/project_full_conservative.yml", "--output-metadata", "generated/RM3E01_00_conservative/base_translation_output.json",
+              "--threads", "8"], "translating the program", src / "recomp")
+        log("  corruption: preparing the game's modules ...")
+        step(["bash", research / "prepare.sh"], "preparing the modules", src)
+        log("  corruption: compiling for the device (a long time the first time) ...")
+        step(["bash", research / "build_android.sh"], "compiling the game", src)
+        step(["bash", research / "package.sh"], "packaging", src)
+        gl = src / "nebulos-gamelib"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        rmtree_all(cache)
+        cache.mkdir()
+        shutil.copy2(gl / "libmp3_main.so", cache)
+        shutil.copy2(gl / "RFL_DB.dat", cache)
+    info = stage_library("corruption", cache / "libmp3_main.so", ctx["stage"])
+    shutil.copy2(cache / "RFL_DB.dat", Path(ctx["stage"]) / "internal/staged/corruption/RFL_DB.dat")
+    info["bytes"] += (cache / "RFL_DB.dat").stat().st_size
+    return info
+
+
+def _prepare_sotc(rom, ctx, log):
+    """Shadow of the Colossus (PS2, USA): Celosia recompiles the game's code from the player's disc (`celosia setup --iso`), which is compiled with the NDK
+    into libps2EntryRunner.so (core-sotc/native/build.sh). Kept in the work folder's cache for this disc and engine id."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    root = Path(__file__).resolve().parent.parent
+    src = sources / "celosia-src"
+    cache = Path(ctx["work"]) / "cache/sotc" / f"{_disc_fingerprint(rom)}-{engine_id('sotc')}"
+    if (cache / "libps2EntryRunner.so").is_file():
+        log("  sotc: using the library built from this disc before")
+    else:
+        for need in (src / "celosia", root / "core-sotc/native/build.sh", src / "build-android/build.ninja"):
+            if not need.exists():
+                raise SystemExit(f"error: {need} is not there")
+        work = Path(ctx["tmp"])
+        work.mkdir(parents=True, exist_ok=True)
+        log("  sotc: recompiling the game's code from the disc ...")
+        _sh([src / "celosia", "setup", "--iso", rom], work / "sotc-build.log", "recompiling the game", cwd=src)
+        log("  sotc: compiling for the device (a long time the first time) ...")
+        _sh(["bash", root / "core-sotc/native/build.sh"], work / "sotc-build.log", "compiling the game")
+        built = root / "core-sotc/native/gamelib/libps2EntryRunner.so"
+        if not built.is_file():
+            raise SystemExit("error: the library was not made")
+        rmtree_all(cache)
+        cache.mkdir(parents=True)
+        shutil.copy2(built, cache)
+    return stage_library("sotc", cache / "libps2EntryRunner.so", ctx["stage"])
