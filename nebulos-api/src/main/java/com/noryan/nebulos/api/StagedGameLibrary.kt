@@ -37,7 +37,7 @@ object StagedGameLibrary {
             null
         } catch (t: Throwable) {
             Log.e(TAG, "load failed", t)
-            "$gameName's code could not be loaded (${t.message}).\n\nBuild it again with the Nebulos Builder."
+            "$gameName's code could not be loaded (${t.message}).\n\nBuild it again with the Accreator."
         }
     }
 
@@ -49,7 +49,7 @@ object StagedGameLibrary {
         val stampOk = stamp.isFile && stamp.readLines().firstOrNull()?.trim() == engineId
         if (file(ctx, core, name).isFile && stampOk) return null
         return "$gameName's code is not on this device yet.\n\nIt is built from your own copy of the game, so it is not part of the app. " +
-            "Run the Nebulos Builder on your Mac with this game ticked: it builds the code and copies it here."
+            "Run the Accreator on your Mac with this game ticked: it builds the code and copies it here."
     }
 
     /** Moves a complete staged library (right engine id, size matching) and the files staged beside it into the private folder. Safe to call any time. */

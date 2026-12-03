@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "NebulosBuilder",
+    name: "Accreator",
     platforms: [.macOS(.v13)],
-    targets: [.executableTarget(name: "NebulosBuilder", path: "Sources/NebulosBuilder")]
+    targets: [.executableTarget(name: "Accreator", path: "Sources/Accreator")]
 )

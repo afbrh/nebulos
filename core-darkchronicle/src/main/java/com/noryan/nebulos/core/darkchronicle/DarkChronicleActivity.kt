@@ -131,7 +131,7 @@ class DarkChronicleActivity : SDLActivity() {
         val into = File(runDir, "scripts")
         val marker = File(runDir, ".scripts")
         val stamp = "${zip.length()}|${zip.lastModified()}"
-        if (!zip.isFile) throw IllegalStateException("scripts.zip is not on this device; run the Nebulos Builder on your Mac")
+        if (!zip.isFile) throw IllegalStateException("scripts.zip is not on this device; run the Accreator on your Mac")
         if (marker.isFile && marker.readText() == stamp && into.isDirectory) return
         into.deleteRecursively()
         java.util.zip.ZipInputStream(zip.inputStream().buffered()).use { z ->
