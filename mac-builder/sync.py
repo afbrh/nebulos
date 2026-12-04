@@ -194,7 +194,7 @@ def adopt(serial, rows, mine):
             added += 1
             mine[r["key"]] = dict(size=r["size"], mtime=r["mtime"])
     if added:
-        out(f"the device's game list already holds {added} of these games: they count as copied")
+        print(f"the device's game list already holds {added} of these games: they count as copied", file=sys.stderr, flush=True)   # (stderr: scan prints its JSON on stdout)
 
 
 def apk_stamp(apk):
