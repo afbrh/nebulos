@@ -251,7 +251,6 @@ final class HighlightRow: NSTableRowView {
 final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     let folderTitle = FolderTitle(labelWithString: "")
-    var showingPath = false
     let keysLabel = NSTextField(labelWithString: "")
     var keysButton: NSButton?
     let apkLabel = NSTextField(labelWithString: "")
@@ -398,11 +397,9 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         let leftTitle = folderTitle
         leftTitle.font = appFont(14)
         leftTitle.lineBreakMode = .byTruncatingMiddle
-        leftTitle.toolTip = "Click: show the folder's path. Double-click: choose another folder."
+        leftTitle.toolTip = "The games folder: every game in it and in the folders inside it is listed (folders starting with _ or . are skipped). Double-click to choose another folder."
         leftTitle.onClick = { [weak self] n in
-            guard let self = self else { return }
-            if Settings.roms.isEmpty || n >= 2 { self.showingPath = false; self.chooseRoms() }
-            else { self.showingPath.toggle(); self.updateLabels() }
+            if Settings.roms.isEmpty || n >= 2 { self?.chooseRoms() }
         }
         for (bar, item, centered) in [(leftHead, leftTitle as NSView, true), (rightHead, deviceMenus as NSView, true)] {
             item.translatesAutoresizingMaskIntoConstraints = false
@@ -529,8 +526,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
 
     func updateLabels() {
         func show(_ l: NSTextField, _ v: String, _ none: String) { l.stringValue = v.isEmpty ? none : v; l.textColor = v.isEmpty ? .systemRed : .labelColor }
-        let name = (Settings.roms as NSString).lastPathComponent
-        folderTitle.stringValue = Settings.roms.isEmpty ? "Choose ROM folder" : (showingPath ? Settings.roms : name)
+        folderTitle.stringValue = Settings.roms.isEmpty ? "Choose ROM folder" : Settings.roms   // always the whole path
         folderTitle.textColor = Settings.roms.isEmpty ? .systemRed : .labelColor
         if let sum = KeysStore.summary() { keysLabel.stringValue = sum; keysLabel.textColor = .labelColor }
         else { keysLabel.stringValue = "none uploaded (needed for the Switch games)"; keysLabel.textColor = .systemRed }
