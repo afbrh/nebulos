@@ -10,6 +10,8 @@ cp .build/release/Accreator "$APP/Contents/MacOS/Accreator"
 (cd .. && pwd) > "$APP/Contents/Resources/builder_dir.txt"
 cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp ../../app/src/main/res/font/hylian_pixel.ttf "$APP/Contents/Resources/hylian_pixel.ttf"   # the same pixel font the Nebulos app uses
+# The small box art for the Box Art view (boxart/<game file name>.jpg) rides inside this program too
+if [ -d boxart ]; then cp -R boxart "$APP/Contents/Resources/boxart"; echo "bundled the box art ($(ls boxart | wc -l | tr -d " ") images)"; else echo "no boxart folder: the Box Art view shows game names on its tiles"; fi
 # The Nebulos app file rides inside this program, so the one button can install it (cloned, not copied, on APFS)
 APK=../../app/build/outputs/apk/release/app-release.apk
 if [ -f "$APK" ]; then cp -c "$APK" "$APP/Contents/Resources/Nebulos.apk" 2>/dev/null || cp "$APK" "$APP/Contents/Resources/Nebulos.apk"; echo "bundled the app file ($(du -h "$APP/Contents/Resources/Nebulos.apk" | cut -f1))"; else echo "no app file found at $APK: the program will ask for one"; fi

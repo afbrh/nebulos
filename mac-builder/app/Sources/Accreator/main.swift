@@ -58,6 +58,8 @@ enum Settings {
     }
     /// A Nebulos app file the user picked, used only when none is bundled with this program.
     /// Where the big game data goes: "internal" or "card".
+    /// "list" (the game names in lists) or "boxart" (each game as its box art in a grid)
+    static var view: String { get { d.string(forKey: "view") ?? "list" } set { d.set(newValue, forKey: "view") } }
     static var storage: String { get { d.string(forKey: "storage") ?? "internal" } set { d.set(newValue, forKey: "storage") } }
     /// How long each game took last time (seconds), and how fast copies to the device ran (bytes per second): the sync's time estimate learns from them.
     static var jobSeconds: [String: Double] { get { d.dictionary(forKey: "jobSeconds") as? [String: Double] ?? [:] } set { d.set(newValue, forKey: "jobSeconds") } }
@@ -206,6 +208,19 @@ final class FolderTitle: NSTextField {
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 }
 
+// MARK: - the Sync button: the word "Sync" on an orange square ("Stop" while a sync runs)
+
+final class SyncButton: NSButton {
+    var busy = false { didSet { needsDisplay = true } }
+    override func draw(_ dirtyRect: NSRect) {
+        let w = bounds.width, h = bounds.height
+        let text = (busy ? "Stop" : "Sync").uppercased() as NSString
+        let attrs: [NSAttributedString.Key: Any] = [.font: appFont(18), .foregroundColor: NSColor.white]
+        let size = text.size(withAttributes: attrs)
+        text.draw(at: NSPoint(x: (w - size.width) / 2, y: (h - size.height) / 2), withAttributes: attrs)
+    }
+}
+
 // MARK: - the progress bar, in Nebulos's orange (the system bar cannot be recolored)
 
 final class OrangeBar: NSView {
@@ -223,32 +238,90 @@ final class OrangeBar: NSView {
 
 // MARK: - a tickable game's row carries a small check box (orange with a white tick when ticked)
 
+/// The small check box of a game: an outline, or Nebulos orange with a white "+" (to add) or "-" (to remove) when ticked.
+func drawTickBox(_ box: NSRect, marked: Bool, minus: Bool) {
+    let orange = NSColor(srgbRed: 1.0, green: 0x6B / 255.0, blue: 0x4A / 255.0, alpha: 1)
+    let path = NSBezierPath(roundedRect: box, xRadius: 2, yRadius: 2)
+    if marked {
+        orange.setFill(); path.fill()
+        let sign = NSBezierPath()
+        sign.move(to: NSPoint(x: box.minX + 3, y: box.midY)); sign.line(to: NSPoint(x: box.maxX - 3, y: box.midY))
+        if !minus { sign.move(to: NSPoint(x: box.midX, y: box.minY + 3)); sign.line(to: NSPoint(x: box.midX, y: box.maxY - 3)) }
+        sign.lineWidth = 1.8; sign.lineCapStyle = .round
+        NSColor.white.setStroke(); sign.stroke()
+    } else {
+        NSColor(white: 1, alpha: 0.45).setStroke()
+        path.lineWidth = 1; path.stroke()
+    }
+}
+
 final class HighlightRow: NSTableRowView {
     var marked = false
     var minus = false   // the right list marks games to take off the device: "-" instead of "+"
     var boxed = false   // a game that can be ticked gets a small check box at the left
     override func drawBackground(in dirtyRect: NSRect) {
-        let orange = NSColor(srgbRed: 1.0, green: 0x6B / 255.0, blue: 0x4A / 255.0, alpha: 1)
         guard boxed else { return }   // (no row highlight: the check box alone shows what is ticked)
-        let box = NSRect(x: 9, y: bounds.midY - 6, width: 12, height: 12)
-        let path = NSBezierPath(roundedRect: box, xRadius: 2, yRadius: 2)
-        if marked {
-            orange.setFill(); path.fill()
-            let sign = NSBezierPath()
-            sign.move(to: NSPoint(x: box.minX + 3, y: box.midY)); sign.line(to: NSPoint(x: box.maxX - 3, y: box.midY))
-            if !minus { sign.move(to: NSPoint(x: box.midX, y: box.minY + 3)); sign.line(to: NSPoint(x: box.midX, y: box.maxY - 3)) }
-            sign.lineWidth = 1.8; sign.lineCapStyle = .round
-            NSColor.white.setStroke(); sign.stroke()
-        } else {
-            NSColor(white: 1, alpha: 0.45).setStroke()
-            path.lineWidth = 1; path.stroke()
-        }
+        drawTickBox(NSRect(x: 9, y: bounds.midY - 6, width: 12, height: 12), marked: marked, minus: minus)
+    }
+}
+
+// MARK: - the Box Art view: a grid of tiles, each a game's box art with its check box below
+
+final class TickBox: NSView {
+    var marked = false { didSet { needsDisplay = true } }
+    var minus = false { didSet { needsDisplay = true } }
+    override var intrinsicContentSize: NSSize { NSSize(width: 16, height: 16) }
+    override func draw(_ dirtyRect: NSRect) { drawTickBox(NSRect(x: 2, y: 2, width: 12, height: 12), marked: marked, minus: minus) }
+}
+
+final class GameTile: NSView {
+    var onClick: (() -> Void)?
+    var menuProvider: (() -> NSMenu?)?
+    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
+}
+
+final class GameGridItem: NSCollectionViewItem {
+    static let id = NSUserInterfaceItemIdentifier("GameGridItem")
+    static let artSize = NSSize(width: 124, height: 168)
+    let tile = GameTile(), art = NSImageView(), caption = NSTextField(wrappingLabelWithString: ""), box = TickBox()
+
+    override func loadView() {
+        view = tile
+        art.imageScaling = .scaleProportionallyUpOrDown
+        art.imageAlignment = .alignCenter
+        art.wantsLayer = true
+        art.layer?.cornerRadius = 6
+        art.layer?.masksToBounds = true
+        art.layer?.backgroundColor = NSColor(white: 0.13, alpha: 1).cgColor
+        caption.alignment = .center
+        caption.font = appFont(11)
+        caption.textColor = .white
+        for v in [art, caption, box] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        tile.addSubview(art); tile.addSubview(caption); tile.addSubview(box)
+        NSLayoutConstraint.activate([
+            art.topAnchor.constraint(equalTo: tile.topAnchor), art.leadingAnchor.constraint(equalTo: tile.leadingAnchor), art.trailingAnchor.constraint(equalTo: tile.trailingAnchor),
+            art.heightAnchor.constraint(equalToConstant: GameGridItem.artSize.height),
+            caption.centerYAnchor.constraint(equalTo: art.centerYAnchor), caption.leadingAnchor.constraint(equalTo: art.leadingAnchor, constant: 6), caption.trailingAnchor.constraint(equalTo: art.trailingAnchor, constant: -6),
+            box.topAnchor.constraint(equalTo: art.bottomAnchor, constant: 6), box.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
+            box.widthAnchor.constraint(equalToConstant: 16), box.heightAnchor.constraint(equalToConstant: 16),
+        ])
+    }
+
+    /// `image` nil: no box art for this game: its name fills the tile instead.
+    func configure(_ g: Game, image: NSImage?, marked: Bool, minus: Bool, selectable: Bool) {
+        art.image = image
+        caption.isHidden = image != nil
+        caption.stringValue = g.title
+        art.toolTip = g.title
+        box.marked = marked; box.minus = minus; box.isHidden = !selectable
+        tile.alphaValue = g.supported ? 1 : 0.4
     }
 }
 
 // MARK: - the window
 
-final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSCollectionViewDataSource {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     let folderTitle = FolderTitle(labelWithString: "")
     let keysLabel = NSTextField(labelWithString: "")
@@ -267,12 +340,17 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     let log = NSTextView()
     let progress = OrangeBar()
     let summary = NSTextField(wrappingLabelWithString: "")
+    let leftCount = FolderTitle(labelWithString: ""), rightCount = FolderTitle(labelWithString: "")   // "N selected" at the end of each list's header; double-click: select all / none
     var plan: [(key: String, est: Double)] = [], finished = Set<String>(), currentKey = "", jobStart: Date?, tick: Timer?   // the sync's jobs and their time estimates
     var syncing = false, currentTitle = "", stepText = "", copyText = ""   // what the bottom text tells while a sync runs
     var sampleTime = Date(), sampleBytes: Int64 = 0, sampleLabel = "", speed = 0.0
     var jobsDone = 0.0, jobsTotal = 1.0
+    let leftGrid = NSCollectionView(), rightGrid = NSCollectionView()   // the Box Art view's two grids
+    var listScrolls: [NSScrollView] = [], gridScrolls: [NSScrollView] = []
+    let viewControl = NSSegmentedControl(labels: ["List", "Box Art"], trackingMode: .selectOne, target: nil, action: nil)
+    var artImages: [String: NSImage] = [:], artMissing = Set<String>()
     var pulled = false, pullObserver: Any?   // pull-down refresh of the left list
-    let syncButton = NSButton(title: "Sync", target: nil, action: nil)
+    let syncButton = SyncButton(title: "", target: nil, action: nil)
     var sortKey = "title", sortAscending = true
 
     var games: [Game] = []
@@ -306,7 +384,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             row.spacing = 8
             return row
         }
-        func statusRow(_ title: String, _ value: NSTextField) -> NSStackView {
+        func statusRow(_ title: String, _ value: NSView) -> NSStackView {
             let t = NSTextField(labelWithString: title)
             t.widthAnchor.constraint(equalToConstant: 210).isActive = true
             let row = NSStackView(views: [t, value])
@@ -317,6 +395,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         let rows = NSStackView(views: [
             pathRow("Switch prod.keys", keysLabel, #selector(chooseKeys), button: "Upload..."),
         ] + (Settings.apkBundled ? [] : [pathRow("Nebulos app file (.apk)", apkLabel, #selector(chooseApk))]) + [
+            statusRow("View", viewControl),
             divider,
             statusRow("Nebulos installed", installedLabel),
             statusRow("All files access", filesLabel),
@@ -335,7 +414,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         rows.spacing = 6
         // The paths live in a drop-down panel behind a button at the top right, drawn over the window's own content (it never leaves the window)
         pathsPanel.wantsLayer = true
-        pathsPanel.layer?.backgroundColor = NSColor.black.cgColor
+        pathsPanel.layer?.backgroundColor = NSColor(white: 0.16, alpha: 1).cgColor
         pathsPanel.layer?.borderColor = NSColor.separatorColor.cgColor
         pathsPanel.layer?.borderWidth = 1
         pathsPanel.layer?.cornerRadius = 10
@@ -347,9 +426,13 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             rows.leadingAnchor.constraint(equalTo: pathsPanel.leadingAnchor, constant: 16), rows.trailingAnchor.constraint(equalTo: pathsPanel.trailingAnchor, constant: -16),
             rows.topAnchor.constraint(equalTo: pathsPanel.topAnchor, constant: 16), rows.bottomAnchor.constraint(equalTo: pathsPanel.bottomAnchor, constant: -16),
         ])
-        pathsButton.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "Paths")
-        pathsButton.imagePosition = .imageLeading
-        pathsButton.bezelStyle = .rounded
+        // Just a floating gear (no frame, no word); it turns orange when the panel holds something that needs attention
+        pathsButton.title = ""
+        pathsButton.image = NSImage(systemSymbolName: "gearshape.fill", accessibilityDescription: "Settings")?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 20, weight: .regular))
+        pathsButton.imagePosition = .imageOnly
+        pathsButton.isBordered = false
+        pathsButton.contentTintColor = .white
+        pathsButton.toolTip = "Settings"
         pathsButton.target = self
         pathsButton.action = #selector(togglePaths)
         let header = NSStackView(views: [NSView(), pathsButton])
@@ -377,6 +460,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
                 t.addTableColumn(c)
             }
             t.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+            t.headerView = nil   // the bar above each list (folder path / device menu) is its header
             t.dataSource = self
             t.delegate = self
             t.target = self
@@ -385,12 +469,40 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             let sc = NSScrollView()
             sc.documentView = t
             sc.hasVerticalScroller = true
+            sc.wantsLayer = true
+            sc.layer?.cornerRadius = 8   // slightly rounded corners
+            sc.layer?.masksToBounds = true
             sc.heightAnchor.constraint(greaterThanOrEqualToConstant: 300).isActive = true
             return sc
         }
         for t in [table, deviceTable] { let m = NSMenu(); m.delegate = self; m.autoenablesItems = false; t.menu = m }   // right-click a game: what is known about it
-        let leftScroll = setup(table, [("title", "Game", 330), ("size", "Size", 110)])
-        let rightScroll = setup(deviceTable, [("title", "Game", 330), ("size", "Size", 110)])
+        let leftScroll = setup(table, [("title", "Game", 520)])
+        let rightScroll = setup(deviceTable, [("title", "Game", 520)])
+        func makeGrid(_ grid: NSCollectionView) -> NSScrollView {
+            let layout = NSCollectionViewFlowLayout()
+            layout.itemSize = NSSize(width: GameGridItem.artSize.width, height: GameGridItem.artSize.height + 28)
+            layout.minimumInteritemSpacing = 14
+            layout.minimumLineSpacing = 14
+            layout.sectionInset = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+            grid.collectionViewLayout = layout
+            grid.dataSource = self
+            grid.isSelectable = false
+            grid.backgroundColors = [.black]
+            grid.register(GameGridItem.self, forItemWithIdentifier: GameGridItem.id)
+            let sc = NSScrollView()
+            sc.documentView = grid
+            sc.hasVerticalScroller = true
+            sc.drawsBackground = true
+            sc.backgroundColor = .black
+            sc.wantsLayer = true
+            sc.layer?.cornerRadius = 8
+            sc.layer?.masksToBounds = true
+            sc.heightAnchor.constraint(greaterThanOrEqualToConstant: 300).isActive = true
+            sc.isHidden = true
+            return sc
+        }
+        let leftGridScroll = makeGrid(leftGrid), rightGridScroll = makeGrid(rightGrid)
+        listScrolls = [leftScroll, rightScroll]; gridScrolls = [leftGridScroll, rightGridScroll]
         func heading(_ t: String) -> NSTextField { let l = NSTextField(labelWithString: t); l.font = appFont(14); return l }
         // Both columns start with a 26 pt bar: the left one's title, and over the right list the device menu, centered (it names the device whose games the list shows)
         let leftHead = NSView(), rightHead = NSView()
@@ -401,6 +513,12 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         leftTitle.onClick = { [weak self] n in
             if Settings.roms.isEmpty || n >= 2 { self?.chooseRoms() }
         }
+        for (count, isLeft) in [(leftCount, true), (rightCount, false)] {
+            count.font = appFont(12)
+            count.textColor = brandOrange
+            count.toolTip = "Double-click: select all games in this list, or none if all are selected"
+            count.onClick = { [weak self] n in if n >= 2 { self?.selectAll(left: isLeft) } }
+        }
         for (bar, item, centered) in [(leftHead, leftTitle as NSView, true), (rightHead, deviceMenus as NSView, true)] {
             item.translatesAutoresizingMaskIntoConstraints = false
             bar.addSubview(item)
@@ -409,28 +527,47 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             if centered { item.centerXAnchor.constraint(equalTo: bar.centerXAnchor).isActive = true; item.leadingAnchor.constraint(greaterThanOrEqualTo: bar.leadingAnchor).isActive = true; item.trailingAnchor.constraint(lessThanOrEqualTo: bar.trailingAnchor).isActive = true }
             else { item.leadingAnchor.constraint(equalTo: bar.leadingAnchor).isActive = true }
         }
-        let leftCol = NSStackView(views: [leftHead, leftScroll])
-        let rightCol = NSStackView(views: [rightHead, rightScroll])
+        // "N selected" centered under each list (double-click it: select all, or none when all are selected)
+        var countBars: [NSView] = []
+        for count in [leftCount, rightCount] {
+            let bar = NSView()
+            count.translatesAutoresizingMaskIntoConstraints = false
+            bar.addSubview(count)
+            NSLayoutConstraint.activate([
+                bar.heightAnchor.constraint(equalToConstant: 36),
+                count.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
+                count.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            ])
+            countBars.append(bar)
+        }
+        let leftCol = NSStackView(views: [leftHead, leftScroll, leftGridScroll, countBars[0]])
+        let rightCol = NSStackView(views: [rightHead, rightScroll, rightGridScroll, countBars[1]])
+        countBars[0].widthAnchor.constraint(equalTo: leftCol.widthAnchor).isActive = true
+        countBars[1].widthAnchor.constraint(equalTo: rightCol.widthAnchor).isActive = true
         leftHead.widthAnchor.constraint(equalTo: leftCol.widthAnchor).isActive = true
         rightHead.widthAnchor.constraint(equalTo: rightCol.widthAnchor).isActive = true
         for c in [leftCol, rightCol] { c.orientation = .vertical; c.alignment = .leading; c.spacing = 6 }
         leftScroll.widthAnchor.constraint(equalTo: leftCol.widthAnchor).isActive = true
         rightScroll.widthAnchor.constraint(equalTo: rightCol.widthAnchor).isActive = true
-        // The two lists with the Sync button in the gap between them
-        let middle = NSView()
-        syncButton.translatesAutoresizingMaskIntoConstraints = false
-        middle.addSubview(syncButton)
-        let tableScroll = NSStackView(views: [leftCol, middle, rightCol])
+        leftGridScroll.widthAnchor.constraint(equalTo: leftCol.widthAnchor).isActive = true
+        rightGridScroll.widthAnchor.constraint(equalTo: rightCol.widthAnchor).isActive = true
+        // The two lists side by side, close together; the Sync button sits centered below them
+        let tableScroll = NSStackView(views: [leftCol, rightCol])
         tableScroll.orientation = .horizontal
-        tableScroll.distribution = .fill
+        tableScroll.distribution = .fillEqually
         tableScroll.alignment = .top
         tableScroll.spacing = 12
+        // The Sync button sits in the row under the lists, centered between the two "Games to ..." counts, right up against the boxes
+        let listsArea = NSView()
+        tableScroll.translatesAutoresizingMaskIntoConstraints = false
+        syncButton.translatesAutoresizingMaskIntoConstraints = false
+        listsArea.addSubview(tableScroll)
+        listsArea.addSubview(syncButton)
         NSLayoutConstraint.activate([
-            middle.widthAnchor.constraint(equalToConstant: 96),
-            middle.heightAnchor.constraint(equalTo: leftCol.heightAnchor),
-            leftCol.widthAnchor.constraint(equalTo: rightCol.widthAnchor),
-            syncButton.centerXAnchor.constraint(equalTo: middle.centerXAnchor),
-            syncButton.centerYAnchor.constraint(equalTo: middle.centerYAnchor),
+            tableScroll.leadingAnchor.constraint(equalTo: listsArea.leadingAnchor), tableScroll.trailingAnchor.constraint(equalTo: listsArea.trailingAnchor),
+            tableScroll.topAnchor.constraint(equalTo: listsArea.topAnchor), tableScroll.bottomAnchor.constraint(equalTo: listsArea.bottomAnchor),
+            syncButton.centerXAnchor.constraint(equalTo: listsArea.centerXAnchor),
+            syncButton.centerYAnchor.constraint(equalTo: countBars[0].centerYAnchor),
         ])
 
         // Pull the left list down past its top (rubber band) far enough and the folder is scanned again
@@ -444,19 +581,26 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
                 if self.running == nil { self.check() }
             } else if over <= 1 { self.pulled = false }
         }
+        leftGridScroll.verticalScrollElasticity = .allowed
+        leftGridScroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: leftGridScroll.contentView, queue: .main) { [weak self, weak leftGridScroll] _ in
+            guard let self = self, let clip = leftGridScroll?.contentView else { return }
+            let over = -(clip.bounds.origin.y + clip.contentInsets.top)
+            if over > 70, !self.pulled { self.pulled = true; if self.running == nil { self.check() } } else if over <= 1 { self.pulled = false }
+        }
+        viewControl.target = self; viewControl.action = #selector(viewChanged)
+        viewControl.selectedSegmentBezelColor = brandOrange
+        viewControl.font = appFont(13)
         syncButton.target = self; syncButton.action = #selector(syncOrStop)
         // A squarish orange button carrying a sync symbol (two arrows chasing each other); it shows a stop square while a sync runs
         syncButton.isBordered = false
         syncButton.title = ""
-        syncButton.imagePosition = .imageOnly
-        syncButton.imageScaling = .scaleProportionallyDown
-        syncButton.contentTintColor = .white
         syncButton.wantsLayer = true
         syncButton.layer?.backgroundColor = brandOrange.cgColor
-        syncButton.layer?.cornerRadius = 12
+        syncButton.layer?.cornerRadius = 8
         syncButton.setButtonType(.momentaryChange)
-        syncButton.widthAnchor.constraint(equalToConstant: 60).isActive = true
-        syncButton.heightAnchor.constraint(equalToConstant: 60).isActive = true
+        syncButton.widthAnchor.constraint(equalToConstant: 96).isActive = true
+        syncButton.heightAnchor.constraint(equalToConstant: 34).isActive = true
         showSyncSymbol(busy: false)
         syncButton.keyEquivalent = "\r"
 
@@ -472,12 +616,12 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         logScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
         log.autoresizingMask = [.width]
 
-        let stack = NSStackView(views: [header, tableScroll, progress, summary])
+        let stack = NSStackView(views: [header, listsArea, progress, summary])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-        for v in [tableScroll, progress, header, summary] { v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32).isActive = true }
+        for v in [listsArea, progress, header, summary] { v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32).isActive = true }
         let root = NSView()
         stack.translatesAutoresizingMaskIntoConstraints = false
         pathsPanel.translatesAutoresizingMaskIntoConstraints = false
@@ -492,13 +636,11 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             pathsPanel.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4), wide,
         ])
         window.contentView = root
-        window.appearance = NSAppearance(named: .darkAqua)   // true black like Nebulos
-        window.backgroundColor = .black
-        root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.black.cgColor
+        window.appearance = NSAppearance(named: .darkAqua)   // the window itself keeps the system's dark grey; only the two game lists are true black (below)
         for t in [table, deviceTable] { t.backgroundColor = .black; t.enclosingScrollView?.backgroundColor = .black; t.enclosingScrollView?.drawsBackground = true }
         log.backgroundColor = .black
         restyle(root)
+        applyView()
         window.makeKeyAndOrderFront(nil)
         updateLabels()
         watchUSB()
@@ -537,19 +679,13 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
 
     /// The Game header of each list says how many games are ticked in it.
     func updateHeaders() {
-        func set(_ t: NSTableView, _ n: Int) {
-            guard let c = t.tableColumns.first(where: { $0.identifier.rawValue == "title" }) else { return }
-            let title = n > 0 ? "Game (\(n) selected)" : "Game"
-            c.headerCell.attributedStringValue = NSAttributedString(string: title, attributes: [.font: appFont(13), .foregroundColor: NSColor.white])
-            t.headerView?.needsDisplay = true
-        }
-        set(table, left.filter { $0.supported && $0.found && isChosen($0) }.count)
-        set(deviceTable, right.filter { $0.supported && !isChosen($0) }.count)
+        func games(_ n: Int, _ what: String) -> String { "\(n) \(n == 1 ? "Game" : "Games") to \(what)" }
+        leftCount.stringValue = games(left.filter { $0.supported && $0.found && isChosen($0) }.count, "Add")
+        rightCount.stringValue = games(right.filter { $0.supported && !isChosen($0) }.count, "Remove")
     }
 
     func showSyncSymbol(busy: Bool) {
-        let cfg = NSImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
-        syncButton.image = NSImage(systemSymbolName: busy ? "stop.fill" : "arrow.triangle.2.circlepath", accessibilityDescription: busy ? "Stop" : "Sync")?.withSymbolConfiguration(cfg)
+        syncButton.busy = busy
         syncButton.toolTip = busy ? "Stop" : "Sync"
     }
 
@@ -580,16 +716,21 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         let t = menu === table.menu ? table : deviceTable
         let rows = t === table ? left : right
         guard t.clickedRow >= 0, t.clickedRow < rows.count else { return }
-        let g = rows[t.clickedRow]
+        infoMenu(for: rows[t.clickedRow]).items.forEach { let it = $0.copy() as! NSMenuItem; menu.addItem(it) }
+    }
+
+    func infoMenu(for g: Game) -> NSMenu {
+        let menu = NSMenu(); menu.autoenablesItems = false
         var lines = [g.title, howText(g)]
         if let n = g.note, g.supported, !n.isEmpty { lines.append(n) }
         if g.size > 0 { lines.append(sizeText(g.size)) }
         for (i, l) in lines.enumerated() {
             let it = NSMenuItem(title: l, action: nil, keyEquivalent: "")
-            it.attributedTitle = NSAttributedString(string: i == 0 ? l.uppercased() : l.uppercased(), attributes: [.font: appFont(i == 0 ? 14 : 12)])
+            it.attributedTitle = NSAttributedString(string: l.uppercased(), attributes: [.font: appFont(i == 0 ? 14 : 12)])
             it.isEnabled = true
             menu.addItem(it)
         }
+        return menu
     }
 
     func howText(_ g: Game) -> String {
@@ -609,14 +750,57 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         left = games.filter { $0.onDevice != true }
         right = games.filter { $0.onDevice == true }
         table.reloadData(); deviceTable.reloadData()
+        leftGrid.reloadData(); rightGrid.reloadData()
+    }
+
+    // MARK: the View setting: List or Box Art
+
+    @objc func viewChanged() {
+        Settings.view = viewControl.selectedSegment == 1 ? "boxart" : "list"
+        applyView()
+    }
+
+    func applyView() {
+        let box = Settings.view == "boxart"
+        viewControl.selectedSegment = box ? 1 : 0
+        listScrolls.forEach { $0.isHidden = box }
+        gridScrolls.forEach { $0.isHidden = !box }
+        reloadTables()
+    }
+
+    /// The small box art for a game, from the program's own boxart folder (nil when there is none: the tile shows the game's name).
+    func boxArt(for g: Game) -> NSImage? {
+        let name = (g.file as NSString).deletingPathExtension
+        if let i = artImages[name] { return i }
+        if artMissing.contains(name) { return nil }
+        if let url = Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "boxart"), let img = NSImage(contentsOf: url) { artImages[name] = img; return img }
+        artMissing.insert(name)
+        return nil
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { collectionView === leftGrid ? left.count : right.count }
+
+    func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
+        let isLeft = collectionView === leftGrid
+        let g = (isLeft ? left : right)[indexPath.item]
+        let item = collectionView.makeItem(withIdentifier: GameGridItem.id, for: indexPath) as! GameGridItem
+        item.configure(g, image: boxArt(for: g), marked: isLeft ? isChosen(g) : (g.supported && !isChosen(g)), minus: !isLeft, selectable: isLeft ? (g.found && g.supported) : g.supported)
+        item.tile.onClick = { [weak self] in self?.toggleGame(g, inLeft: isLeft) }
+        item.tile.menuProvider = { [weak self] in self?.infoMenu(for: g) }
+        return item
     }
 
     @objc func rowClicked(_ t: NSTableView) {
-        guard running == nil, t.clickedRow >= 0 else { return }
+        guard t.clickedRow >= 0 else { return }
         let rows = t === table ? left : right
         guard t.clickedRow < rows.count else { return }
-        let g = rows[t.clickedRow]
-        if t === table {
+        toggleGame(rows[t.clickedRow], inLeft: t === table)
+    }
+
+    /// Ticks or unticks a game (from a row of the list or a tile of the grid).
+    func toggleGame(_ g: Game, inLeft: Bool) {
+        guard running == nil else { return }
+        if inLeft {
             guard g.found && g.supported else { return }
             if adds.contains(g.key) { adds.remove(g.key) } else { adds.insert(g.key) }
         } else {
@@ -642,12 +826,10 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         return v
     }
 
-    /// Double-click the Game column header: tick every game in that list; double-click again with all ticked: untick them all.
-    func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
-        guard NSApp.currentEvent?.clickCount == 2, running == nil else { return }
-        let id = tableColumn.identifier.rawValue
-        guard id == "title" else { return }
-        if tableView === table {
+    /// Double-click a list's "N selected": tick every game in that list; again with all ticked: untick them all.
+    func selectAll(left isLeft: Bool) {
+        guard running == nil else { return }
+        if isLeft {
             let all = left.filter { $0.supported && $0.found }
             let on = !all.allSatisfy { isChosen($0) }
             for g in all { if on { adds.insert(g.key) } else { adds.remove(g.key) } }
@@ -791,11 +973,23 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             if self.devices.isEmpty { self.devicePopup.addItem(withTitle: "no device: plug it in with USB") }
             self.deviceChanged()
             restyle(self.devicePopup); restyle(self.storagePopup)
+            self.styleHeaderPopups()
             done()
         }
     }
 
     /// The two places the big game data can go, with what each has free; the card only when one is in the device.
+    /// The device and storage menus are drawn as plain header text, like the folder path above the other list (an arrow appears only when there is something to choose).
+    func styleHeaderPopups() {
+        for p in [devicePopup, storagePopup] {
+            p.isBordered = false
+            p.font = appFont(14)
+            (p.cell as? NSPopUpButtonCell)?.arrowPosition = p.numberOfItems > 1 ? .arrowAtBottom : .noArrow
+            for it in p.itemArray { it.attributedTitle = NSAttributedString(string: it.title, attributes: [.font: appFont(14), .foregroundColor: NSColor.labelColor]) }
+            p.needsDisplay = true
+        }
+    }
+
     func fillStorage() {
         storagePopup.removeAllItems()
         let free = device?.freeBytes ?? 0
@@ -807,6 +1001,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         } else if Settings.storage == "card" { Settings.storage = "internal" }
         if let i = storagePopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == Settings.storage }) { storagePopup.selectItem(at: i) }
         storagePopup.isHidden = storagePopup.numberOfItems < 2   // nothing to choose between without an SD card
+        styleHeaderPopups()
         updateSummary()
     }
 
@@ -829,7 +1024,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             flag(installedLabel, nil, "", ""); flag(filesLabel, nil, "", ""); freeLabel.stringValue = "-"; freeLabel.textColor = .secondaryLabelColor
             deviceHint.stringValue = "No device: needs adb (Android platform-tools) and USB debugging switched on in the device's developer options."
             deviceHint.isHidden = false
-            pathsButton.title = "Paths !"
+            pathsButton.contentTintColor = brandOrange
             return
         }
         flag(installedLabel, d.installed, "YES", "NO: Install / Sync puts it on the device")
@@ -838,7 +1033,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         let problem = d.installed && !d.allFiles
         deviceHint.stringValue = problem ? "Switch All files access on for Nebulos in the device's settings (Apps > Nebulos > Permissions > All files access)." : ""
         deviceHint.isHidden = !problem
-        pathsButton.title = problem ? "Paths !" : "Paths"   // (a mark on the button when the panel holds something that needs attention)
+        pathsButton.contentTintColor = problem ? brandOrange : .white   // (orange when the panel holds something that needs attention)
         restyle(pathsPanel)
         fillStorage()
     }
