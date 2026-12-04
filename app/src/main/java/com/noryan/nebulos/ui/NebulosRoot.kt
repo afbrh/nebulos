@@ -325,25 +325,23 @@ internal fun seriesOf(title: String): String? = SERIES.firstOrNull { title.start
 
 private val OTHER_M = Regex("^metroid\\W*other\\W*m\\b", RegexOption.IGNORE_CASE)
 
-/** Where a title's series sits in the flat list: A-Z by series, except that Other M (still a Metroid game) comes straight after the Metroid Prime series, by the user's choice. */
-internal fun listPlace(title: String): String = if (OTHER_M.containsMatchIn(title)) "metroid prime~" else (seriesOf(title) ?: title).lowercase()
+/** Where a title's series sits in the flat list: A-Z by series, (Other M sorts last inside Metroid, see categoriesOf). */
+internal fun listPlace(title: String): String = (seriesOf(title) ?: title).lowercase()
 
-/** One flat list ordered A-Z by series (a game outside a series counts by its own title); inside a series, by release ([ReleaseOrder]). */
-private val BY_SERIES_THEN_RELEASE = compareBy<com.noryan.nebulos.data.GameEntity>(
-    { listPlace(it.title) },
-    { g -> seriesOf(g.title)?.let { ReleaseOrder.rank(it, g.title) } ?: 0 },
-    { it.title.lowercase() },
-    { if (it.system == "WIIU" || it.system == "SWITCH2") 1 else 0 },   // two files of one name (Twilight Princess, Ocarina of Time): the original, then the remake
-)
-
-/** Series first, in this order, when the library has them; every other game comes after, in [BY_SERIES_THEN_RELEASE] order. */
+/** Series first, in this order, when the library has them; every other game comes after. */
 private val PINNED_SERIES = listOf("The Legend of Zelda", "Metroid", "Metroid Prime", "Super Mario", PS2_HEADING)
 
 /** The whole library as one raw list (no tabs): Zelda, Metroid, Metroid Prime, Mario, PS2, then the rest; each series in release order. Full titles. */
 private fun categoriesOf(games: List<com.noryan.nebulos.data.GameEntity>): List<Category> {
     fun rank(g: com.noryan.nebulos.data.GameEntity) = PINNED_SERIES.indexOf(headingOf(g)).let { if (it < 0) PINNED_SERIES.size else it }
-    val sorted = games.sortedWith(compareBy<com.noryan.nebulos.data.GameEntity>({ rank(it) }).then(BY_SERIES_THEN_RELEASE))
-    return listOf(Category("All Games", sorted.asReversed().map { ListRow(it, false) }))
+    // The series groups run in reverse of the order above (the list is shown from the bottom group up); inside a series, oldest release first.
+    val sorted = games.sortedWith(
+        compareByDescending<com.noryan.nebulos.data.GameEntity> { rank(it) }.thenByDescending { listPlace(it.title) }
+            .thenBy { if (OTHER_M.containsMatchIn(it.title)) 1 else 0 }      // Other M: below the other Metroid games
+            .thenBy { g -> seriesOf(g.title)?.let { ReleaseOrder.rank(it, g.title) } ?: 0 }
+            .thenBy { it.title.lowercase() }
+            .thenBy { if (it.system == "WIIU" || it.system == "SWITCH2") 1 else 0 })
+    return listOf(Category("All Games", sorted.map { ListRow(it, false) }))
 }
 
 /** The game list: the whole library ([collectionId] == null) or one collection's games. Same rows; A / tap opens the launch panel. */

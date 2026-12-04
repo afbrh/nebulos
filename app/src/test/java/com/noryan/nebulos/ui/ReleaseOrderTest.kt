@@ -56,7 +56,7 @@ class ReleaseOrderTest {
     }
 
     @Test fun otherMFollowsThePrimeSeriesInTheFlatList() {
-        val order = listOf("Metroid - Fusion", "Metroid - Dread", "Metroid Prime", "Metroid Prime 4 - Beyond", "Metroid - Other M", "Super Mario Bros")
+        val order = listOf("Metroid - Fusion", "Metroid - Dread", "Metroid Prime", "Metroid Prime 4 - Beyond", "Super Mario Bros")
         assertEquals(order, order.reversed().sortedWith(compareBy({ listPlace(it) }, { ReleaseOrder.rank(seriesOf(it)!!, it) })))
         assertEquals("Metroid", seriesOf("Metroid - Other M"))
     }

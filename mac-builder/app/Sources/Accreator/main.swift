@@ -37,6 +37,61 @@ struct Game: Decodable {
     let onDevice: Bool?
 }
 
+// MARK: - the order Nebulos shows its games in (kept in step with ui/NebulosRoot.kt and ui/ReleaseOrder.kt)
+
+enum NebulosOrder {
+    static let series: [(String, String)] = [("metroid prime", "Metroid Prime"), ("metroid - prime", "Metroid Prime"), ("metroid", "Metroid"),
+        ("the legend of zelda", "The Legend of Zelda"), ("super mario", "Super Mario"), ("sly ", "Sly Cooper"), ("jak ", "Jak and Daxter"),
+        ("ratchet ", "Ratchet & Clank"), ("pokemon", "Pokemon"), ("pokémon", "Pokemon"), ("dark cloud", "Dark Cloud"), ("god of war", "God of War")]
+    static let pinned = ["The Legend of Zelda", "Metroid", "Metroid Prime", "Super Mario", "PS2"]
+    static let ps2Cores: Set<String> = ["jak", "darkcloud", "darkchronicle", "ico", "sotc"]
+    static let release: [String: [String]] = [
+        "Metroid": ["=metroid", "zero mission", "metroid - ii", "samus returns", "super metroid", "fusion", "other m", "dread"],
+        "Metroid Prime": ["prime", "echoes", "prime 2", "hunters", "prime 3", "corruption", "trilogy", "federation force", "prime 4"],
+        "The Legend of Zelda": ["=the legend of zelda", "zelda ii", "adventure of link", "a link to the past", "awakening dx", "awakening", "ocarina of time", "ocarina of time 3d", "mask",
+            "mask 3d", "oracle of seasons", "oracle of ages", "four swords", "wind waker", "wind waker hd", "four swords adventures", "minish cap",
+            "twilight princess", "twilight princess hd", "phantom hourglass", "spirit tracks", "skyward sword", "a link between worlds",
+            "triforce heroes", "breath of the wild", "tears of the kingdom", "echoes of wisdom"],
+        "Super Mario": ["=super mario bros", "super mario bros 2", "super mario bros 3", "super mario land", "super mario world", "super mario land 2",
+            "super mario all-stars", "super mario world 2", "super mario 64", "super mario sunshine", "super mario bros new", "super mario galaxy",
+            "super mario bros wii", "super mario galaxy 2", "super mario 3d land", "super mario bros new 2", "super mario bros u deluxe",
+            "super mario 3d world", "super mario odyssey", "super mario bros wonder"],
+        "Sly Cooper": ["thievius", "sly 2", "sly 3"],
+        "Jak and Daxter": ["jak and daxter", "jak ii", "jak 3", "jak x"],
+        "Ratchet & Clank": ["=ratchet & clank", "going commando", "up your arsenal", "deadlocked"],
+        "Pokemon": ["- red version", "- firered", "- silver version", "- ruby version", "- emerald", "- brilliant diamond"],
+        "Dark Cloud": ["=dark cloud", "dark cloud 2"],
+        "God of War": ["=god of war", "god of war ii"],
+    ]
+
+    static func seriesOf(_ title: String) -> String? { series.first { title.lowercased().hasPrefix($0.0) }?.1 }
+    static func isOtherM(_ title: String) -> Bool { title.range(of: "^metroid\\W*other\\W*m\\b", options: [.regularExpression, .caseInsensitive]) != nil }
+    static func rank(_ series: String, _ title: String) -> Int {
+        guard let keys = release[series] else { return Int.max }
+        let t = title.lowercased().replacingOccurrences(of: "é", with: "e").trimmingCharacters(in: .whitespaces)
+        var best = -1, bestLen = -1
+        for (i, k) in keys.enumerated() {
+            let exact = k.hasPrefix("=")
+            let hit = exact ? t == String(k.dropFirst()) : t.contains(k)
+            let len = exact ? Int.max : k.count
+            if hit && len > bestLen { best = i; bestLen = len }
+        }
+        return best < 0 ? Int.max : best
+    }
+    /// true when `a` comes before `b` in Nebulos's list.
+    static func before(_ a: Game, _ b: Game) -> Bool {
+        func heading(_ g: Game) -> String? { ps2Cores.contains(g.core ?? "") ? "PS2" : seriesOf(g.title) }
+        func pin(_ g: Game) -> Int { pinned.firstIndex(of: heading(g) ?? "") ?? pinned.count }
+        func place(_ g: Game) -> String { (seriesOf(g.title) ?? g.title).lowercased() }
+        func rel(_ g: Game) -> Int { seriesOf(g.title).map { rank($0, g.title) } ?? 0 }
+        if pin(a) != pin(b) { return pin(a) > pin(b) }
+        if place(a) != place(b) { return place(a) > place(b) }
+        if isOtherM(a.title) != isOtherM(b.title) { return !isOtherM(a.title) }
+        if rel(a) != rel(b) { return rel(a) < rel(b) }
+        return a.title.lowercased() < b.title.lowercased()
+    }
+}
+
 struct Device: Decodable {
     let serial, model: String
     let installed, allFiles: Bool
@@ -868,6 +923,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         games.sort { a, b in
             if a.supported != b.supported { return a.supported }
+            if sortKey == "title" { return sortAscending ? NebulosOrder.before(a, b) : NebulosOrder.before(b, a) }
             switch sortKey {
             case "size": if a.size != b.size { return sortAscending ? a.size < b.size : a.size > b.size }
             case "send":
