@@ -17,6 +17,7 @@ def project(work, apk):
         return proj
     shutil.rmtree(proj, ignore_errors=True)
     proj.mkdir(parents=True)
+    got = 0
     with zipfile.ZipFile(apk) as z:
         for info in z.infolist():
             if info.filename.startswith("assets/jak/") and not info.is_dir():
@@ -24,6 +25,12 @@ def project(work, apk):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 with z.open(info) as src, open(dest, "wb") as out:
                     shutil.copyfileobj(src, out, 1 << 20)
+                got += 1
+    if not got:        # the app no longer carries them: the same files are staged in core-jak/gamelib/jak (core-jak/native/build.sh --assets-only)
+        gl = Path(__file__).resolve().parent.parent / "core-jak/gamelib/jak"
+        if not (gl / "decompiler").is_dir():
+            raise SystemExit(f"error: the Jak support files are not in the app and not in {gl}: run core-jak/native/build.sh --assets-only")
+        shutil.copytree(gl, proj, dirs_exist_ok=True)
     stamp.write_text(want)
     return proj
 

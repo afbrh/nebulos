@@ -335,11 +335,16 @@ def cmd_sync(a):
         save_state(st)
         update_list()          # one game at a time: this one is on the device and in its list before the next one starts
 
+    # the games already on the device are reported at once, so the app can mark them before the long jobs start
+    already = {r["key"] for r in jobs + rom_rows if fresh(r)}
+    for r in jobs + rom_rows:
+        if r["key"] in already:
+            out(f"@@job {r['key']} skipped already copied")
+
     for r in jobs:
         n += 1
         out(f"@@progress {n - 1} {total}")
-        if fresh(r):
-            out(f"@@job {r['key']} skipped already copied")
+        if r["key"] in already:
             continue
         out(f"@@job {r['key']} start")
         marker.update(r["title"], n)
@@ -376,8 +381,7 @@ def cmd_sync(a):
         for r in rom_rows:
             n += 1
             out(f"@@progress {n - 1} {total}")
-            if fresh(r):
-                out(f"@@job {r['key']} skipped already copied")
+            if r["key"] in already:
                 continue
             out(f"@@job {r['key']} start")
             marker.update(r["title"], n)
