@@ -63,6 +63,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     /** Saved selected tab (0 = GAMES or a collection id); UI resolves it through [CollectionRules.resolveTab]. */
     val selectedTab = MutableStateFlow(prefs.selectedTab)
+    /** "list" or "boxart" (Settings > VIEW). */
+    val viewMode = MutableStateFlow(prefs.viewMode)
+    fun setViewMode(m: String) { prefs.viewMode = m; viewMode.value = m }
     /** The Settings screen replaces the games area while true. */
     val settingsOpen = MutableStateFlow(false)
     /** Shoulder-button presses for the game list's category tabs: (direction -1/+1, press count). The count keeps repeated presses distinct. */

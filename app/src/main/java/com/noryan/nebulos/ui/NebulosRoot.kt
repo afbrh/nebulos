@@ -62,6 +62,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.noryan.nebulos.data.BoxArt
 
 fun systemLabel(s: System): String = when (s) {
     System.NES -> "NES"; System.SNES -> "SNES"; System.N64 -> "N64"; System.GB -> "GameBoy"; System.GBC -> "GameBoy Color"
@@ -311,7 +322,7 @@ private fun categoriesOf(games: List<com.noryan.nebulos.data.GameEntity>): List<
 }
 
 /** The game list: the whole library ([collectionId] == null) or one collection's games. Same rows; A / tap opens the launch panel. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun GameList(vm: MainViewModel, collectionId: Long?) {
     val catStep by vm.catStep.collectAsStateWithLifecycle()
@@ -358,6 +369,23 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
         }
         return
     }
+    // The View setting: the same games as names in a list, or as box art in a grid. The launch panel and the options then open in a sheet over the grid.
+    val boxMode = vm.viewMode.collectAsStateWithLifecycle().value == "boxart"
+    val tileFocus = remember { HashMap<Long, FocusRequester>() }
+    var lastTile by remember { mutableStateOf<Long?>(null) }
+    var focusedTitle by remember { mutableStateOf<String?>(null) }
+    val sheetOpen = launchFor != null || expanded != null
+    LaunchedEffect(sheetOpen) {
+        if (!sheetOpen && boxMode) lastTile?.let { id -> kotlinx.coroutines.delay(60); runCatching { tileFocus[id]?.requestFocus() } }
+    }
+    fun openGame(g: GameEntity) {
+        lastTile = g.id
+        addOpen = null; coreOpen = null
+        if (launchFor == g.id) launchFor = null
+        else if (vm.coreFor(g) == null) { launchFor = null; expanded = null; vm.launch(ctx, g) }
+        else { expanded = null; launchResume = vm.hasSaveState(ctx, g); launchFor = g.id }
+    }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
     if (cats.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         cats.forEach { c ->
@@ -368,6 +396,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     // Pull the list down (touch) to reload the game list; the spinner shows while the scan runs.
     PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.rescan() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
+    if (boxMode) BoxArtGrid(rows, tick, launching, tileFocus, focusedTitle, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) else
     LazyColumn(Modifier.fillMaxSize()) {
         if (launching) item { Text("PREPARING ROM...", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
         if (collectionId != null && games.isEmpty()) item(key = "empty") {
@@ -395,58 +424,121 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
                     tint = null,
                     onClick = open
                 )
-                if (launchFor == g.id) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
-                        // One row, left to right: RESUME (only with a save state), START, OPTIONS.
-                        Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 10.dp, end = 16.dp).widthIn(max = 600.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // The first button is the one that continues: RESUME with a save state, else START.
-                            if (launchResume) OptionButton("RESUME", Modifier.weight(1f).focusRequester(launchFocus)) { launchFor = null; vm.launch(ctx, g) }
-                            OptionButton("START", Modifier.weight(1f).then(if (launchResume) Modifier else Modifier.focusRequester(launchFocus))) { launchFor = null; vm.launch(ctx, g, fresh = launchResume) }
-                            OptionButton("OPTIONS", Modifier.weight(1f)) { launchFor = null; expanded = g.id }
-                        }
-                    }
-                }
-                if (expanded == g.id) {
-                    val cands = sys?.let { CoreRouter.candidatesFor(it, g.gameId, title = g.title) }.orEmpty()
-                    val auto = sys?.let { CoreRouter.autoChoice(it, g.title, gameId = g.gameId) }
-                    val chosen = CoreRouter.resolveOverride(g.coreOverride, cands)
-                    val autoLabel = "AUTO" + (auto?.displayName?.let { " ($it)" } ?: "")
-                    // A narrow, centered stack of in-game-menu-style buttons under the game's name.
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
-                        Column(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 10.dp).widthIn(max = 296.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (collectionId != null)
-                                OptionButton("REMOVE FROM COLLECTION", Modifier.focusRequester(optFocus)) { vm.setMember(collectionId, g.id, false); expanded = null }
-                            if (cols.isNotEmpty()) {
-                                OptionButton("ADD TO COLLECTION", if (collectionId == null) Modifier.focusRequester(optFocus) else Modifier, selected = addOpen == g.id) { addOpen = if (addOpen == g.id) null else g.id }
-                                if (addOpen == g.id) SubMenu {
-                                    cols.forEach { c ->
-                                        val inIt = g.id in members[c.id].orEmpty()
-                                        OptionButton((if (inIt) "[X] " else "[ ] ") + CollectionRules.tabLabel(c.name), selected = inIt, small = true, flat = true) { vm.setMember(c.id, g.id, !inIt) }
-                                    }
-                                }
-                            }
-                            // One CORE field. Closed: a single button. Open: the same box grows, with the current choice as its header
-                            // and every other core that can run this game listed under it.
-                            val current = "CORE: " + (chosen?.displayName ?: autoLabel)
-                            if (coreOpen != g.id) {
-                                OptionButton(current, if (collectionId == null && cols.isEmpty()) Modifier.focusRequester(optFocus) else Modifier) { coreOpen = g.id }
-                            } else ExpandBox(
-                                header = { OptionButton(current, selected = true, flat = true) { coreOpen = null } },
-                            ) {
-                                // Everything except what the header already shows (AUTO resolves to [auto], so it is not listed again).
-                                val others = cands.filter { it.id != chosen?.id && (chosen != null || it.id != auto?.id) }
-                                if (chosen != null) OptionButton(autoLabel, small = true, flat = true) { vm.setGameCore(g, null); coreOpen = null }
-                                others.forEach { c -> OptionButton(c.displayName, small = true, flat = true) { vm.setGameCore(g, c.id); coreOpen = null } }
-                                if (chosen == null && others.isEmpty()) Text("NO OTHER CORES FOR THIS SYSTEM", Modifier.padding(8.dp).fillMaxWidth(),
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                            }
-                        }
-                    }
-                }
+                if (launchFor == g.id) LaunchPanel(launchResume, launchFocus,
+                    onResume = { launchFor = null; vm.launch(ctx, g) }, onStart = { launchFor = null; vm.launch(ctx, g, fresh = launchResume) }, onOptions = { launchFor = null; expanded = g.id })
+                if (expanded == g.id) OptionsPanel(vm, g, collectionId, cols, members, addOpen, coreOpen, optFocus, { addOpen = it }, { coreOpen = it }, { expanded = null })
             }
         }
     }
     }
+    }
+    // Box Art: the launch panel / options of the opened game, in a sheet at the bottom of the grid (focus stays inside it; B closes it).
+    if (boxMode && sheetOpen) {
+        val sg = games.firstOrNull { it.id == (launchFor ?: expanded) }
+        if (sg != null) Box(Modifier.fillMaxSize().background(Color(0xB3000000)).pointerInput(Unit) { detectTapGestures { launchFor = null; expanded = null; addOpen = null; coreOpen = null } }, contentAlignment = Alignment.BottomCenter) {
+            Column(Modifier.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup().fillMaxWidth().background(Color.Black)
+                .border(androidx.compose.foundation.BorderStroke(2.dp, Color(0xFF8A3A28))).pointerInput(Unit) { detectTapGestures { } }.padding(vertical = 8.dp)) {
+                Text(sg.title.uppercase(), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, maxLines = 2, textAlign = TextAlign.Center)
+                if (launchFor == sg.id) LaunchPanel(launchResume, launchFocus,
+                    onResume = { launchFor = null; vm.launch(ctx, sg) }, onStart = { launchFor = null; vm.launch(ctx, sg, fresh = launchResume) }, onOptions = { launchFor = null; expanded = sg.id })
+                if (expanded == sg.id) OptionsPanel(vm, sg, collectionId, cols, members, addOpen, coreOpen, optFocus, { addOpen = it }, { coreOpen = it }, { expanded = null })
+            }
+        }
+    }
+    }
+}
+
+/** RESUME (only with a save state) / START / OPTIONS, in one row: the launch panel of a game (under its line in the list, or in the Box Art sheet). */
+@Composable
+private fun LaunchPanel(resume: Boolean, launchFocus: FocusRequester, onResume: () -> Unit, onStart: () -> Unit, onOptions: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
+        Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 10.dp, end = 16.dp).widthIn(max = 600.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The first button is the one that continues: RESUME with a save state, else START.
+            if (resume) OptionButton("RESUME", Modifier.weight(1f).focusRequester(launchFocus), onClick = onResume)
+            OptionButton("START", Modifier.weight(1f).then(if (resume) Modifier else Modifier.focusRequester(launchFocus)), onClick = onStart)
+            OptionButton("OPTIONS", Modifier.weight(1f), onClick = onOptions)
+        }
+    }
+}
+
+/** A game's OPTIONS: remove from / add to a collection, and which core runs it. A narrow stack of in-game-menu-style buttons. */
+@Composable
+private fun OptionsPanel(
+    vm: MainViewModel, g: GameEntity, collectionId: Long?, cols: List<com.noryan.nebulos.data.CollectionEntity>, members: Map<Long, Set<Long>>,
+    addOpen: Long?, coreOpen: Long?, optFocus: FocusRequester, setAddOpen: (Long?) -> Unit, setCoreOpen: (Long?) -> Unit, close: () -> Unit,
+) {
+    val sys = sysOf(g)
+    val cands = sys?.let { CoreRouter.candidatesFor(it, g.gameId, title = g.title) }.orEmpty()
+    val auto = sys?.let { CoreRouter.autoChoice(it, g.title, gameId = g.gameId) }
+    val chosen = CoreRouter.resolveOverride(g.coreOverride, cands)
+    val autoLabel = "AUTO" + (auto?.displayName?.let { " ($it)" } ?: "")
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
+        Column(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 10.dp).widthIn(max = 296.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (collectionId != null)
+                OptionButton("REMOVE FROM COLLECTION", Modifier.focusRequester(optFocus)) { vm.setMember(collectionId, g.id, false); close() }
+            if (cols.isNotEmpty()) {
+                OptionButton("ADD TO COLLECTION", if (collectionId == null) Modifier.focusRequester(optFocus) else Modifier, selected = addOpen == g.id) { setAddOpen(if (addOpen == g.id) null else g.id) }
+                if (addOpen == g.id) SubMenu {
+                    cols.forEach { c ->
+                        val inIt = g.id in members[c.id].orEmpty()
+                        OptionButton((if (inIt) "[X] " else "[ ] ") + CollectionRules.tabLabel(c.name), selected = inIt, small = true, flat = true) { vm.setMember(c.id, g.id, !inIt) }
+                    }
+                }
+            }
+            // One CORE field. Closed: a single button. Open: the same box grows, with the current choice as its header
+            // and every other core that can run this game listed under it.
+            val current = "CORE: " + (chosen?.displayName ?: autoLabel)
+            if (coreOpen != g.id) {
+                OptionButton(current, if (collectionId == null && cols.isEmpty()) Modifier.focusRequester(optFocus) else Modifier) { setCoreOpen(g.id) }
+            } else ExpandBox(
+                header = { OptionButton(current, selected = true, flat = true) { setCoreOpen(null) } },
+            ) {
+                // Everything except what the header already shows (AUTO resolves to [auto], so it is not listed again).
+                val others = cands.filter { it.id != chosen?.id && (chosen != null || it.id != auto?.id) }
+                if (chosen != null) OptionButton(autoLabel, small = true, flat = true) { vm.setGameCore(g, null); setCoreOpen(null) }
+                others.forEach { c -> OptionButton(c.displayName, small = true, flat = true) { vm.setGameCore(g, c.id); setCoreOpen(null) } }
+                if (chosen == null && others.isEmpty()) Text("NO OTHER CORES FOR THIS SYSTEM", Modifier.padding(8.dp).fillMaxWidth(),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/** The Box Art view: the games as covers, four across, evenly spaced; the focused game's name under the grid. */
+@Composable
+private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (launching) item(span = { GridItemSpan(maxLineSpan) }) { Text("PREPARING ROM...", Modifier.padding(4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
+            gridItems(rows, key = { it.g.id }) { row ->
+                val g = row.g
+                val art = remember(g.id, tick) { BoxArt.load(ctx, g) }
+                CoverTile(g, art, Modifier.focusRequester(tileFocus.getOrPut(g.id) { FocusRequester() }), { onFocused(g) }, { onOpen(g) })
+            }
+        }
+        Text(focusedTitle?.uppercase().orEmpty(), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, textAlign = TextAlign.Center)
+    }
+}
+
+/** One cover of the Box Art grid (2:3). Controller focus shows as an orange border; A / tap opens the game's launch sheet. No art: the game's name on the tile. */
+@Composable
+private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    LaunchedEffect(focused) { if (focused) onFocused() }
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(shape).background(Color(0xFF212121))
+            .border(androidx.compose.foundation.BorderStroke(if (focused) 3.dp else 1.dp, if (focused) Color(0xFFFF6B4A) else Color(0xFF2A2A31)), shape)
+            .onPreviewKeyEvent { e -> if (e.key == Key.ButtonA) { if (e.type == KeyEventType.KeyUp) onOpen(); true } else false }
+            .clickable(interactionSource = src, indication = null, onClick = onOpen),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (art != null) Image(art, g.title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        else Text(g.title, Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, maxLines = 6)
     }
 }
 
@@ -503,6 +595,14 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
         item {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppIconRow(apps) { launchApp(ctx, it) } }
+        }
+        item {
+            val mode by vm.viewMode.collectAsStateWithLifecycle()
+            SettingRow("VIEW", if (mode == "boxart") "BOX ART" else "LIST", open == "view", { toggle("view") }) {
+                FocusLine("LIST", marked = mode != "boxart") { vm.setViewMode("list"); open = null }
+                FocusLine("BOX ART", marked = mode == "boxart") { vm.setViewMode("boxart"); open = null }
+                Note("Box Art shows each game as its cover, four across. The covers come from the Nebulos Mac builder (Accreator): they are copied to this device when it syncs. A game with no cover shows its name.")
+            }
         }
         item {
             val saveName = if (saveWarning != null) "APP STORAGE (WARNING)" else saveInfo?.path?.let(::friendlyPath) ?: "NOT SET UP YET"

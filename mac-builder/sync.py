@@ -230,6 +230,17 @@ def ensure_app(serial, apk):
     adb(serial, "shell", "am", "start", "-n", f"{PACKAGE}/com.noryan.nebulos.MainActivity")
 
 
+def push_boxart(serial, src):
+    """The small box art (Accreator's boxart folder) goes onto the device, into the app's files: Nebulos's Box Art view reads it from there."""
+    if not src or not Path(src).is_dir():
+        return
+    dest = f"/storage/emulated/0/Android/data/{PACKAGE}/files/boxart"
+    out("== box art ==")
+    adb(serial, "shell", "mkdir", "-p", dest)
+    code, text, err = adb(serial, "push", f"{src}/.", dest)
+    out("  " + (text.splitlines()[-1] if text else err or "copied"))
+
+
 def cmd_sync(a):
     ensure_app(a.serial or "", a.apk)
     allrows = plan(a.roms, a.keys)
@@ -371,8 +382,10 @@ def cmd_sync(a):
     for r in skipped_manual:
         out(f"note: {r['title']} is listed, but its data is not made by this app yet; it stays as it is on the device")
     if failed:
+        push_boxart(serial, a.boxart)       # (the games that did finish still get their art)
         out("not finished: " + ", ".join(failed))
         sys.exit(1)
+    push_boxart(serial, a.boxart)
     out("everything is on the device")
 
 
@@ -404,7 +417,7 @@ def main():
     s = sub.add_parser("list"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_list)
     s = sub.add_parser("sync")
     s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--apk", required=True); s.add_argument("--serial")
-    s.add_argument("--force", action="store_true"); s.add_argument("--redo", help="comma-separated keys to copy again"); s.add_argument("--only"); s.set_defaults(f=cmd_sync)
+    s.add_argument("--boxart", help="folder with the small box art to copy to the device"); s.add_argument("--force", action="store_true"); s.add_argument("--redo", help="comma-separated keys to copy again"); s.add_argument("--only"); s.set_defaults(f=cmd_sync)
     for sp in sub.choices.values():
         sp.add_argument("--storage", choices=["auto", "card", "internal"], default="auto")
     a = p.parse_args()

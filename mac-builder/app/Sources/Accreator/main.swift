@@ -281,10 +281,26 @@ final class GameTile: NSView {
     override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
 }
 
+/// Always four covers across, shoulder to shoulder with the same gap everywhere: the covers grow and shrink with the list's width.
+final class FourWideLayout: NSCollectionViewFlowLayout {
+    static let gap: CGFloat = 10
+    override func prepare() {
+        let w = collectionView?.bounds.width ?? 480
+        let g = FourWideLayout.gap
+        let tileW = max(40, floor((w - 5 * g) / 4))
+        itemSize = NSSize(width: tileW, height: floor(tileW * 1.5))
+        minimumInteritemSpacing = g
+        minimumLineSpacing = g
+        let side = max(g, floor((w - 4 * tileW - 3 * g) / 2))   // what is left over is split evenly left and right
+        sectionInset = NSEdgeInsets(top: g, left: side, bottom: g, right: side)
+        super.prepare()
+    }
+    override func shouldInvalidateLayout(forBoundsChange newBounds: NSRect) -> Bool { newBounds.width != collectionView?.bounds.width }
+}
+
 final class GameGridItem: NSCollectionViewItem {
     static let id = NSUserInterfaceItemIdentifier("GameGridItem")
-    static let artSize = NSSize(width: 124, height: 168)
-    let tile = GameTile(), art = NSImageView(), caption = NSTextField(wrappingLabelWithString: ""), box = TickBox()
+    let tile = GameTile(), art = NSImageView(), caption = NSTextField(wrappingLabelWithString: ""), box = TickBox(), boxBack = NSView()
 
     override func loadView() {
         view = tile
@@ -297,14 +313,20 @@ final class GameGridItem: NSCollectionViewItem {
         caption.alignment = .center
         caption.font = appFont(11)
         caption.textColor = .white
-        for v in [art, caption, box] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
-        tile.addSubview(art); tile.addSubview(caption); tile.addSubview(box)
+        // the check box sits INSIDE the cover, in its lower right corner, on a dark rounded backing so it shows on any art
+        boxBack.wantsLayer = true
+        boxBack.layer?.backgroundColor = NSColor(white: 0, alpha: 0.6).cgColor
+        boxBack.layer?.cornerRadius = 5
+        for v in [art, caption, boxBack, box] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        tile.addSubview(art); tile.addSubview(caption); tile.addSubview(boxBack); tile.addSubview(box)
         NSLayoutConstraint.activate([
-            art.topAnchor.constraint(equalTo: tile.topAnchor), art.leadingAnchor.constraint(equalTo: tile.leadingAnchor), art.trailingAnchor.constraint(equalTo: tile.trailingAnchor),
-            art.heightAnchor.constraint(equalToConstant: GameGridItem.artSize.height),
+            art.topAnchor.constraint(equalTo: tile.topAnchor), art.bottomAnchor.constraint(equalTo: tile.bottomAnchor),
+            art.leadingAnchor.constraint(equalTo: tile.leadingAnchor), art.trailingAnchor.constraint(equalTo: tile.trailingAnchor),
             caption.centerYAnchor.constraint(equalTo: art.centerYAnchor), caption.leadingAnchor.constraint(equalTo: art.leadingAnchor, constant: 6), caption.trailingAnchor.constraint(equalTo: art.trailingAnchor, constant: -6),
-            box.topAnchor.constraint(equalTo: art.bottomAnchor, constant: 6), box.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
+            box.trailingAnchor.constraint(equalTo: tile.trailingAnchor, constant: -8), box.bottomAnchor.constraint(equalTo: tile.bottomAnchor, constant: -8),
             box.widthAnchor.constraint(equalToConstant: 16), box.heightAnchor.constraint(equalToConstant: 16),
+            boxBack.centerXAnchor.constraint(equalTo: box.centerXAnchor), boxBack.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+            boxBack.widthAnchor.constraint(equalToConstant: 24), boxBack.heightAnchor.constraint(equalToConstant: 24),
         ])
     }
 
@@ -314,7 +336,7 @@ final class GameGridItem: NSCollectionViewItem {
         caption.isHidden = image != nil
         caption.stringValue = g.title
         art.toolTip = g.title
-        box.marked = marked; box.minus = minus; box.isHidden = !selectable
+        box.marked = marked; box.minus = minus; box.isHidden = !selectable; boxBack.isHidden = !selectable
         tile.alphaValue = g.supported ? 1 : 0.4
     }
 }
@@ -479,12 +501,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         let leftScroll = setup(table, [("title", "Game", 520)])
         let rightScroll = setup(deviceTable, [("title", "Game", 520)])
         func makeGrid(_ grid: NSCollectionView) -> NSScrollView {
-            let layout = NSCollectionViewFlowLayout()
-            layout.itemSize = NSSize(width: GameGridItem.artSize.width, height: GameGridItem.artSize.height + 28)
-            layout.minimumInteritemSpacing = 14
-            layout.minimumLineSpacing = 14
-            layout.sectionInset = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
-            grid.collectionViewLayout = layout
+            grid.collectionViewLayout = FourWideLayout()
             grid.dataSource = self
             grid.isSelectable = false
             grid.backgroundColors = [.black]
@@ -1096,6 +1113,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         var args = ["sync", "--roms", Settings.roms, "--apk", Settings.apkPath, "--serial", serial, "--only", chosen.map { $0.key }.joined(separator: ",")]
         if !Settings.keys.isEmpty { args += ["--keys", Settings.keys] }
         args += ["--storage", Settings.storage]
+        if let art = Bundle.main.url(forResource: "boxart", withExtension: nil)?.path { args += ["--boxart", art] }   // the small box art goes to the device too (Nebulos's Box Art view)
         progress.doubleValue = 0
         games.forEach { if isChosen($0) { status[$0.key] = "waiting" } else if $0.onDevice == true && $0.supported { status[$0.key] = "waiting to be removed" } }
         reloadTables()
