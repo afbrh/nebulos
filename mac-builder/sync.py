@@ -250,7 +250,7 @@ def cmd_sync(a):
     # the order: the big prepared ones first, then one call for the private copies
     jobs = [r for r in rows if r["how"] in ("switch", "mp4", "jak", "extra")]
     rom_rows = [r for r in rows if r["how"] == "rom"]
-    total = len(jobs) + (1 if rom_rows else 0) + 1
+    total = len(jobs) + len(rom_rows) + 1
     n = 0
     failed = []
     jak_support = []
@@ -263,12 +263,22 @@ def cmd_sync(a):
             ok = k.get("lib") == prep_extra.engine_id(lk)
         return ok
 
+    def update_list(final=False):
+        """The device's game list, rewritten from what is on the device now: after every finished game, so a sync that is stopped halfway
+        still leaves the games that are complete listed (and playable)."""
+        files = WORK / "library-files.json"
+        listed = [r for r in selected if r["how"] == "manual" or (r["key"] in mine and r["title"] not in failed)]
+        files.write_text(json.dumps([r["file"] for r in listed]))
+        have = [r["core"] for r in listed if r["how"] in ("switch", "mp4", "jak", "extra", "manual")]
+        return builder(serial, "library", "--roms", roms, "--existing-data", ",".join(sorted(set(have))), "--files-from", files, *([] if final else ["--quiet"]))
+
     def mark(r):
         mine[r["key"]] = dict(size=r["size"], mtime=r["mtime"])
         lk = prep_extra.lib_key(r["core"], r["file"])
         if lk in prep_extra.LIB_CORES:
             mine[r["key"]]["lib"] = prep_extra.engine_id(lk)
         save_state(st)
+        update_list()          # one game at a time: this one is on the device and in its list before the next one starts
 
     for r in jobs:
         n += 1
@@ -307,33 +317,29 @@ def cmd_sync(a):
             mark(r)
             out(f"@@job {k} done")
     if rom_rows:
-        n += 1
-        out(f"@@progress {n - 1} {total}")
-        todo = [r for r in rom_rows if not fresh(r)]
-        for r in todo:
-            out(f"@@job {r['key']} start")
-        if todo:
-            out("== games the app reads itself (a private copy on the device) ==")
-            bad = builder(serial, "romcopy", "--roms", roms, *sorted({r["core"] for r in todo}))
-            for r in todo:
-                row_bad = bad
-                lk = prep_extra.lib_key(r["core"], r["file"])
-                if lk in prep_extra.LIBRARIES and not bad:
-                    out(f"== {r['title']}: its game library, built from your copy ==")
-                    for step in (["extra-prepare", "--roms", roms, lk], ["extra-push", lk]):
-                        if builder(serial, *step, env_extra={"NEBULOS_LABEL": r["title"]}):
-                            row_bad = True
-                            break
-                    builder(serial, "extra-clean", lk)
-                if row_bad:
-                    failed.append(r["title"])
-                    out(f"@@job {r['key']} failed")
-                else:
-                    mark(r)
-                    out(f"@@job {r['key']} done")
         for r in rom_rows:
-            if r not in todo:
+            n += 1
+            out(f"@@progress {n - 1} {total}")
+            if fresh(r):
                 out(f"@@job {r['key']} skipped already copied")
+                continue
+            out(f"@@job {r['key']} start")
+            out(f"== {r['title']}: copying its game file ==")
+            row_bad = bool(builder(serial, "romcopy", "--roms", roms, "--file", r["file"], r["core"]))
+            lk = prep_extra.lib_key(r["core"], r["file"])
+            if lk in prep_extra.LIBRARIES and not row_bad:
+                out(f"== {r['title']}: its game library, built from your copy ==")
+                for step in (["extra-prepare", "--roms", roms, lk], ["extra-push", lk]):
+                    if builder(serial, *step, env_extra={"NEBULOS_LABEL": r["title"]}):
+                        row_bad = True
+                        break
+                builder(serial, "extra-clean", lk)
+            if row_bad:
+                failed.append(r["title"])
+                out(f"@@job {r['key']} failed")
+            else:
+                mark(r)
+                out(f"@@job {r['key']} done")
         if any(r["core"] in GAMECODE for r in rom_rows):
             out("== the two 3DS games: libraries built on this Mac ==")
             if builder(serial, "gamecode-push"):
@@ -352,17 +358,14 @@ def cmd_sync(a):
             else:
                 mine.pop(r["key"], None)
                 save_state(st)
+                update_list()
                 out(f"@@job {r['key']} done removed")
     n += 1
     out(f"@@progress {n - 1} {total}")
     out("== game list ==")
-    # the list: the chosen games whose data is on the device (copied now or before), and the chosen ones the builder does not copy
-    listed = [r for r in selected if r["how"] == "manual" or (r["key"] in mine and r["title"] not in failed)]
+    # the list once more at the end: the chosen games whose data is on the device (copied now or before), and the chosen ones the builder does not copy
     save_state(st)
-    files = WORK / "library-files.json"
-    files.write_text(json.dumps([r["file"] for r in listed]))
-    have = [r["core"] for r in listed if r["how"] in ("switch", "mp4", "jak", "extra", "manual")]
-    if builder(serial, "library", "--roms", roms, "--existing-data", ",".join(sorted(set(have))), "--files-from", files):
+    if update_list(final=True):
         failed.append("game list")
     out(f"@@progress {total} {total}")
     for r in skipped_manual:
@@ -373,6 +376,23 @@ def cmd_sync(a):
     out("everything is on the device")
 
 
+def cmd_list(a):
+    """Rewrites the device's game list from what the builder has copied (repair: a sync stopped before it wrote the list)."""
+    serial = a.serial or ""
+    allrows = plan(a.roms, a.keys)
+    mine = state().get(serial, {})
+    code, text, _ = adb(serial, "shell", f"cat /storage/emulated/0/Android/data/{PACKAGE}/files/nebulos-library.json")
+    try:
+        was = {g["file"] for g in json.loads(text)["games"]}
+    except (ValueError, KeyError):
+        was = set()
+    listed = [r for r in allrows if r["found"] and r["supported"] and ((r["key"] in mine and r["how"] != "manual") or (r["how"] == "manual" and r["file"] in was))]
+    files = WORK / "library-files.json"
+    files.write_text(json.dumps([r["file"] for r in listed]))
+    have = [r["core"] for r in listed if r["how"] in ("switch", "mp4", "jak", "extra", "manual")]
+    sys.exit(builder(serial, "library", "--roms", str(VIEW), "--existing-data", ",".join(sorted(set(have))), "--files-from", files))
+
+
 def main():
     global PACKAGE
     p = argparse.ArgumentParser()
@@ -381,6 +401,7 @@ def main():
     sub.add_parser("devices").set_defaults(f=cmd_devices)
     s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_scan)
     s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)
+    s = sub.add_parser("list"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_list)
     s = sub.add_parser("sync")
     s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--apk", required=True); s.add_argument("--serial")
     s.add_argument("--force", action="store_true"); s.add_argument("--redo", help="comma-separated keys to copy again"); s.add_argument("--only"); s.set_defaults(f=cmd_sync)

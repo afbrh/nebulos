@@ -1,4 +1,30 @@
 import AppKit
+import CoreText
+import IOKit
+import IOKit.usb
+
+// MARK: - the font: the same pixel face Nebulos uses (res/font/hylian_pixel.ttf, copied into the program by build_app.sh)
+
+let pixelDescriptor: CTFontDescriptor? = {
+    guard let url = Bundle.main.url(forResource: "hylian_pixel", withExtension: "ttf") else { return nil }
+    CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    return (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first
+}()
+
+func appFont(_ size: CGFloat) -> NSFont {
+    if let d = pixelDescriptor, let f = NSFont(descriptor: d as NSFontDescriptor, size: size) { return f }
+    return .systemFont(ofSize: size)
+}
+
+/// Gives every label, button and menu under `v` the pixel face (keeping the size it already had, or 13).
+func restyle(_ v: NSView) {
+    if let t = v as? NSTextField { t.font = appFont(t.font?.pointSize ?? 13) }
+    else if let b = v as? NSButton { b.font = appFont(13) }
+    else if let p = v as? NSPopUpButton { p.font = appFont(13); p.bezelColor = brandOrange; p.menu?.items.forEach { $0.attributedTitle = NSAttributedString(string: $0.title, attributes: [.font: appFont(13)]) } }
+    else if let tv = v as? NSTableView { tv.tableColumns.forEach { $0.headerCell.font = appFont(13) } }
+    else if let tx = v as? NSTextView { tx.font = appFont(12) }
+    v.subviews.forEach(restyle)
+}
 
 // MARK: - what the Python scripts report
 
@@ -33,6 +59,9 @@ enum Settings {
     /// A Nebulos app file the user picked, used only when none is bundled with this program.
     /// Where the big game data goes: "internal" or "card".
     static var storage: String { get { d.string(forKey: "storage") ?? "internal" } set { d.set(newValue, forKey: "storage") } }
+    /// How long each game took last time (seconds), and how fast copies to the device ran (bytes per second): the sync's time estimate learns from them.
+    static var jobSeconds: [String: Double] { get { d.dictionary(forKey: "jobSeconds") as? [String: Double] ?? [:] } set { d.set(newValue, forKey: "jobSeconds") } }
+    static var copySpeed: Double { get { d.double(forKey: "copySpeed") } set { d.set(newValue, forKey: "copySpeed") } }
     static var apk: String { get { d.string(forKey: "apk") ?? "" } set { d.set(newValue, forKey: "apk") } }
     /// The Nebulos app file to put on the device: the one inside this program, else the one the user picked.
     static var apkPath: String {
@@ -40,6 +69,43 @@ enum Settings {
         return apk
     }
     static var apkBundled: Bool { Bundle.main.url(forResource: "Nebulos", withExtension: "apk") != nil }
+}
+
+// MARK: - the Switch keys: uploaded into the app (a private copy), not pointed at by a path
+
+enum KeysStore {
+    static var stored: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Accreator", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return dir.appendingPathComponent("prod.keys")
+    }
+    static var isInstalled: Bool { FileManager.default.fileExists(atPath: stored.path) }
+
+    /// Copies the chosen file into the app (replacing any earlier upload); the scripts are pointed at the copy.
+    @discardableResult static func upload(_ path: String) -> Bool {
+        let dst = stored
+        if path != dst.path {
+            try? FileManager.default.removeItem(at: dst)
+            do { try FileManager.default.copyItem(atPath: path, toPath: dst.path) } catch { return false }
+        }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dst.path)
+        Settings.keys = dst.path
+        return true
+    }
+
+    /// What is installed: the newest master key (the Switch firmware generation the keys reach) and how many keys.
+    static func summary() -> String? {
+        guard isInstalled, let text = try? String(contentsOf: stored, encoding: .utf8) else { return nil }
+        var newest = -1, count = 0
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let eq = line.firstIndex(of: "=") else { continue }
+            count += 1
+            let name = line[..<eq].trimmingCharacters(in: .whitespaces)
+            if name.hasPrefix("master_key_"), let n = Int(name.dropFirst("master_key_".count), radix: 16), !name.hasPrefix("master_key_source"), n > newest { newest = n }
+        }
+        guard count > 0 else { return "no keys found in this file" }
+        return (newest >= 0 ? "master key \(String(format: "%02X", newest)) · " : "") + "\(count) keys"
+    }
 }
 
 // MARK: - running the scripts
@@ -132,31 +198,82 @@ func sizeText(_ b: Int64) -> String {
     return b >= 1 << 30 ? String(format: "%.1f GB", Double(b) / 1073741824) : String(format: "%.0f MB", max(1, Double(b) / 1048576))
 }
 
+// MARK: - the left list's title is the games folder: click shows its path, double-click chooses another
+
+final class FolderTitle: NSTextField {
+    var onClick: (Int) -> Void = { _ in }
+    override func mouseDown(with event: NSEvent) { onClick(event.clickCount) }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+}
+
+// MARK: - the progress bar, in Nebulos's orange (the system bar cannot be recolored)
+
+final class OrangeBar: NSView {
+    var doubleValue: Double = 0 { didSet { needsDisplay = true } }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 8) }
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds
+        NSColor(white: 1, alpha: 0.12).setFill()
+        NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).fill()
+        let w = max(r.height, r.width * CGFloat(min(1, max(0, doubleValue))))
+        NSColor(srgbRed: 1.0, green: 0x6B / 255.0, blue: 0x4A / 255.0, alpha: 1).setFill()   // BrandOrange 0xFF6B4A
+        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: w, height: r.height), xRadius: r.height / 2, yRadius: r.height / 2).fill()
+    }
+}
+
+// MARK: - a tickable game's row carries a small check box (orange with a white tick when ticked)
+
+final class HighlightRow: NSTableRowView {
+    var marked = false
+    var minus = false   // the right list marks games to take off the device: "-" instead of "+"
+    var boxed = false   // a game that can be ticked gets a small check box at the left
+    override func drawBackground(in dirtyRect: NSRect) {
+        let orange = NSColor(srgbRed: 1.0, green: 0x6B / 255.0, blue: 0x4A / 255.0, alpha: 1)
+        guard boxed else { return }   // (no row highlight: the check box alone shows what is ticked)
+        let box = NSRect(x: 9, y: bounds.midY - 6, width: 12, height: 12)
+        let path = NSBezierPath(roundedRect: box, xRadius: 2, yRadius: 2)
+        if marked {
+            orange.setFill(); path.fill()
+            let sign = NSBezierPath()
+            sign.move(to: NSPoint(x: box.minX + 3, y: box.midY)); sign.line(to: NSPoint(x: box.maxX - 3, y: box.midY))
+            if !minus { sign.move(to: NSPoint(x: box.midX, y: box.minY + 3)); sign.line(to: NSPoint(x: box.midX, y: box.maxY - 3)) }
+            sign.lineWidth = 1.8; sign.lineCapStyle = .round
+            NSColor.white.setStroke(); sign.stroke()
+        } else {
+            NSColor(white: 1, alpha: 0.45).setStroke()
+            path.lineWidth = 1; path.stroke()
+        }
+    }
+}
+
 // MARK: - the window
 
-final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-    let romsLabel = NSTextField(labelWithString: "")
+    let folderTitle = FolderTitle(labelWithString: "")
+    var showingPath = false
     let keysLabel = NSTextField(labelWithString: "")
+    var keysButton: NSButton?
     let apkLabel = NSTextField(labelWithString: "")
     let devicePopup = NSPopUpButton()
     let storagePopup = NSPopUpButton()
-    let deviceInfo = NSTextField(wrappingLabelWithString: "")
+    let installedLabel = NSTextField(labelWithString: "")   // device status, shown in the Paths panel
+    let filesLabel = NSTextField(labelWithString: "")
+    let freeLabel = NSTextField(labelWithString: "")
+    let deviceHint = NSTextField(wrappingLabelWithString: "")
     let table = NSTableView()          // games on the Mac that are not in Nebulos yet
     let deviceTable = NSTableView()    // games in Nebulos on the device
     var left: [Game] = [], right: [Game] = []
     var adds = Set<String>(), removals = Set<String>()
     let log = NSTextView()
-    let progress = NSProgressIndicator()
+    let progress = OrangeBar()
     let summary = NSTextField(wrappingLabelWithString: "")
-    let copyLabel = NSTextField(labelWithString: "")
+    var plan: [(key: String, est: Double)] = [], finished = Set<String>(), currentKey = "", jobStart: Date?, tick: Timer?   // the sync's jobs and their time estimates
+    var syncing = false, currentTitle = "", stepText = "", copyText = ""   // what the bottom text tells while a sync runs
     var sampleTime = Date(), sampleBytes: Int64 = 0, sampleLabel = "", speed = 0.0
     var jobsDone = 0.0, jobsTotal = 1.0
-    let checkButton = NSButton(title: "Scan folder", target: nil, action: nil)
-    let syncButton = NSButton(title: "Install / Sync to device", target: nil, action: nil)
-    let stopButton = NSButton(title: "Stop", target: nil, action: nil)
-    let allBox = NSButton(checkboxWithTitle: "Choose all", target: nil, action: nil)
-    let removeAllBox = NSButton(checkboxWithTitle: "Remove all", target: nil, action: nil)
+    var pulled = false, pullObserver: Any?   // pull-down refresh of the left list
+    let syncButton = NSButton(title: "Sync", target: nil, action: nil)
     var sortKey = "title", sortAscending = true
 
     var games: [Game] = []
@@ -165,6 +282,9 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     var running: Process?
     var stopped = false
     var activity: NSObjectProtocol?
+    let pathsPanel = NSView()
+    var pathsMonitor: Any?
+    let pathsButton = NSButton(title: "Paths", target: nil, action: nil)
 
     var serial: String { devices.indices.contains(devicePopup.indexOfSelectedItem) ? devices[devicePopup.indexOfSelectedItem].serial : "" }
     var device: Device? { devices.indices.contains(devicePopup.indexOfSelectedItem) ? devices[devicePopup.indexOfSelectedItem] : nil }
@@ -177,51 +297,91 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             if FileManager.default.fileExists(atPath: guess) { Settings.apk = guess }
         }
 
-        func pathRow(_ title: String, _ label: NSTextField, _ action: Selector) -> NSStackView {
+        func pathRow(_ title: String, _ label: NSTextField, _ action: Selector, button: String = "Choose...") -> NSStackView {
             let t = NSTextField(labelWithString: title)
             t.widthAnchor.constraint(equalToConstant: 210).isActive = true
             label.lineBreakMode = .byTruncatingMiddle
             label.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            let b = NSButton(title: "Choose...", target: self, action: action)
+            let b = NSButton(title: button, target: self, action: action)
             let row = NSStackView(views: [t, label, b])
             row.spacing = 8
             return row
         }
+        func statusRow(_ title: String, _ value: NSTextField) -> NSStackView {
+            let t = NSTextField(labelWithString: title)
+            t.widthAnchor.constraint(equalToConstant: 210).isActive = true
+            let row = NSStackView(views: [t, value])
+            row.spacing = 8
+            return row
+        }
+        let divider = NSBox(); divider.boxType = .separator
         let rows = NSStackView(views: [
-            pathRow("Games folder (your ROMs)", romsLabel, #selector(chooseRoms)),
-            pathRow("Switch keys (prod.keys)", keysLabel, #selector(chooseKeys)),
-        ] + (Settings.apkBundled ? [] : [pathRow("Nebulos app file (.apk)", apkLabel, #selector(chooseApk))]))
+            pathRow("Switch prod.keys", keysLabel, #selector(chooseKeys), button: "Upload..."),
+        ] + (Settings.apkBundled ? [] : [pathRow("Nebulos app file (.apk)", apkLabel, #selector(chooseApk))]) + [
+            divider,
+            statusRow("Nebulos installed", installedLabel),
+            statusRow("All files access", filesLabel),
+            statusRow("Free in device storage", freeLabel),
+            deviceHint,
+        ])
+        divider.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+        keysButton = rows.arrangedSubviews.compactMap { $0 as? NSStackView }.first { $0.arrangedSubviews.contains(keysLabel) }?.arrangedSubviews.last as? NSButton
+        // keys chosen by an older version by path: take a private copy of them now
+        if !Settings.keys.isEmpty {
+            if Settings.keys != KeysStore.stored.path, FileManager.default.fileExists(atPath: Settings.keys) { KeysStore.upload(Settings.keys) }
+            else if !KeysStore.isInstalled { Settings.keys = "" }
+        } else if KeysStore.isInstalled { Settings.keys = KeysStore.stored.path }
         rows.orientation = .vertical
         rows.alignment = .leading
         rows.spacing = 6
+        // The paths live in a drop-down panel behind a button at the top right, drawn over the window's own content (it never leaves the window)
+        pathsPanel.wantsLayer = true
+        pathsPanel.layer?.backgroundColor = NSColor.black.cgColor
+        pathsPanel.layer?.borderColor = NSColor.separatorColor.cgColor
+        pathsPanel.layer?.borderWidth = 1
+        pathsPanel.layer?.cornerRadius = 10
+        pathsPanel.shadow = { let sh = NSShadow(); sh.shadowBlurRadius = 12; sh.shadowColor = NSColor.black.withAlphaComponent(0.4); sh.shadowOffset = NSSize(width: 0, height: -4); return sh }()
+        pathsPanel.isHidden = true
+        rows.translatesAutoresizingMaskIntoConstraints = false
+        pathsPanel.addSubview(rows)
+        NSLayoutConstraint.activate([
+            rows.leadingAnchor.constraint(equalTo: pathsPanel.leadingAnchor, constant: 16), rows.trailingAnchor.constraint(equalTo: pathsPanel.trailingAnchor, constant: -16),
+            rows.topAnchor.constraint(equalTo: pathsPanel.topAnchor, constant: 16), rows.bottomAnchor.constraint(equalTo: pathsPanel.bottomAnchor, constant: -16),
+        ])
+        pathsButton.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "Paths")
+        pathsButton.imagePosition = .imageLeading
+        pathsButton.bezelStyle = .rounded
+        pathsButton.target = self
+        pathsButton.action = #selector(togglePaths)
+        let header = NSStackView(views: [NSView(), pathsButton])
+        header.spacing = 8
 
-        let devLabel = NSTextField(labelWithString: "Device")
-        devLabel.widthAnchor.constraint(equalToConstant: 210).isActive = true
-        let refresh = NSButton(title: "Refresh", target: self, action: #selector(refreshDevices))
         devicePopup.target = self
         devicePopup.action = #selector(devicePicked)
-        let devRow = NSStackView(views: [devLabel, devicePopup, refresh])
-        devRow.spacing = 8
-        let stoLabel = NSTextField(labelWithString: "Game data goes on")
-        stoLabel.widthAnchor.constraint(equalToConstant: 210).isActive = true
         storagePopup.target = self
         storagePopup.action = #selector(storageChanged)
-        let stoRow = NSStackView(views: [stoLabel, storagePopup])
-        stoRow.spacing = 8
-        deviceInfo.textColor = .secondaryLabelColor
-        deviceInfo.font = .systemFont(ofSize: 12)
+        let deviceMenus = NSStackView(views: [devicePopup, storagePopup])   // device and where its game data goes, side by side
+        deviceMenus.spacing = 8
+        storagePopup.isHidden = true   // (only shown when there is a choice: see fillStorage)
+        deviceHint.textColor = .systemRed
+        deviceHint.font = appFont(12)
+        deviceHint.isHidden = true
 
         func setup(_ t: NSTableView, _ cols: [(String, String, Double)]) -> NSScrollView {
             for (id, title, w) in cols {
                 let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
                 c.title = title
+                c.headerCell.attributedStringValue = NSAttributedString(string: title, attributes: [.font: appFont(13), .foregroundColor: NSColor.white])
                 c.width = w
                 if id == "title" { c.minWidth = 150 }
-                if id != "send" && id != "remove" { c.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: true) }
+                do { c.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: true) }
                 t.addTableColumn(c)
             }
+            t.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
             t.dataSource = self
             t.delegate = self
+            t.target = self
+            t.action = #selector(rowClicked(_:))   // a click on a game ticks it (it is then drawn highlighted)
             t.rowHeight = 20
             let sc = NSScrollView()
             sc.documentView = t
@@ -229,83 +389,211 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             sc.heightAnchor.constraint(greaterThanOrEqualToConstant: 300).isActive = true
             return sc
         }
-        let leftScroll = setup(table, [("send", "Add", 40), ("title", "Game", 260), ("how", "How", 150), ("size", "Size", 65)])
-        let rightScroll = setup(deviceTable, [("remove", "Remove", 56), ("title", "Game", 330), ("size", "Size", 65)])
-        func heading(_ t: String) -> NSTextField { let l = NSTextField(labelWithString: t); l.font = .boldSystemFont(ofSize: 13); return l }
-        let leftCol = NSStackView(views: [heading("On your Mac, not in Nebulos yet"), leftScroll, allBox])
-        let rightCol = NSStackView(views: [heading("In Nebulos on the device"), rightScroll, removeAllBox])
+        for t in [table, deviceTable] { let m = NSMenu(); m.delegate = self; m.autoenablesItems = false; t.menu = m }   // right-click a game: what is known about it
+        let leftScroll = setup(table, [("title", "Game", 330), ("size", "Size", 110)])
+        let rightScroll = setup(deviceTable, [("title", "Game", 330), ("size", "Size", 110)])
+        func heading(_ t: String) -> NSTextField { let l = NSTextField(labelWithString: t); l.font = appFont(14); return l }
+        // Both columns start with a 26 pt bar: the left one's title, and over the right list the device menu, centered (it names the device whose games the list shows)
+        let leftHead = NSView(), rightHead = NSView()
+        let leftTitle = folderTitle
+        leftTitle.font = appFont(14)
+        leftTitle.lineBreakMode = .byTruncatingMiddle
+        leftTitle.toolTip = "Click: show the folder's path. Double-click: choose another folder."
+        leftTitle.onClick = { [weak self] n in
+            guard let self = self else { return }
+            if Settings.roms.isEmpty || n >= 2 { self.showingPath = false; self.chooseRoms() }
+            else { self.showingPath.toggle(); self.updateLabels() }
+        }
+        for (bar, item, centered) in [(leftHead, leftTitle as NSView, true), (rightHead, deviceMenus as NSView, true)] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            bar.addSubview(item)
+            bar.heightAnchor.constraint(equalToConstant: 26).isActive = true
+            item.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true
+            if centered { item.centerXAnchor.constraint(equalTo: bar.centerXAnchor).isActive = true; item.leadingAnchor.constraint(greaterThanOrEqualTo: bar.leadingAnchor).isActive = true; item.trailingAnchor.constraint(lessThanOrEqualTo: bar.trailingAnchor).isActive = true }
+            else { item.leadingAnchor.constraint(equalTo: bar.leadingAnchor).isActive = true }
+        }
+        let leftCol = NSStackView(views: [leftHead, leftScroll])
+        let rightCol = NSStackView(views: [rightHead, rightScroll])
+        leftHead.widthAnchor.constraint(equalTo: leftCol.widthAnchor).isActive = true
+        rightHead.widthAnchor.constraint(equalTo: rightCol.widthAnchor).isActive = true
         for c in [leftCol, rightCol] { c.orientation = .vertical; c.alignment = .leading; c.spacing = 6 }
         leftScroll.widthAnchor.constraint(equalTo: leftCol.widthAnchor).isActive = true
         rightScroll.widthAnchor.constraint(equalTo: rightCol.widthAnchor).isActive = true
-        let tableScroll = NSStackView(views: [leftCol, rightCol])
+        // The two lists with the Sync button in the gap between them
+        let middle = NSView()
+        syncButton.translatesAutoresizingMaskIntoConstraints = false
+        middle.addSubview(syncButton)
+        let tableScroll = NSStackView(views: [leftCol, middle, rightCol])
         tableScroll.orientation = .horizontal
-        tableScroll.distribution = .fillEqually
+        tableScroll.distribution = .fill
         tableScroll.alignment = .top
-        tableScroll.spacing = 16
+        tableScroll.spacing = 12
+        NSLayoutConstraint.activate([
+            middle.widthAnchor.constraint(equalToConstant: 96),
+            middle.heightAnchor.constraint(equalTo: leftCol.heightAnchor),
+            leftCol.widthAnchor.constraint(equalTo: rightCol.widthAnchor),
+            syncButton.centerXAnchor.constraint(equalTo: middle.centerXAnchor),
+            syncButton.centerYAnchor.constraint(equalTo: middle.centerYAnchor),
+        ])
 
-        checkButton.target = self; checkButton.action = #selector(check)
-        syncButton.target = self; syncButton.action = #selector(syncDevice)
-        syncButton.bezelStyle = .rounded
+        // Pull the left list down past its top (rubber band) far enough and the folder is scanned again
+        leftScroll.verticalScrollElasticity = .allowed
+        leftScroll.contentView.postsBoundsChangedNotifications = true
+        pullObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: leftScroll.contentView, queue: .main) { [weak self, weak leftScroll] _ in
+            guard let self = self, let clip = leftScroll?.contentView else { return }
+            let over = -(clip.bounds.origin.y + clip.contentInsets.top)   // how far the list is pulled past its top
+            if over > 70, !self.pulled {
+                self.pulled = true
+                if self.running == nil { self.check() }
+            } else if over <= 1 { self.pulled = false }
+        }
+        syncButton.target = self; syncButton.action = #selector(syncOrStop)
+        // A squarish orange button carrying a sync symbol (two arrows chasing each other); it shows a stop square while a sync runs
+        syncButton.isBordered = false
+        syncButton.title = ""
+        syncButton.imagePosition = .imageOnly
+        syncButton.imageScaling = .scaleProportionallyDown
+        syncButton.contentTintColor = .white
+        syncButton.wantsLayer = true
+        syncButton.layer?.backgroundColor = brandOrange.cgColor
+        syncButton.layer?.cornerRadius = 12
+        syncButton.setButtonType(.momentaryChange)
+        syncButton.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        syncButton.heightAnchor.constraint(equalToConstant: 60).isActive = true
+        showSyncSymbol(busy: false)
         syncButton.keyEquivalent = "\r"
-        stopButton.target = self; stopButton.action = #selector(stop)
-        stopButton.isEnabled = false
-        allBox.target = self; allBox.action = #selector(toggleAll(_:))
-        allBox.allowsMixedState = true
-        removeAllBox.target = self; removeAllBox.action = #selector(toggleRemoveAll(_:))
-        removeAllBox.allowsMixedState = true
-        let buttons = NSStackView(views: [checkButton, syncButton, stopButton])
-        buttons.spacing = 8
 
-        progress.isIndeterminate = false
-        progress.minValue = 0
-        progress.maxValue = 1
-        progress.style = .bar
+        progress.isHidden = true   // only there while something is being copied
         summary.textColor = .secondaryLabelColor
-        copyLabel.textColor = .secondaryLabelColor
-        copyLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        copyLabel.lineBreakMode = .byTruncatingMiddle
+        summary.alignment = .center
 
         log.isEditable = false
-        log.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        log.font = appFont(12)
         let logScroll = NSScrollView()
         logScroll.documentView = log
         logScroll.hasVerticalScroller = true
         logScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
         log.autoresizingMask = [.width]
 
-        let stack = NSStackView(views: [rows, devRow, stoRow, deviceInfo, tableScroll, buttons, progress, copyLabel, summary])
+        let stack = NSStackView(views: [header, tableScroll, progress, summary])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-        for v in [tableScroll, progress, rows, devRow] { v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32).isActive = true }
-        window.contentView = stack
+        for v in [tableScroll, progress, header, summary] { v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32).isActive = true }
+        let root = NSView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        pathsPanel.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(stack)
+        root.addSubview(pathsPanel)   // on top of the stack
+        let wide = pathsPanel.widthAnchor.constraint(equalToConstant: 700); wide.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor), stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: root.topAnchor), stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            pathsPanel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            pathsPanel.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 16),
+            pathsPanel.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4), wide,
+        ])
+        window.contentView = root
+        window.appearance = NSAppearance(named: .darkAqua)   // true black like Nebulos
+        window.backgroundColor = .black
+        root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor.black.cgColor
+        for t in [table, deviceTable] { t.backgroundColor = .black; t.enclosingScrollView?.backgroundColor = .black; t.enclosingScrollView?.drawsBackground = true }
+        log.backgroundColor = .black
+        restyle(root)
         window.makeKeyAndOrderFront(nil)
         updateLabels()
+        watchUSB()
         refreshDevices()   // scans the folder once the device is known (what is on it decides the right-hand list)
+    }
+
+    @objc func togglePaths() {
+        setPaths(pathsPanel.isHidden)
+    }
+
+    func setPaths(_ show: Bool) {
+        pathsPanel.isHidden = !show
+        if let m = pathsMonitor { NSEvent.removeMonitor(m); pathsMonitor = nil }
+        if show {   // a click anywhere outside the panel (and its button) closes it again
+            pathsMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+                guard let self = self, e.window === self.window, let root = self.window.contentView else { return e }
+                let p = root.convert(e.locationInWindow, from: nil)
+                if !self.pathsPanel.frame.contains(p) && !self.pathsButton.convert(self.pathsButton.bounds, to: root).contains(p) { self.setPaths(false) }
+                return e
+            }
+        }
     }
 
     // MARK: labels and state
 
     func updateLabels() {
         func show(_ l: NSTextField, _ v: String, _ none: String) { l.stringValue = v.isEmpty ? none : v; l.textColor = v.isEmpty ? .systemRed : .labelColor }
-        show(romsLabel, Settings.roms, "not chosen")
-        show(keysLabel, Settings.keys, "not chosen (needed for the Switch games)")
+        let name = (Settings.roms as NSString).lastPathComponent
+        folderTitle.stringValue = Settings.roms.isEmpty ? "Choose ROM folder" : (showingPath ? Settings.roms : name)
+        folderTitle.textColor = Settings.roms.isEmpty ? .systemRed : .labelColor
+        if let sum = KeysStore.summary() { keysLabel.stringValue = sum; keysLabel.textColor = .labelColor }
+        else { keysLabel.stringValue = "none uploaded (needed for the Switch games)"; keysLabel.textColor = .systemRed }
+        keysButton?.title = KeysStore.isInstalled ? "Upload different..." : "Upload..."
         show(apkLabel, Settings.apk, "not chosen")
         if Settings.apkBundled { apkLabel.stringValue = "bundled with this program" }
     }
 
+    /// The Game header of each list says how many games are ticked in it.
+    func updateHeaders() {
+        func set(_ t: NSTableView, _ n: Int) {
+            guard let c = t.tableColumns.first(where: { $0.identifier.rawValue == "title" }) else { return }
+            let title = n > 0 ? "Game (\(n) selected)" : "Game"
+            c.headerCell.attributedStringValue = NSAttributedString(string: title, attributes: [.font: appFont(13), .foregroundColor: NSColor.white])
+            t.headerView?.needsDisplay = true
+        }
+        set(table, left.filter { $0.supported && $0.found && isChosen($0) }.count)
+        set(deviceTable, right.filter { $0.supported && !isChosen($0) }.count)
+    }
+
+    func showSyncSymbol(busy: Bool) {
+        let cfg = NSImage.SymbolConfiguration(pointSize: 28, weight: .semibold)
+        syncButton.image = NSImage(systemSymbolName: busy ? "stop.fill" : "arrow.triangle.2.circlepath", accessibilityDescription: busy ? "Stop" : "Sync")?.withSymbolConfiguration(cfg)
+        syncButton.toolTip = busy ? "Stop" : "Sync"
+    }
+
     func setBusy(_ busy: Bool) {
-        [checkButton, syncButton, allBox, removeAllBox].forEach { $0.isEnabled = !busy }
-        stopButton.isEnabled = busy
+        progress.isHidden = !busy
+        syncing = busy
+        tick?.invalidate(); tick = nil
+        if busy {
+            currentTitle = ""; stepText = ""; copyText = ""; currentKey = ""; jobStart = nil; finished = []
+            plan = plannedJobs()
+            refreshSyncText()
+            tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refreshSyncText() }   // (the time left counts down on its own)
+        } else { plan = [] }
+        showSyncSymbol(busy: busy)   // one button: it starts the sync, and while one runs it stops it
         if busy {
             activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .userInitiated], reason: "Copying games to the device")
         } else if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
     }
 
     func append(_ s: String) {
-        log.textStorage?.append(NSAttributedString(string: s + "\n", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.labelColor]))
+        log.textStorage?.append(NSAttributedString(string: s + "\n", attributes: [.font: appFont(12), .foregroundColor: NSColor.labelColor]))
         log.scrollToEndOfDocument(nil)
+    }
+
+    /// Right-click on a game: its name, how it gets onto the device, and its size, as a small menu.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let t = menu === table.menu ? table : deviceTable
+        let rows = t === table ? left : right
+        guard t.clickedRow >= 0, t.clickedRow < rows.count else { return }
+        let g = rows[t.clickedRow]
+        var lines = [g.title, howText(g)]
+        if let n = g.note, g.supported, !n.isEmpty { lines.append(n) }
+        if g.size > 0 { lines.append(sizeText(g.size)) }
+        for (i, l) in lines.enumerated() {
+            let it = NSMenuItem(title: l, action: nil, keyEquivalent: "")
+            it.attributedTitle = NSAttributedString(string: i == 0 ? l.uppercased() : l.uppercased(), attributes: [.font: appFont(i == 0 ? 14 : 12)])
+            it.isEnabled = true
+            menu.addItem(it)
+        }
     }
 
     func howText(_ g: Game) -> String {
@@ -327,43 +615,52 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         table.reloadData(); deviceTable.reloadData()
     }
 
-    @objc func toggleChosen(_ b: NSButton) {
-        let g = games[b.tag]
-        if b.state == .on { adds.insert(g.key) } else { adds.remove(g.key) }
+    @objc func rowClicked(_ t: NSTableView) {
+        guard running == nil, t.clickedRow >= 0 else { return }
+        let rows = t === table ? left : right
+        guard t.clickedRow < rows.count else { return }
+        let g = rows[t.clickedRow]
+        if t === table {
+            guard g.found && g.supported else { return }
+            if adds.contains(g.key) { adds.remove(g.key) } else { adds.insert(g.key) }
+        } else {
+            guard g.supported else { return }
+            if removals.contains(g.key) { removals.remove(g.key) } else { removals.insert(g.key) }
+        }
         status[g.key] = baseStatus(g)
         reloadTables()
         updateSummary()
     }
 
-    @objc func toggleRemove(_ b: NSButton) {
-        let g = games[b.tag]
-        if b.state == .on { removals.insert(g.key) } else { removals.remove(g.key) }
-        status[g.key] = baseStatus(g)
-        reloadTables()
-        updateSummary()
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let rows = tableView === table ? left : right
+        let v = HighlightRow()
+        if row < rows.count {
+            let g = rows[row]
+            v.marked = tableView === table ? isChosen(g) : (g.supported && !isChosen(g))
+            v.boxed = tableView === table ? (g.found && g.supported) : g.supported
+            v.minus = tableView !== table
+        }
+        return v
     }
 
-    @objc func toggleAll(_ b: NSButton) {
-        let on = b.state != .off
-        for g in left where g.supported && g.found { if on { adds.insert(g.key) } else { adds.remove(g.key) } }
+    /// Double-click the Game column header: tick every game in that list; double-click again with all ticked: untick them all.
+    func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
+        guard NSApp.currentEvent?.clickCount == 2, running == nil else { return }
+        let id = tableColumn.identifier.rawValue
+        guard id == "title" else { return }
+        if tableView === table {
+            let all = left.filter { $0.supported && $0.found }
+            let on = !all.allSatisfy { isChosen($0) }
+            for g in all { if on { adds.insert(g.key) } else { adds.remove(g.key) } }
+        } else {
+            let all = right.filter { $0.supported }
+            let on = !all.allSatisfy { !isChosen($0) }
+            for g in all { if on { removals.insert(g.key) } else { removals.remove(g.key) } }
+        }
         refreshStatus(); reloadTables(); updateSummary()
-    }
-
-    @objc func toggleRemoveAll(_ b: NSButton) {
-        let on = b.state != .off
-        for g in right where g.supported { if on { removals.insert(g.key) } else { removals.remove(g.key) } }
-        refreshStatus(); reloadTables(); updateSummary()
-    }
-
-    func updateAllBox() {
-        let a = left.filter { $0.supported && $0.found }
-        let n = a.filter { isChosen($0) }.count
-        allBox.isEnabled = !a.isEmpty && running == nil
-        allBox.state = n == 0 ? .off : n == a.count ? .on : .mixed
-        let r = right.filter { $0.supported }
-        let m = r.filter { !isChosen($0) }.count
-        removeAllBox.isEnabled = !r.isEmpty && running == nil
-        removeAllBox.state = m == 0 ? .off : m == r.count ? .on : .mixed
     }
 
     func applySort() {
@@ -405,23 +702,25 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     func refreshStatus() { games.forEach { status[$0.key] = baseStatus($0) } }
 
     func updateSummary() {
-        updateAllBox()
+        updateHeaders()
+        guard !syncing else { return }
         let supported = games.filter { $0.supported }
         let chosen = supported.filter { isChosen($0) }
         let add = chosen.filter { $0.onDevice != true }
         let remove = supported.filter { !isChosen($0) && $0.onDevice == true }
         let total = add.reduce(Int64(0)) { $0 + $1.size }
-        var parts = ["\(chosen.count) of \(supported.count) chosen"]
-        if !add.isEmpty { parts.append("\(add.count) to add (\(sizeText(total)))") }
-        if !remove.isEmpty { parts.append("\(remove.count) to remove") }
-        summary.stringValue = games.isEmpty ? "" : parts.joined(separator: "  ·  ")
+        var parts: [String] = []   // (only the space left after the sync: the counts are no longer shown)
+        summary.stringValue = ""
         summary.textColor = .secondaryLabelColor
         if storageFree > 0 && total > 0 {
             let removed = remove.reduce(Int64(0)) { $0 + $1.size }
             let need = total, have = storageFree + removed
-            if need > have { summary.stringValue += "  ·  Not enough space (need \(sizeText(need)), \(sizeText(have)) free)"; summary.textColor = .systemRed }
-            else { summary.stringValue += "  ·  \(sizeText(have - need)) left after" }
+            if need > have { parts.append("Not enough space (need \(sizeText(need)), \(sizeText(have)) free)"); summary.textColor = .systemRed }
+            else { parts.append("\(sizeText(have - need)) left after") }
         }
+        let eta = plannedJobs().reduce(0) { $0 + $1.est }
+        if eta > 0 { parts.append("takes about \(durationText(eta + 10))") }
+        summary.stringValue = games.isEmpty ? "" : parts.joined(separator: "  ·  ")
     }
 
     // MARK: choices
@@ -436,10 +735,54 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     @objc func chooseRoms() { pick(files: false, message: "Choose the folder that holds your game files") { Settings.roms = $0; self.updateLabels(); self.check() } }
-    @objc func chooseKeys() { pick(files: true, message: "Choose your prod.keys (dumped from your own Switch)") { Settings.keys = $0; self.updateLabels() } }
+    @objc func chooseKeys() {
+        pick(files: true, message: "Choose your prod.keys (dumped from your own Switch): a copy is kept inside this program") { path in
+            if KeysStore.upload(path) { self.updateLabels(); if !Settings.roms.isEmpty { self.check() } }
+            else { self.alert("Could not copy the keys", "The file could not be read.") }
+        }
+    }
     @objc func chooseApk() { pick(files: true, message: "Choose the Nebulos app file (.apk)") { Settings.apk = $0; self.updateLabels() } }
 
     // MARK: device
+
+    // MARK: the device list follows the USB port: anything plugged in or pulled out makes the Mac tell us
+
+    var usbPending: DispatchWorkItem?
+
+    func watchUSB() {
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        IONotificationPortSetDispatchQueue(port, DispatchQueue.main)
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        let callback: IOServiceMatchingCallback = { refcon, iterator in
+            var armed = false
+            while case let o = IOIteratorNext(iterator), o != 0 { IOObjectRelease(o); armed = true }
+            _ = armed
+            if let r = refcon { Unmanaged<Controller>.fromOpaque(r).takeUnretainedValue().usbChanged() }
+        }
+        for kind in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            var it: io_iterator_t = 0
+            guard IOServiceAddMatchingNotification(port, kind, IOServiceMatching("IOUSBHostDevice"), callback, me, &it) == KERN_SUCCESS else { continue }
+            while case let o = IOIteratorNext(it), o != 0 { IOObjectRelease(o) }   // (arms the notification; the devices already there are not news)
+        }
+    }
+
+    func usbChanged() {
+        usbPending?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.autoRefresh(retry: true) }
+        usbPending = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: w)   // (adb needs a moment to notice a new device; several events come in a burst)
+    }
+
+    func autoRefresh(retry: Bool) {
+        guard running == nil else { return }
+        let before = devices.map { $0.serial }, selected = serial
+        loadDevices(then: {
+            if let i = self.devices.firstIndex(where: { $0.serial == selected }) { self.devicePopup.selectItem(at: i); self.deviceChanged() }
+            let changed = self.devices.map { $0.serial } != before || self.serial != selected
+            if changed { if !Settings.roms.isEmpty { self.check() } }
+            else if retry { DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { self.autoRefresh(retry: false) } }   // (adb can be a few seconds behind the port)
+        })
+    }
 
     @objc func refreshDevices() { loadDevices(then: { if !Settings.roms.isEmpty { self.check() } }) }
 
@@ -447,9 +790,11 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         capture(["devices"]) { code, text in
             self.devices = (try? JSONDecoder().decode([Device].self, from: Data(text.utf8))) ?? []
             self.devicePopup.removeAllItems()
-            self.devices.forEach { self.devicePopup.addItem(withTitle: "\($0.model) (\($0.serial))") }
-            if self.devices.isEmpty { self.devicePopup.addItem(withTitle: "no device found: connect it with USB and allow debugging") }
+            let models = self.devices.map { $0.model }
+            self.devices.forEach { d in self.devicePopup.addItem(withTitle: models.filter { $0 == d.model }.count > 1 ? "\(d.model) (\(d.serial))" : d.model) }   // (the serial only tells two of the same model apart)
+            if self.devices.isEmpty { self.devicePopup.addItem(withTitle: "no device: plug it in with USB") }
             self.deviceChanged()
+            restyle(self.devicePopup); restyle(self.storagePopup)
             done()
         }
     }
@@ -458,13 +803,14 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     func fillStorage() {
         storagePopup.removeAllItems()
         let free = device?.freeBytes ?? 0
-        storagePopup.addItem(withTitle: "Internal storage" + (free > 0 ? " (\(sizeText(free)) free)" : ""))
+        storagePopup.addItem(withTitle: "Internal" + (free > 0 ? " (\(sizeText(free)) free)" : ""))
         storagePopup.lastItem?.representedObject = "internal"
         if device?.card == true {
             storagePopup.addItem(withTitle: "SD card (\(sizeText(device?.cardFreeBytes ?? 0)) free)")
             storagePopup.lastItem?.representedObject = "card"
         } else if Settings.storage == "card" { Settings.storage = "internal" }
         if let i = storagePopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == Settings.storage }) { storagePopup.selectItem(at: i) }
+        storagePopup.isHidden = storagePopup.numberOfItems < 2   // nothing to choose between without an SD card
         updateSummary()
     }
 
@@ -478,11 +824,26 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     @objc func devicePicked() { deviceChanged(); if !Settings.roms.isEmpty { check() } }
 
     @objc func deviceChanged() {
-        guard let d = device else { deviceInfo.stringValue = "Needs adb (Android platform-tools) and USB debugging switched on in the device's developer options."; return }
-        var t = d.installed ? "Nebulos is installed." : "Nebulos is not installed yet: Install / Sync puts it on the device."
-        if d.installed { t += d.allFiles ? " All files access is on." : " All files access is OFF: switch it on for Nebulos in the device's settings (Apps > Nebulos > Permissions > All files access)." }
-        t += " \(sizeText(d.freeBytes)) free in the device's own storage."
-        deviceInfo.stringValue = t
+        func flag(_ l: NSTextField, _ on: Bool?, _ yes: String, _ no: String) {
+            guard let on = on else { l.stringValue = "-"; l.textColor = .secondaryLabelColor; return }
+            l.stringValue = on ? yes : no
+            l.textColor = on ? .systemGreen : .systemRed
+        }
+        guard let d = device else {
+            flag(installedLabel, nil, "", ""); flag(filesLabel, nil, "", ""); freeLabel.stringValue = "-"; freeLabel.textColor = .secondaryLabelColor
+            deviceHint.stringValue = "No device: needs adb (Android platform-tools) and USB debugging switched on in the device's developer options."
+            deviceHint.isHidden = false
+            pathsButton.title = "Paths !"
+            return
+        }
+        flag(installedLabel, d.installed, "YES", "NO: Install / Sync puts it on the device")
+        flag(filesLabel, d.installed ? d.allFiles : nil, "ON", "OFF")
+        freeLabel.stringValue = sizeText(d.freeBytes); freeLabel.textColor = .labelColor
+        let problem = d.installed && !d.allFiles
+        deviceHint.stringValue = problem ? "Switch All files access on for Nebulos in the device's settings (Apps > Nebulos > Permissions > All files access)." : ""
+        deviceHint.isHidden = !problem
+        pathsButton.title = problem ? "Paths !" : "Paths"   // (a mark on the button when the panel holds something that needs attention)
+        restyle(pathsPanel)
         fillStorage()
     }
 
@@ -509,7 +870,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         setBusy(true)
         append("---- \(title) ----")
         running = stream(args, line: { l in
-            if l.hasPrefix("@@") { onLine(l) } else { self.append(l) }
+            if l.hasPrefix("@@") { onLine(l) } else { self.append(l); self.noteStep(l) }
         }, finished: { code in
             self.running = nil
             self.setBusy(false)
@@ -526,7 +887,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 
     @objc func syncDevice() {
         guard !Settings.roms.isEmpty else { chooseRoms(); return }
-        guard device != nil else { alert("No device", "Connect the device with USB and press Refresh."); return }
+        guard device != nil else { alert("No device", "Plug the device in with USB (and allow debugging on it): the list updates by itself."); return }
         guard !Settings.apkPath.isEmpty else { chooseApk(); return }
         let chosen = games.filter { isChosen($0) }
         let remove = games.filter { $0.supported && !isChosen($0) && $0.onDevice == true }
@@ -550,6 +911,12 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         begin(args, title: "Installing Nebulos and syncing the games", onLine: { l in
             let p = l.split(separator: " ", maxSplits: 3).map(String.init)
             if p.count >= 3, p[0] == "@@job" {
+                if p[2] == "start" { self.currentKey = p[1]; self.jobStart = Date() }
+                else {
+                    if p[2] == "done", !(p.count > 3 && p[3] == "removed"), let st = self.jobStart, self.currentKey == p[1] { var t = Settings.jobSeconds; t[p[1]] = Date().timeIntervalSince(st); Settings.jobSeconds = t }
+                    self.finished.insert(p[1])
+                }
+                if p[2] == "start" { self.currentTitle = self.games.first { $0.key == p[1] }?.title ?? ""; self.stepText = ""; self.copyText = ""; self.refreshSyncText() }
                 let text: [String: String] = ["start": "working...", "done": "done", "skipped": "already on the device", "failed": "FAILED"]
                 self.status[p[1]] = p.count > 3 && p[3] == "removed" ? "removed" : (text[p[2]] ?? p[2])
                 self.reloadTables()
@@ -559,7 +926,57 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             } else if p.count >= 3, p[0] == "@@copy", let done = Int64(p[1]), let total = Int64(p[2]), total > 0 {
                 self.showCopy(done: done, total: total, label: p.count > 3 ? p[3] : "")
             }
-        }, after: { _ in self.copyLabel.stringValue = ""; self.adds = []; self.removals = []; self.check() })
+        }, after: { _ in self.currentTitle = ""; self.stepText = ""; self.copyText = ""; self.summary.stringValue = ""; self.adds = []; self.removals = []; self.check() })
+    }
+
+    /// While a sync runs the text at the bottom says how it is going: the game being worked on (n of m), the step, and the copy's size, speed and time left.
+    /// A rough time for one game: what it took last time, else its size at the copy speed seen so far plus the build step the game needs.
+    func estimateSeconds(_ g: Game) -> Double {
+        if let t = Settings.jobSeconds[g.key] { return t }
+        let speed = Settings.copySpeed > 0 ? Settings.copySpeed : 30 * 1_048_576
+        let copy = Double(g.size) / speed
+        switch g.how {
+        case "switch", "mp4", "jak", "extra": return copy + 150
+        default: return copy + 20
+        }
+    }
+
+    func plannedJobs() -> [(key: String, est: Double)] {
+        let adds = games.filter { isChosen($0) && $0.onDevice != true }.map { (key: $0.key, est: estimateSeconds($0)) }
+        let removes = games.filter { $0.supported && !isChosen($0) && $0.onDevice == true }.map { (key: $0.key, est: 20.0) }
+        return adds + removes
+    }
+
+    func durationText(_ s: Double) -> String {
+        if s < 90 { return "\(max(1, Int(s.rounded()))) s" }
+        let m = Int((s / 60).rounded())
+        return m < 90 ? "\(m) min" : "\(m / 60) h \(m % 60) min"
+    }
+
+    func remainingSeconds() -> Double {
+        var rem = 10.0
+        for j in plan where !finished.contains(j.key) {
+            if j.key == currentKey, let st = jobStart { rem += max(j.est - Date().timeIntervalSince(st), j.est * 0.1) } else { rem += j.est }
+        }
+        return rem
+    }
+
+    func refreshSyncText() {
+        guard syncing else { return }
+        var head = currentTitle.isEmpty ? "Starting..." : "\(currentTitle)  (\(min(Int(jobsDone) + 1, Int(jobsTotal))) of \(Int(jobsTotal)))"
+        if !plan.isEmpty { head += " · about \(durationText(remainingSeconds())) left" }
+        let detail = [stepText, copyText].filter { !$0.isEmpty }.joined(separator: " · ")
+        summary.stringValue = detail.isEmpty ? head : head + "\n" + detail
+        summary.textColor = .secondaryLabelColor
+    }
+
+    /// The newest plain output line says which step the sync is on ("== name ==" lines are headings).
+    func noteStep(_ l: String) {
+        var t = l.trimmingCharacters(in: .whitespaces)
+        guard syncing, !t.isEmpty else { return }
+        if t.hasPrefix("=="), t.hasSuffix("==") { t = String(t.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces); copyText = "" }
+        stepText = t.count > 80 ? String(t.prefix(79)) + "…" : t
+        refreshSyncText()
     }
 
     /// One progress line from a copy: the bar, the speed (smoothed over the last samples) and the time left.
@@ -573,13 +990,17 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         }
         let frac = Double(done) / Double(total)
         progress.doubleValue = min(1, (jobsDone + frac) / jobsTotal)
-        var t = "\(label) (\(Int(jobsDone) + 1) of \(Int(jobsTotal))): \(sizeText(done)) of \(sizeText(total))"
+        var t = "\(sizeText(done)) of \(sizeText(total))"
         if speed > 0 {
             let left = Double(total - done) / speed
-            t += String(format: "   %.1f MB/s   %@ left", speed / 1048576, left >= 90 ? "\(Int(left / 60 + 0.5)) min" : "\(Int(left)) s")
+            t += String(format: " · %.1f MB/s · %@ left", speed / 1048576, left >= 90 ? "\(Int(left / 60 + 0.5)) min" : "\(Int(left)) s")
         }
-        copyLabel.stringValue = t
+        if done == total, speed > 0 { Settings.copySpeed = Settings.copySpeed > 0 ? Settings.copySpeed * 0.5 + speed * 0.5 : speed }
+        copyText = t
+        refreshSyncText()
     }
+
+    @objc func syncOrStop() { if running != nil { stop() } else { syncDevice() } }
 
     @objc func stop() {
         guard let p = running else { return }
@@ -602,26 +1023,27 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let g = tableView === table ? left[row] : right[row]
         let id = tableColumn?.identifier.rawValue ?? ""
-        if id == "send" || id == "remove" {
-            let b = NSButton(checkboxWithTitle: "", target: self, action: id == "send" ? #selector(toggleChosen(_:)) : #selector(toggleRemove(_:)))
-            b.tag = games.firstIndex { $0.key == g.key } ?? 0
-            b.state = (id == "send" ? isChosen(g) : !isChosen(g)) ? .on : .off
-            b.isEnabled = g.found && g.supported && running == nil
-            return b
-        }
         let cell = NSTextField(labelWithString: "")
+        cell.font = appFont(13)
         cell.lineBreakMode = .byTruncatingTail
         let st = status[g.key] ?? ""
         switch id {
         case "title": cell.stringValue = g.title
-        case "how": cell.stringValue = howText(g)
         case "size": cell.stringValue = sizeText(g.size)
         default:
             cell.stringValue = st
             cell.textColor = ["done", "already on the device", "on the device"].contains(st) ? .systemGreen : st == "FAILED" ? .systemRed : .labelColor
         }
         if !g.supported { cell.textColor = .tertiaryLabelColor }
-        return cell
+        // every cell sits in a wrapper, centered on the row (the Game cell with room at the left for the check box)
+        let wrap = NSView()
+        cell.translatesAutoresizingMaskIntoConstraints = false
+        wrap.addSubview(cell)
+        NSLayoutConstraint.activate([
+            cell.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: id == "title" ? 22 : 0), cell.trailingAnchor.constraint(equalTo: wrap.trailingAnchor),
+            cell.centerYAnchor.constraint(equalTo: wrap.centerYAnchor),
+        ])
+        return wrap
     }
 }
 
@@ -648,6 +1070,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
     }
 }
+
+// Nebulos's orange (#FF6B4A) for everything the system would draw in its blue accent: checkmarks, menu arrows, selection, the default button
+UserDefaults.standard.set(1, forKey: "AppleAccentColor")                                 // (system orange, the closest the system has)
+UserDefaults.standard.set("1.000000 0.419608 0.290196 Other", forKey: "AppleHighlightColor")   // selection highlight: exactly the Nebulos orange
+let brandOrange = NSColor(srgbRed: 1.0, green: 0x6B / 255.0, blue: 0x4A / 255.0, alpha: 1)
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

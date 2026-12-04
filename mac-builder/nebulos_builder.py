@@ -390,6 +390,8 @@ def cmd_romcopy(a):
     internal, card = folders(a.serial)
     no_game_running(a.serial)
     todo = hidden_copies(a.roms, a.cores)
+    if a.file:
+        todo = [(n, c) for n, c in todo if n == a.file]       # one game only (the sync copies them one at a time)
     make_folders(a.serial, hidden_dir(internal, card), [""])
     for name, core in todo:
         src = Path(a.roms) / name
@@ -429,9 +431,10 @@ def cmd_library(a):
     listing = WORK / "nebulos-library.json"
     listing.write_text(json.dumps({"version": 1, "saves": saves, "games": entries}, indent=1))
     adb(a.serial, "push", listing, f"{internal}/nebulos-library.json", capture=True)
-    log(f"game list written: {len(entries)} games ({sum(1 for e in entries if e.get('prepared'))} from prepared data, {sum(1 for e in entries if not e.get('prepared'))} with a private copy)")
-    for e in entries:
-        log(f"  {e['core']:12} {e['title']}")
+    if not a.quiet:
+        log(f"game list written: {len(entries)} games ({sum(1 for e in entries if e.get('prepared'))} from prepared data, {sum(1 for e in entries if not e.get('prepared'))} with a private copy)")
+        for e in entries:
+            log(f"  {e['core']:12} {e['title']}")
 
 
 MP4_ID, MP4_FILE = "010019A01E2F2000", "Metroid Prime 4 - Beyond.xci"
@@ -782,8 +785,8 @@ def main():
     s = sub.add_parser("install"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("push"); s.add_argument("games", nargs="*", choices=[[], *GAMES]); s.set_defaults(f=cmd_push)
     s = sub.add_parser("compare"); s.add_argument("reference"); s.set_defaults(f=cmd_compare)
-    s = sub.add_parser("library"); s.add_argument("--roms", required=True); s.add_argument("--existing-data", help="cores whose prepared data is already on the device"); s.add_argument("--files-from", help="JSON list of game file names: list only these"); s.set_defaults(f=cmd_library)
-    s = sub.add_parser("romcopy"); s.add_argument("--roms", required=True); s.add_argument("cores", nargs="*"); s.set_defaults(f=cmd_romcopy)
+    s = sub.add_parser("library"); s.add_argument("--roms", required=True); s.add_argument("--existing-data", help="cores whose prepared data is already on the device"); s.add_argument("--files-from", help="JSON list of game file names: list only these"); s.add_argument("--quiet", action="store_true"); s.set_defaults(f=cmd_library)
+    s = sub.add_parser("romcopy"); s.add_argument("--roms", required=True); s.add_argument("--file", help="copy only this game file"); s.add_argument("cores", nargs="*"); s.set_defaults(f=cmd_romcopy)
     s = sub.add_parser("switch-prepare"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_prepare)
     s = sub.add_parser("switch-compare"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_compare)
     s = sub.add_parser("switch-push"); s.add_argument("--internal-only", action="store_true", help="the SD card part is already there and identical"); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_switch_push)
