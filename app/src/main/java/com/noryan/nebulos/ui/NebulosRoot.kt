@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -132,6 +133,7 @@ fun NebulosRoot(vm: MainViewModel) {
                 else -> MainScreen(vm, pickSave = { savePicker.launch(null) })
             }
             LaunchProgressScreen(vm)
+            SyncSplash(vm)
         }
     }
 }
@@ -155,6 +157,29 @@ private fun LaunchProgressScreen(vm: MainViewModel) {
                 cur.steps.dropLast(1).forEach { Text("OK  $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
             }
             Text(coloredKeyHint("B CANCEL"), Modifier.padding(top = 26.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Shown while Accreator is syncing this device: blocks everything so nobody touches or unplugs it. */
+@Composable
+private fun SyncSplash(vm: MainViewModel) {
+    val info by vm.syncInfo.collectAsStateWithLifecycle()
+    val cur = info ?: return
+    BackHandler { }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).focusRequester(focus).focusable()
+        .onPreviewKeyEvent { true }.pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxWidth(0.8f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("SYNCING", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text("DON'T TOUCH OR UNPLUG YOUR NOVA", Modifier.padding(top = 6.dp, bottom = 24.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Box(Modifier.fillMaxWidth().height(22.dp).border(2.dp, androidx.compose.ui.graphics.Color(0xFF2A2A31)).padding(3.dp)) {
+                val f = if (cur.total > 0) (cur.n - 1).coerceAtLeast(0).toFloat() / cur.total else 0f
+                Box(Modifier.fillMaxHeight().fillMaxWidth(f.coerceIn(0f, 1f)).background(androidx.compose.ui.graphics.Color(0xFFFF6B4A)))
+            }
+            if (cur.game.isNotEmpty()) Text(cur.game.uppercase(), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
+            if (cur.total > 0) Text("GAME ${cur.n.coerceAtLeast(1)} OF ${cur.total}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -461,6 +486,28 @@ private fun LaunchPanel(resume: Boolean, launchFocus: FocusRequester, onResume: 
     }
 }
 
+/** A setting with a few choices side by side in one pill, the chosen one filled orange (the same control as Accreator's View setting). */
+@Composable
+private fun SegmentedRow(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val pill = RoundedCornerShape(8.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Row(Modifier.clip(pill).background(Color(0xFF1B1B20)).border(androidx.compose.foundation.BorderStroke(2.dp, Color(0xFF2A2A31)), pill)) {
+            options.forEachIndexed { i, text ->
+                val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val focused by src.collectIsFocusedAsState()
+                val on = i == selected
+                Text(text, Modifier.background(if (on) Color(0xFFFF6B4A) else Color.Transparent)
+                    .border(androidx.compose.foundation.BorderStroke(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent), pill)
+                    .onPreviewKeyEvent { e -> if (e.key == Key.ButtonA) { if (e.type == KeyEventType.KeyUp) onSelect(i); true } else false }
+                    .clickable(interactionSource = src, indication = null) { onSelect(i) }
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.titleSmall, color = if (on) Color(0xFF14080A) else Color(0xFFE6E6EA), maxLines = 1)
+            }
+        }
+    }
+}
+
 /** A game's OPTIONS: remove from / add to a collection, and which core runs it. A narrow stack of in-game-menu-style buttons. */
 @Composable
 private fun OptionsPanel(
@@ -598,11 +645,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
         }
         item {
             val mode by vm.viewMode.collectAsStateWithLifecycle()
-            SettingRow("VIEW", if (mode == "boxart") "BOX ART" else "LIST", open == "view", { toggle("view") }) {
-                FocusLine("LIST", marked = mode != "boxart") { vm.setViewMode("list"); open = null }
-                FocusLine("BOX ART", marked = mode == "boxart") { vm.setViewMode("boxart"); open = null }
-                Note("Box Art shows each game as its cover, four across. The covers come from the Nebulos Mac builder (Accreator): they are copied to this device when it syncs. A game with no cover shows its name.")
-            }
+            SegmentedRow("VIEW", listOf("LIST", "BOX ART"), if (mode == "boxart") 1 else 0) { vm.setViewMode(if (it == 1) "boxart" else "list") }
         }
         item {
             val saveName = if (saveWarning != null) "APP STORAGE (WARNING)" else saveInfo?.path?.let(::friendlyPath) ?: "NOT SET UP YET"

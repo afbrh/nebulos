@@ -12,7 +12,7 @@
 
 A game already copied (same file size and date, same device) is skipped; `--force` copies it again. The note of what was copied
 is `sync-state.json` in the work folder, and is forgotten when the app is installed with `install --fresh`."""
-import argparse, json, os, shutil, subprocess, sys
+import argparse, atexit, json, os, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 import games as registry
@@ -241,6 +241,48 @@ def push_boxart(serial, src):
     out("  " + (text.splitlines()[-1] if text else err or "copied"))
 
 
+class SyncMarker:
+    """While a sync runs, a small file on the device says so (Nebulos shows a "don't touch" splash while it is fresh). A heartbeat keeps its
+    time current; if the Mac dies the file goes stale and the splash goes away by itself."""
+    def __init__(self, serial):
+        self.serial = serial
+        self.path = f"/storage/emulated/0/Android/data/{PACKAGE}/files/syncing.json"
+        self.state = {"game": "", "n": 0, "total": 0}
+        self.on = False
+        self.lock = threading.Lock()
+
+    def write(self):
+        with self.lock:
+            if not self.on:
+                return
+            text = json.dumps(self.state)
+            adb(self.serial, "shell", f"mkdir -p \"$(dirname {self.path})\" && echo '{text}' > {self.path}")
+
+    def start(self, total):
+        self.state["total"] = total
+        self.on = True
+        self.write()
+        def beat():
+            while self.on:
+                time.sleep(15)
+                self.write()
+        threading.Thread(target=beat, daemon=True).start()
+        atexit.register(self.stop)
+        signal.signal(signal.SIGTERM, lambda *_: (self.stop(), os._exit(143)))
+
+    def update(self, game, n):
+        self.state["game"] = game.replace("'", "").replace('"', "")
+        self.state["n"] = n
+        self.write()
+
+    def stop(self):
+        if not self.on:
+            return
+        self.on = False
+        with self.lock:
+            adb(self.serial, "shell", "rm", "-f", self.path)
+
+
 def cmd_sync(a):
     ensure_app(a.serial or "", a.apk)
     allrows = plan(a.roms, a.keys)
@@ -262,6 +304,8 @@ def cmd_sync(a):
     jobs = [r for r in rows if r["how"] in ("switch", "mp4", "jak", "extra")]
     rom_rows = [r for r in rows if r["how"] == "rom"]
     total = len(jobs) + len(rom_rows) + 1
+    marker = SyncMarker(serial)
+    marker.start(len(jobs) + len(rom_rows))
     n = 0
     failed = []
     jak_support = []
@@ -298,6 +342,7 @@ def cmd_sync(a):
             out(f"@@job {r['key']} skipped already copied")
             continue
         out(f"@@job {r['key']} start")
+        marker.update(r["title"], n)
         out(f"== {r['title']} ==")
         core, k = r["core"], r["key"]
         keys = ["--keys", a.keys] if a.keys else []
@@ -335,6 +380,7 @@ def cmd_sync(a):
                 out(f"@@job {r['key']} skipped already copied")
                 continue
             out(f"@@job {r['key']} start")
+            marker.update(r["title"], n)
             out(f"== {r['title']}: copying its game file ==")
             row_bad = bool(builder(serial, "romcopy", "--roms", roms, "--file", r["file"], r["core"]))
             lk = prep_extra.lib_key(r["core"], r["file"])
@@ -361,6 +407,7 @@ def cmd_sync(a):
         gone = [r for r in known_rows() if r["key"] in mine and r["key"] not in keep and r["how"] != "manual"]
         for r in gone:
             out(f"@@job {r['key']} start")
+            marker.update(r["title"], n)
             out(f"== taking {r['title']} off the device ==")
             core = r["key"] if r["how"] == "jak" else r["core"]
             if builder(serial, "remove", "--how", r["how"], "--core", core, "--file", r["file"]):

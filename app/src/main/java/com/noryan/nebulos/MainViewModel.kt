@@ -86,6 +86,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The pre-launch loading screen (heavy cores only): the game title, progress 0..1 and the steps so far; null when none is showing. */
     val launchProgress = MutableStateFlow<LaunchProgress?>(null)
     private var launchJob: Job? = null
+    /** Set while Accreator is syncing this device (it keeps a small marker file fresh): game name, number, total. Null = no sync. */
+    val syncInfo = MutableStateFlow<SyncInfo?>(null)
+    data class SyncInfo(val game: String, val n: Int, val total: Int)
+    private fun startSyncWatch() {
+        viewModelScope.launch {
+            var was = false
+            while (true) {
+                val info = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val f = File(getApplication<Application>().getExternalFilesDir(null), "syncing.json")
+                        if (!f.isFile || java.lang.System.currentTimeMillis() - f.lastModified() > 90_000) null
+                        else org.json.JSONObject(f.readText()).let { SyncInfo(it.optString("game"), it.optInt("n"), it.optInt("total")) }
+                    }.getOrNull()
+                }
+                if (info != syncInfo.value) syncInfo.value = info
+                if (was && info == null) rescan()      // the sync is over: read the new game list
+                was = info != null
+                kotlinx.coroutines.delay(1500)
+            }
+        }
+    }
     /** Back/B on the loading screen: stop preparing and do not start the game. */
     fun cancelLaunch() { launchJob?.cancel() }
     /** Quiet inline BIOS import results ("SWITCH KEYS: IMPORTED ...") and a one-line note for the BIOS search. */
@@ -115,7 +136,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val cores: List<CoreDescriptor> get() = CoreRegistry.all()
 
-    init { if (accessGranted.value) begin() }
+    init { if (accessGranted.value) begin(); startSyncWatch() }
 
     /** Called on every resume: the All files switch is flipped in a system screen outside the app. */
     /** Called on every resume / new intent: report core processes that died without a clean Close Game. */

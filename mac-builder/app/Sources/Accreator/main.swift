@@ -58,7 +58,7 @@ enum Settings {
     }
     /// A Nebulos app file the user picked, used only when none is bundled with this program.
     /// Where the big game data goes: "internal" or "card".
-    /// "list" (the game names in lists) or "boxart" (each game as its box art in a grid)
+    /// "boxart" (each game as its box art in a grid) or "list" (the game names in lists)
     static var view: String { get { d.string(forKey: "view") ?? "list" } set { d.set(newValue, forKey: "view") } }
     static var storage: String { get { d.string(forKey: "storage") ?? "internal" } set { d.set(newValue, forKey: "storage") } }
     /// How long each game took last time (seconds), and how fast copies to the device ran (bytes per second): the sync's time estimate learns from them.
@@ -1172,7 +1172,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
 
     func refreshSyncText() {
         guard syncing else { return }
-        var head = currentTitle.isEmpty ? "Starting..." : "\(currentTitle)  (\(min(Int(jobsDone) + 1, Int(jobsTotal))) of \(Int(jobsTotal)))"
+        var head = currentTitle.isEmpty ? "Starting..." : "\(currentTitle)  (\(min(Int(jobsDone) + 1, max(Int(jobsTotal) - 1, 1))) of \(max(Int(jobsTotal) - 1, 1)))"   // (the script counts one step more than there are games: the game list at the end)
         if !plan.isEmpty { head += " · about \(durationText(remainingSeconds())) left" }
         let detail = [stepText, copyText].filter { !$0.isEmpty }.joined(separator: " · ")
         summary.stringValue = detail.isEmpty ? head : head + "\n" + detail
