@@ -13,6 +13,7 @@ SPECS = {
     "dread":   dict(title="010093801237C000", mode="base+update", ids={"646761f643afebb3": "2.1.0"}, romfs="internal"),
     "wonder":  dict(title="010015100B514000", mode="base",        ids={"cd6e42aee7934f4d": "1.0.0"}, romfs="internal", min_size=0),
     "las":     dict(title="01006BB00C6F0000", mode="optional",    ids={"909e904af78ac1b8": "1.0.1", "ae16f71e002af8cb": "1.0.0"}, romfs="internal"),
+    "swsh":    dict(title="01008DB008C2C000", mode="base+update", ids={"a16802625e7826bf": "1.3.2"}, romfs="card"),
     "sshd":    dict(title="01002DA013484000", mode="base+update", ids={"5441af3c89f97e1d": "1.0.1"}, romfs="card"),
     "eow":     dict(title="01008CF01BAAC000", mode="base",        ids={"a581406bc9858651": "1.0.0"}, romfs="card", min_size=0),
     "mpr":     dict(title="010012101468C000", mode="base",        ids={}, romfs="card", version="1.0.0", source="XCI base (hactool)"),

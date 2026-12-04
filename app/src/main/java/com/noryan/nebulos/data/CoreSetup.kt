@@ -45,7 +45,7 @@ object GameSpecificCores {
     private val matchers: Map<String, (String?) -> Boolean> = mapOf("smg2" to ::isSuperMarioGalaxy2, "jak" to ::isJakAndDaxter, "sotc" to ::isShadowOfTheColossus, "darkcloud" to ::isDarkCloud, "darkchronicle" to ::isDarkChronicle, "ico" to ::isIco, "galaxy" to ::isSuperMarioGalaxy, "sunshine" to ::isSuperMarioSunshine, "echoes" to ::isMetroidPrime2Echoes, "corruption" to ::isMetroidPrime3)
 
     /** Cores that can only run particular games recognised by name, id -> predicate on the game's title. */
-    private val titleMatchers: Map<String, (String?) -> Boolean> = mapOf("tphd" to ::isTwilightPrincessHd, "longshot" to ::isOcarinaSwitch2, "wwhd" to ::isWindWakerHd, "shipwright" to ::isOcarinaOfTime, "twoship" to ::isMajorasMask, "botw" to ::isBotw, "totk" to ::isTotk, "smo" to ::isSmo, "dread" to ::isMetroidDread, "mp4" to ::isMetroidPrime4, "sm3dw" to ::isSuperMario3dWorld, "las" to ::isLinksAwakening, "sshd" to ::isSkywardSwordHd, "wonder" to ::isSuperMarioWonder, "eow" to ::isEchoesOfWisdom, "sm64" to ::isSuperMario64, "zelda3" to ::isLinkToThePast, "supermetroid" to ::isSuperMetroid, "smw" to ::isSuperMarioWorld, "zelda1" to ::isOriginalZelda, "smb1" to ::isOriginalMarioBros, "albw" to ::isLinkBetweenWorlds, "msr" to ::isSamusReturns, "mzm" to ::isZeroMission, "mfusion" to ::isMetroidFusion, "nsmbu" to ::isNsmbuDeluxe, "otherm" to ::isMetroidOtherM, "ph" to ::isPhantomHourglass, "st" to ::isSpiritTracks, "oracles" to ::isOracleGame, "tmc" to ::isMinishCap, "zelda2" to ::isZelda2, "mpr" to ::isPrimeRemastered)
+    private val titleMatchers: Map<String, (String?) -> Boolean> = mapOf("tphd" to ::isTwilightPrincessHd, "longshot" to ::isOcarinaSwitch2, "wwhd" to ::isWindWakerHd, "shipwright" to ::isOcarinaOfTime, "twoship" to ::isMajorasMask, "botw" to ::isBotw, "totk" to ::isTotk, "smo" to ::isSmo, "dread" to ::isMetroidDread, "mp4" to ::isMetroidPrime4, "sm3dw" to ::isSuperMario3dWorld, "las" to ::isLinksAwakening, "sshd" to ::isSkywardSwordHd, "wonder" to ::isSuperMarioWonder, "eow" to ::isEchoesOfWisdom, "sm64" to ::isSuperMario64, "zelda3" to ::isLinkToThePast, "supermetroid" to ::isSuperMetroid, "smw" to ::isSuperMarioWorld, "zelda1" to ::isOriginalZelda, "smb1" to ::isOriginalMarioBros, "albw" to ::isLinkBetweenWorlds, "msr" to ::isSamusReturns, "mzm" to ::isZeroMission, "mfusion" to ::isMetroidFusion, "nsmbu" to ::isNsmbuDeluxe, "otherm" to ::isMetroidOtherM, "ph" to ::isPhantomHourglass, "st" to ::isSpiritTracks, "oracles" to ::isOracleGame, "tmc" to ::isMinishCap, "emerald" to ::isPokemonEmerald, "swsh" to ::isPokemonShield, "ruby" to ::isPokemonRuby, "firered" to ::isPokemonFireRed, "gb" to ::isGbRecompGame, "ssb" to ::isSmash64, "smb3" to ::isMarioBros3, "zelda2" to ::isZelda2, "mpr" to ::isPrimeRemastered)
 
     /** Jak and Daxter trilogy PS2 discs (OpenGOAL core), recognised by the serial the scanner reads from SYSTEM.CNF. */
     fun isJakAndDaxter(serial: String?): Boolean {
@@ -236,6 +236,22 @@ object GameSpecificCores {
     /** The Legend of Zelda: The Minish Cap (GBA; tmc core), recognised by title; the ROM's SHA-1 is checked when the game starts. */
     fun isMinishCap(title: String?): Boolean = title != null && Regex("minish\\W*cap", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
+    /** Pokemon Ruby (GBA; ruby core) and FireRed (firered core), by title; the ROM's SHA-1 is checked when the game starts. */
+    fun isPokemonRuby(title: String?): Boolean = title != null && Regex("pok.mon\\W*ruby", RegexOption.IGNORE_CASE).containsMatchIn(title)
+    fun isPokemonFireRed(title: String?): Boolean = title != null && Regex("pok.mon\\W*fire\\W*red", RegexOption.IGNORE_CASE).containsMatchIn(title)
+
+    /** Pokemon Emerald (GBA; emerald core), recognised by title; the ROM's SHA-1 is checked when the game starts. */
+    fun isPokemonEmerald(title: String?): Boolean = title != null && Regex("pok.mon\\W*emerald", RegexOption.IGNORE_CASE).containsMatchIn(title)
+
+    /** Super Mario Bros. 3 (NES; smb3 core): the NES game only; the ROM is checked when it starts. */
+    fun isMarioBros3(title: String?): Boolean = title != null && Regex("^\\s*super\\s+mario\\s+bros\\.?\\s*3\\s*([(\\[].*)?$", RegexOption.IGNORE_CASE).containsMatchIn(title)
+
+    /** Super Smash Bros. for the Nintendo 64 (ssb core): the first game only (not Melee, Brawl, Ultimate or the 3DS / Wii U games); the ROM hash is checked when it starts. */
+    fun isSmash64(title: String?): Boolean = title != null && Regex("^\\s*super\\s+smash\\s+bros\\.?\\s*([(\\[].*)?$", RegexOption.IGNORE_CASE).containsMatchIn(title)
+
+    /** Game Boy games the gb core runs (Pokemon Red/Blue/Yellow/Gold/Silver/Crystal, Super Mario Land 1 and 2, Link's Awakening DX), recognised by title; keep in step with GbCore.GAMES. */
+    fun isGbRecompGame(title: String?): Boolean = title != null && Regex("^\\s*pok.mon\\W+(red|blue|yellow|gold|silver|crystal)\\b|^\\s*super\\W*mario\\W*land\\b|link.?s\\W*awakening\\W*dx", RegexOption.IGNORE_CASE).containsMatchIn(title)
+
     /** The Legend of Zelda: A Link Between Worlds (3DS; 32-bit native port, albw core), recognised by title. */
     fun isLinkBetweenWorlds(title: String?): Boolean = title != null && Regex("link\\W+between\\W+worlds", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
@@ -265,6 +281,8 @@ object GameSpecificCores {
     fun isEchoesOfWisdom(title: String?): Boolean = title != null && Regex("echoes\\W*of\\W*wisdom", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** The Legend of Zelda: Skyward Sword HD (Switch; its own core, the Odyssey runtime), recognised by title (the Wii game is another system). */
+    /** Pokemon Shield (Switch; swsh core), recognised by title; the dump's build id is checked when the game is prepared. */
+    fun isPokemonShield(title: String?): Boolean = title != null && Regex("pok.mon\\W*shield", RegexOption.IGNORE_CASE).containsMatchIn(title)
     fun isSkywardSwordHd(title: String?): Boolean = title != null && Regex("skyward\\W*sword", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** The Legend of Zelda: Link's Awakening (Switch remake; the native runtime core claims it by title). */
@@ -280,7 +298,7 @@ object GameSpecificCores {
     fun isTotk(title: String?): Boolean = title != null && Regex("tears\\s*of\\s*the\\s*kingdom", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** Cores that run a game as a native port / recompilation instead of emulating the console (their games are tinted cyan in the list). */
-    private val NATIVE_PORTS = setOf("smg2", "darkcloud", "darkchronicle", "ico", "smo", "jak", "sotc", "botw", "totk", "wwhd", "shipwright", "twoship", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "zelda2")
+    private val NATIVE_PORTS = setOf("swsh", "ruby", "firered", "smg2", "darkcloud", "darkchronicle", "ico", "smo", "jak", "sotc", "botw", "totk", "wwhd", "shipwright", "twoship", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "zelda1", "smb1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "emerald", "gb", "ssb", "smb3", "zelda2")
     fun isNativePort(coreId: String) = coreId in NATIVE_PORTS
 
     fun isGameSpecific(coreId: String) = coreId in matchers || coreId in titleMatchers

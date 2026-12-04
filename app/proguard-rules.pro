@@ -24,7 +24,11 @@
 -keep class com.strecomp.st.** { *; }   # :core-st: the same
 -keep class org.oracles.** { *; }   # :core-oracles: the same
 -keep class com.noryan.nebulos.core.zelda2.** { *; }   # incl. the renamed SDL2 Java glue
--keep class com.noryan.nebulos.core.tmc.** { *; }   # incl. the renamed SDL2 Java glue (JNI looks these classes up by name)
+-keep class com.noryan.nebulos.core.tmc.** { *; }
+-keep class com.noryan.nebulos.core.gb.** { *; }
+-keep class com.noryan.nebulos.core.ssb.** { *; }
+-keep class com.noryan.nebulos.core.smb3.** { *; }
+-keep class com.noryan.nebulos.core.emerald.** { *; }   # incl. the renamed SDL2 Java glue   # incl. the renamed SDL2 Java glue (JNI looks these classes up by name)
 # Looked up by name from native code (FindClass), with no Java reference R8 could see: some native initialisers ask for kotlin/Pair.
 -keep class kotlin.Pair { *; }
 -keep class androidx.core.util.Pair { *; }
@@ -46,6 +50,7 @@
 -keep class com.noryan.nebulos.core.eow.** { *; }
 -keep class com.noryan.nebulos.core.wonder.** { *; }
 -keep class com.noryan.nebulos.core.sshd.** { *; }
+-keep class com.noryan.nebulos.core.swsh.** { *; }
 
 -keep class com.noryan.nebulos.core.sm64.** { *; }   # incl. the renamed SDL2 Java glue (JNI looks these classes up by name)
 -keep class com.noryan.nebulos.core.zelda3.** { *; }   # incl. the renamed SDL2 Java glue
@@ -83,3 +88,5 @@
 # :core-longshot (the renamed SDL3 Java glue: JNI looks these classes up by name)
 -keep class dev.longshot.** { *; }
 -keep class com.noryan.nebulos.core.longshot.** { *; }
+-keep class com.noryan.nebulos.core.ruby.** { *; }
+-keep class com.noryan.nebulos.core.firered.** { *; }

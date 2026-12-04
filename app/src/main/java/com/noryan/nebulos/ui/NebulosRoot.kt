@@ -333,7 +333,8 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     val launchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(launchFor) { if (launchFor != null) runCatching { launchFocus.requestFocus() } }
     BackHandler(enabled = launchFor != null || expanded != null) { launchFor = null; expanded = null; addOpen = null; coreOpen = null }
-    val games = if (collectionId == null) all else CollectionRules.gamesOf(all, members[collectionId].orEmpty())
+    // A game no installed core can run is not listed at all (the list shows only what can be played).
+    val games = (if (collectionId == null) all else CollectionRules.gamesOf(all, members[collectionId].orEmpty())).filter { vm.coreFor(it) != null }
     val cols = collections.orEmpty()
     // Series (see [seriesOf]) are tabs across the top; the selected tab's games are listed under them. Fewer than two tabs = a plain list.
     val cats = remember(games, tick, all.size) { categoriesOf(games) }

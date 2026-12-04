@@ -80,18 +80,23 @@ def plan(roms, keys=None):
     WORK.mkdir(parents=True, exist_ok=True)
     seen = set()
     rows = []
+    display = {}
     for e in entries:
         canonical = e["canonical"]
         if canonical and canonical not in seen:
             seen.add(canonical)
             how, key = classify(e["name"], e["core"], canonical)
-            rows.append(dict(key=key, title=registry.title_of(canonical), core=e["core"], how=how, file=canonical, name=e["name"], found=True, supported=True,
+            shown = Path(e["name"]).stem if e["name"] != canonical else None      # a file the user renamed: the games are listed under the user's name
+            if shown and shown != registry.title_of(canonical):
+                display[canonical] = shown
+            rows.append(dict(key=key, title=display.get(canonical, registry.title_of(canonical)), core=e["core"], how=how, file=canonical, name=e["name"], found=True, supported=True,
                              size=e["size"], mtime=e["mtime"], system=e["system"]))
             e["use"] = True
         else:
             note = "another copy of a game already listed" if canonical else "no core for this game yet"
             rows.append(dict(key="x:" + e["path"], title=registry.title_of(e["name"]), core=None, how="none", file=e["name"], name=e["name"], found=True,
                              supported=False, size=e["size"], mtime=e["mtime"], system=e["system"], note=note))
+    (WORK / "display-names.json").write_text(json.dumps(display, indent=1))      # canonical name -> the name the user gave the file (the library listing uses it)
     use = [dict(e, canonical=e["canonical"]) for e in entries if e.get("use")]
     identify.make_view(use, VIEW)
     return rows
@@ -253,14 +258,16 @@ def cmd_sync(a):
     def fresh(r):
         k = mine.get(r["key"])
         ok = bool(k) and k["size"] == r["size"] and k["mtime"] == r["mtime"] and not a.force and r["key"] not in set((a.redo or "").split(","))
-        if ok and r["core"] in prep_extra.LIB_CORES:       # its game library is made for one engine id: a new app build means building it again
-            ok = k.get("lib") == prep_extra.engine_id(r["core"])
+        lk = prep_extra.lib_key(r["core"], r["file"])
+        if ok and lk in prep_extra.LIB_CORES:       # its game library is made for one engine id: a new app build means building it again
+            ok = k.get("lib") == prep_extra.engine_id(lk)
         return ok
 
     def mark(r):
         mine[r["key"]] = dict(size=r["size"], mtime=r["mtime"])
-        if r["core"] in prep_extra.LIB_CORES:
-            mine[r["key"]]["lib"] = prep_extra.engine_id(r["core"])
+        lk = prep_extra.lib_key(r["core"], r["file"])
+        if lk in prep_extra.LIB_CORES:
+            mine[r["key"]]["lib"] = prep_extra.engine_id(lk)
         save_state(st)
 
     for r in jobs:
@@ -310,13 +317,14 @@ def cmd_sync(a):
             bad = builder(serial, "romcopy", "--roms", roms, *sorted({r["core"] for r in todo}))
             for r in todo:
                 row_bad = bad
-                if r["core"] in prep_extra.LIBRARIES and not bad:
+                lk = prep_extra.lib_key(r["core"], r["file"])
+                if lk in prep_extra.LIBRARIES and not bad:
                     out(f"== {r['title']}: its game library, built from your copy ==")
-                    for step in (["extra-prepare", "--roms", roms, r["core"]], ["extra-push", r["core"]]):
+                    for step in (["extra-prepare", "--roms", roms, lk], ["extra-push", lk]):
                         if builder(serial, *step, env_extra={"NEBULOS_LABEL": r["title"]}):
                             row_bad = True
                             break
-                    builder(serial, "extra-clean", r["core"])
+                    builder(serial, "extra-clean", lk)
                 if row_bad:
                     failed.append(r["title"])
                     out(f"@@job {r['key']} failed")

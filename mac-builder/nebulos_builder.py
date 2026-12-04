@@ -406,12 +406,14 @@ def cmd_library(a):
     real = PACKAGE == "com.noryan.nebulos"
     root = card.split("/Android/")[0] if card else "/storage/emulated/0"          # saves and the game list's paths live under the chosen storage
     saves = f"{root}/_ROMS/_Nebulos" if real else f"{internal}/_Nebulos"
+    names = WORK / "display-names.json"         # written by sync.py: games whose file the user renamed are listed under that name
+    shown = json.loads(names.read_text()) if names.is_file() else {}
     entries = []
     for name, (system, core, kind) in registry.GAMES.items():
         rom = Path(a.roms) / name
         if not rom.is_file() or (listed is not None and name not in listed):
             continue
-        e = {"title": registry.title_of(name), "file": name, "system": system, "size": rom.stat().st_size, "core": core}
+        e = {"title": shown.get(name, registry.title_of(name)), "file": name, "system": system, "size": rom.stat().st_size, "core": core}
         gid = registry.disc_id(rom) if system in ("GAMECUBE", "WII", "PS2") else None
         if gid:
             e["gameId"] = gid
@@ -485,6 +487,8 @@ def cmd_mp4_prepare(a):
 
 
 def rom_for(core, roms):
+    if core in prep_extra.GB_KEYS:
+        return Path(roms) / prep_extra.GB_KEYS[core]
     for name, (_, c, _kind) in registry.GAMES.items():
         if c == core and (Path(roms) / name).is_file():
             return Path(roms) / name
@@ -648,8 +652,9 @@ def cmd_remove(a):
         paths = [f"{internal}/jak/out/{a.core}"]
     elif a.how == "rom":
         paths = [f"{hidden_dir(internal, card)}/{a.file}"]
-        if a.core in prep_extra.LIBRARIES:             # the game library staged for the app (the copy it took in lives in its private folder)
-            paths += [f"{internal}/{rel}" for kind, rel in prep_extra.TARGETS[a.core] if kind == "internal"]
+        lk = prep_extra.lib_key(a.core, a.file)
+        if lk in prep_extra.LIBRARIES:             # the game library staged for the app (the copy it took in lives in its private folder)
+            paths += [f"{internal}/{rel}" for kind, rel in prep_extra.TARGETS[lk] if kind == "internal"]
     else:
         log(f"{a.core}: nothing to remove (its data is not kept by this tool)")
         return

@@ -38,16 +38,36 @@ TARGETS = {
     "supermetroid": [("internal", "staged/supermetroid")],
     "sunshine": [("internal", "staged/sunshine")],
     "jak": [("internal", "staged/jak")],
+    # gbarecomp GBA ports: the game translated to C on the Mac and compiled with the NDK (too big for the device's own compiler)
+    "emerald": [("internal", "staged/emerald")],
+    "ruby": [("internal", "staged/ruby")],
+    "firered": [("internal", "staged/firered")],
+    "ssb": [("internal", "staged/ssb")],
+    "smb3": [("internal", "staged/smb3")],
 }
+# Game Boy games (gb-recompiled): one library per game, staged as gb-<slug> (the core's GbCore.GAMES uses the same slugs)
+GB_GAMES = {
+    "Pokemon - Red Version.gb": "pkred", "Pokemon - Blue Version.gb": "pkblue", "Pokemon - Yellow Version - Special Pikachu Edition.gb": "pkyellow",
+    "Pokemon - Gold Version.gbc": "pkgold", "Pokemon - Silver Version.gbc": "pksilver", "Pokemon - Crystal Version.gbc": "pkcrystal",
+    "Super Mario Land.gb": "sml", "Super Mario Land 2 - 6 Golden Coins.gb": "sml2", "The Legend of Zelda - Link's Awakening DX.gbc": "ladx",
+}
+GB_KEYS = {f"gb-{s}": f for f, s in GB_GAMES.items()}
+for _k in GB_KEYS:
+    TARGETS[_k] = [("internal", f"staged/{_k}")]
+
+
+def lib_key(core, file_name):
+    """The key a game's library is prepared under: the core's own id, or gb-<slug> for the one-library-per-game Game Boy core."""
+    return f"gb-{GB_GAMES[file_name]}" if core == "gb" and file_name in GB_GAMES else core
 # cores whose decompiled-code library is built by Gradle inside the app build (nebulos/app excludes it from the APK; see app/build.gradle.kts)
 GRADLE_LIBS = {"zelda3": "libzelda3_main.so", "smw": "libsmw_main.so", "supermetroid": "libsupermetroid_main.so", "sunshine": "libsms.so",
                "shipwright": "libsoh.so", "twoship": "lib2ship.so"}
 # the game-library cores: their game file still goes to the device as a private copy (romcopy); the library is built and copied in addition
-LIBRARIES = {"zelda1", "smb1", "mzm", "mfusion", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
+LIBRARIES = set(GB_KEYS) | {"ssb", "smb3", "zelda1", "smb1", "mzm", "mfusion", "emerald", "ruby", "firered", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
 # every core with a staged library (its engine id is tracked per device: a new app build means building the library again)
 LIB_CORES = LIBRARIES | set(GRADLE_LIBS) | {"sm64", "jak", "tphd", "smg2", "longshot", "galaxy"}
 # free space the Mac needs while preparing (GB); 30 when not listed
-NEEDS_GB = {"sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "zelda1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
+NEEDS_GB = {"smb3": 2, "ssb": 4, "emerald": 8, "ruby": 8, "firered": 8, "sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "zelda1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
 # Where a card target goes on a device with no card (or when the user keeps game data on internal storage): the folder each core looks in when the game's
 # volume is not a card (core-tphd TphdFiles.gameDir, core-otherm OthermFiles.gameDir). Relative to the app's own folder.
 INTERNAL_ALT = {
@@ -61,6 +81,8 @@ TPHD_ID = "000500001019e500_v81"
 def engine_id(core):
     """The engine id the core's app code carries (`ENGINE_ID = "..."` in core-<core>): a library is only taken in when its stamp matches it."""
     import re
+    if core in GB_KEYS:
+        core = "gb"
     for kt in sorted((Path(__file__).resolve().parent.parent / f"core-{core}/src").rglob("*.kt")):
         m = re.search(r'(?:ENGINE_ID|engineId)\s*=\s*"([^"]+)"', kt.read_text())
         if m:
@@ -98,7 +120,7 @@ def prepare(core, rom, ctx, log):
     t0 = time.time()
     for kind, rel in TARGETS[core]:
         rmtree_all(Path(ctx["stage"]) / kind / rel)
-    fn = globals().get(f"_prepare_{core}")
+    fn = (lambda r, c, l: _gb_library(core, r, c, l)) if core in GB_KEYS else globals().get(f"_prepare_{core}")
     info = fn(rom, ctx, log) if fn else dict(files=0, bytes=0)
     if core in GRADLE_LIBS:
         lib = _stage_gradle_lib(core, GRADLE_LIBS[core], ctx, log)
@@ -637,6 +659,19 @@ def _sm64_library(ctx, log):
     return stage_library("sm64", _decomp_lib("sm64", "libsm64_main.so", ctx, log, build), ctx["stage"])
 
 
+def _prepare_ssb(rom, ctx, log):
+    """Super Smash Bros. (N64): libssb_main.so (the decompiled game inside BattleShip), built by battleship-src/nebulos/build_native.sh. The ROM is converted on the device."""
+    def build():
+        script = _sources() / "battleship-src/nebulos/build_native.sh"
+        if not script.is_file():
+            raise SystemExit(f"error: {script} is not there")
+        log("  ssb: compiling the game for the device ...")
+        Path(ctx["tmp"]).mkdir(parents=True, exist_ok=True)
+        _sh(["bash", script], Path(ctx["tmp"]) / "ssb-build.log", "compiling the game", cwd=script.parent)
+        return _sources() / "battleship-src/nebulos/gamelib/libssb_main.so"
+    return stage_library("ssb", _decomp_lib("ssb", "libssb_main.so", ctx, log, build), ctx["stage"])
+
+
 def _prepare_jak(rom, ctx, log):
     """OpenGOAL (Jak 1-3): the support files the engine reads (the GOAL sources of the games, decompiler configs, shaders), zipped for the app. Made by
     core-jak/native/build.sh --assets-only into core-jak/gamelib/jak."""
@@ -807,9 +842,166 @@ def _nes_library(core, rom, ctx, log, src_name, rom_name, host_target, lib_name,
     return info
 
 
+
+def _gb_library(key, rom, ctx, log):
+    """Game Boy games: gbrecomp (built for the Mac, kept between runs) translates the ROM to C, the NDK compiles it with the runtime and SDL2 into libgbgame.so."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    src = sources / "gbrecomp-src"
+    cpp = src / "nebulos/android"
+    if not (src / "nebulos/deps/SDL2").is_dir():
+        raise SystemExit(f"error: {src} is not set up (run its nebulos/rename_sdl.sh)")
+    cm, ninja, ndk = _cmake_tools()
+    host = Path(ctx["work"]) / "cache" / "gbrecomp"
+    tool = host / "b/bin/gbrecomp"
+    stamp = host / "stamp"
+    mark = str(max(int(p.stat().st_mtime) for p in (src / "recompiler").rglob("*") if p.is_file()))
+    if not tool.is_file() or not stamp.is_file() or stamp.read_text() != mark:
+        rmtree_all(host)
+        host.mkdir(parents=True)
+        log("  gb: building the recompiler ...")
+        _sh([cm, "-S", src, "-B", host / "b", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release"], host / "configure.log", "configuring the recompiler")
+        _sh([cm, "--build", host / "b", "--target", "gbrecomp"], host / "build.log", "building the recompiler")
+        stamp.write_text(mark)
+    work = Path(ctx["tmp"]) / f"{key}-build"
+    rmtree_all(work)
+    gen = work / "gen"
+    work.mkdir(parents=True)
+    log(f"  {key}: translating the game to C ...")
+    _sh([tool, rom, "--output", gen], work / "recompile.log", "translating the game")
+    log(f"  {key}: compiling it for the device ...")
+    _sh([cm, "-S", cpp, "-B", work / "android", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
+         f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}", "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-30",
+         "-DCMAKE_BUILD_TYPE=Release", f"-DGEN={gen}"], work / "android-configure.log", "configuring the device build")
+    _sh([cm, "--build", work / "android", "--target", "gbgame"], work / "android-build.log", "compiling the game")
+    found = sorted((work / "android").rglob("libgbgame.so"))
+    if not found:
+        raise SystemExit("error: the library was not made")
+    strip = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
+    if strip.is_file():
+        subprocess.run([str(strip), "--strip-unneeded", str(found[0])], check=False)
+    info = stage_library(key, found[0], ctx["stage"])
+    rmtree_all(work)
+    return info
+
+
+def _gba3_library(core, rom, ctx, log, src_name, variant, config_files, lib_name="game"):
+    """gbarecomp GBA ports (EmeraldRecomp and its siblings): the recompiler is built for the Mac, run on the player's ROM to write the game as plain C (a
+    gigabyte of it), which the NDK compiles into one library that the engine in the app loads. The library is too big for a branch to reach across, so it
+    is linked with lld, which adds the jumps it needs. `config_files` are relative to the variant's folder."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    src = sources / src_name
+    engine = src / "gbarecomp"
+    var = src / "variants" / variant
+    toml = src / "nebulos/deps/tomlplusplus"
+    for need in (engine / "CMakeLists.txt", var / "game.toml", toml / "toml.hpp"):
+        if not need.exists():
+            raise SystemExit(f"error: {need} is not there")
+    cm, ninja, ndk = _cmake_tools()
+    llvm = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin"
+    # the recompiler for the Mac, kept between runs (it only changes with the engine)
+    host = Path(ctx["work"]) / "cache" / f"{core}-recompiler"
+    tool = host / "gba_recompile"
+    stamp = host / "engine-stamp"
+    mark = str(int((engine / "tools/gba_recompile/main.cpp").stat().st_mtime))
+    if not tool.is_file() or not stamp.is_file() or stamp.read_text() != mark:
+        rmtree_all(host)
+        host.mkdir(parents=True)
+        log(f"  {core}: building the recompiler ...")
+        _sh([cm, "-S", engine, "-B", host / "b", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release", "-DGBARECOMP_BUILD_PROFILE=release",
+             "-DGBARECOMP_EXECUTION_PROFILE=hle", "-DGBARECOMP_BUILD_ORACLE=OFF", f"-DGBARECOMP_TOMLPP_INCLUDE_DIR={toml}"], host / "configure.log", "configuring the recompiler")
+        _sh([cm, "--build", host / "b", "--target", "gba_recompile"], host / "build.log", "building the recompiler")
+        shutil.copy2(host / "b/gba_recompile", tool)
+        stamp.write_text(mark)
+    work = Path(ctx["tmp"]) / f"{core}-build"
+    rmtree_all(work)
+    gen = work / "gen"
+    gen.mkdir(parents=True)
+    log(f"  {core}: translating the game to C ...")
+    args = [tool, "--rom", rom, "--config", var / "game.toml"]
+    for c in config_files:
+        args += ["--config", var / c]
+    args += ["--symbols", var / "symbols/imported_symbols.tsv", "--data-symbols", var / "symbols/imported_data_symbols.tsv", "--plain-c", "--out", gen,
+             "--max-functions", "65536"]
+    _sh(args, work / "translate.log", "translating the game")
+    cfiles = sorted(gen.glob("*.c"))
+    if len(cfiles) < 2:
+        raise SystemExit("error: nothing was made from the ROM")
+    cc = str(llvm / "aarch64-linux-android30-clang")
+    flags = ["-O1", "-fPIC", "-w", "-DGBARECOMP_PLAIN_TAIL_ARGS=1", f"-I{src / 'src/ondevice/include'}",      # (first: its native_program.h is the C one)
+             f"-I{engine / 'src/armv4t'}", f"-I{engine / 'external/arm-recomp-core/profiles/armv4t_gba'}", f"-I{gen}"]
+    log(f"  {core}: compiling {len(cfiles)} files for the device (a few minutes) ...")
+    from concurrent.futures import ThreadPoolExecutor
+    def compile_one(c):
+        o = c.with_suffix(".o")
+        r = subprocess.run([cc, *flags, "-c", str(c), "-o", str(o)], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"error: compiling {c.name} failed:\n{r.stderr[-700:]}")
+        c.unlink()
+        return o
+    with ThreadPoolExecutor(max_workers=max(2, (os.cpu_count() or 4) - 1)) as pool:
+        objs = list(pool.map(compile_one, cfiles))
+    # the engine's own library names its symbols for the game: a stand-in with its name makes the game depend on it
+    stub = work / "stub"
+    stub.mkdir()
+    (stub / "s.c").write_text("int emerald_stub;\n")
+    _sh([cc, "-shared", "-fPIC", f"-Wl,-soname,lib{core}_main.so", "-o", stub / f"lib{core}_main.so", stub / "s.c"], work / "stub.log", "making the stand-in")
+    out = work / f"lib{lib_name}.so"
+    log(f"  {core}: linking ...")
+    _sh([cc, "-shared", "-fuse-ld=lld", "-Wl,-z,max-page-size=16384", "-Wl,--no-as-needed", "-o", out, *objs, stub / f"lib{core}_main.so", "-llog", "-ldl"],
+        work / "link.log", "linking the game")
+    strip = llvm / "llvm-strip"
+    if strip.is_file():
+        subprocess.run([str(strip), "--strip-unneeded", str(out)], check=False)
+    info = stage_library(core, out, ctx["stage"])
+    rmtree_all(work)
+    return info
+
+
+def _prepare_emerald(rom, ctx, log):
+    """Pokemon Emerald (USA)."""
+    return _gba3_library("emerald", rom, ctx, log, "emerald-src", "emerald", ["symbols/BPEE_symbols.toml", "symbols/BPEE_reviewed_seeds.toml"])
+
+
+def _prepare_ruby(rom, ctx, log):
+    """Pokemon Ruby (USA, rev 1)."""
+    return _gba3_library("ruby", rom, ctx, log, "ruby-src", "ruby", ["symbols/AXVE_symbols.toml"])
+
+
+def _prepare_firered(rom, ctx, log):
+    """Pokemon FireRed (USA, rev 0)."""
+    return _gba3_library("firered", rom, ctx, log, "firered-src", "firered", ["symbols/BPRE_symbols.toml"])
+
 def _prepare_zelda1(rom, ctx, log):
     """The Legend of Zelda (NES, USA V1.1): the library LegendOfZeldaNESRecomp makes from the player's ROM."""
     return _nes_library("zelda1", rom, ctx, log, "zelda1-src", "zelda.nes", "LegendOfZeldaNESRecomp", "zelda1_main", ["-DZELDA_ROM_VARIANT=usa11"])
+
+
+def _prepare_smb3(rom, ctx, log):
+    """Super Mario Bros. 3 (NES): NESRecomp's cycle runtime generates the code from the player's ROM (smb3-src/nebulos/android); the NES recompiler is the one built for Super Mario Bros."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    src = sources / "smb3-src"
+    recompiler = sources / "smb1-build/mac/nesrecomp-host/NESRecomp"
+    if not (src / "nebulos/deps/SDL2").is_dir() or not recompiler.is_file():
+        raise SystemExit(f"error: {src} is not set up (run its nebulos/rename_sdl.sh) or the NES recompiler is not built (smb1-src/nebulos/build_host.sh)")
+    cm, ninja, ndk = _cmake_tools()
+    work = Path(ctx["tmp"]) / "smb3-build"
+    rmtree_all(work)
+    work.mkdir(parents=True)
+    shutil.copy2(rom, work / "smb3.nes")
+    log("  smb3: recompiling the game and compiling it for the device ...")
+    _sh([cm, "-S", src / "nebulos/android", "-B", work / "android", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
+         f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}", "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-30",
+         "-DCMAKE_BUILD_TYPE=Release", f"-DROM={work / 'smb3.nes'}", f"-DRECOMPILER={recompiler}"], work / "configure.log", "configuring the device build")
+    _sh([cm, "--build", work / "android", "--target", "nes_game"], work / "build.log", "compiling the game")
+    found = sorted((work / "android").rglob("libsmb3.so"))
+    if not found:
+        raise SystemExit("error: the library was not made")
+    strip = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
+    if strip.is_file():
+        subprocess.run([str(strip), "--strip-unneeded", str(found[0])], check=False)
+    info = stage_library("smb3", found[0], ctx["stage"])
+    rmtree_all(work)
+    return info
 
 
 def _prepare_smb1(rom, ctx, log):

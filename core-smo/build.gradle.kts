@@ -16,7 +16,7 @@ val gen = layout.buildDirectory.dir("generated/smo")
 // smorecomp-src whose worktree lives in ../smorecomp-frozen/<tag>. A frozen game's activity loads libsmo_main_<tag>.so (built from that
 // worktree), every other game loads libsmo_main.so (built from the live working tree). -Pnebulos.thaw=wonder,dread builds those games live.
 val frozenRoot = file("../../smorecomp-frozen")
-val allSwitch = listOf("smo", "dread", "mp4", "sshd", "wonder", "sm3dw", "las", "eow")
+val allSwitch = listOf("smo", "dread", "mp4", "sshd", "swsh", "wonder", "sm3dw", "las", "eow")
 val wantedCores = providers.gradleProperty("nebulos.cores").orNull?.split(",")?.map { it.trim() }
 val thawed = providers.gradleProperty("nebulos.thaw").orNull?.split(",")?.map { it.trim() } ?: emptyList()
 val frozenMap: Map<String, String> = Properties().also { p ->

@@ -86,6 +86,8 @@ if (want("mp4")) include(":recomp-common", ":core-smo", ":core-mp4")
 
 // :core-sshd (Switch, The Legend of Zelda: Skyward Sword HD 1.0.1 only): the Odyssey runtime (:core-smo) with Skyward Sword HD as its game, its own process, game files and saves.
 if (want("sshd")) include(":recomp-common", ":core-smo", ":core-sshd")
+// :core-swsh (Switch, Pokemon Shield 1.3.2): the Odyssey runtime (:core-smo) with Shield as its game (build id a16802625e7826bf), own process, game files and saves.
+if (want("swsh")) include(":recomp-common", ":core-smo", ":core-swsh")
 
 // :core-wonder (Switch, Super Mario Bros. Wonder 1.0.0 only): the Odyssey runtime (:core-smo) with Wonder as its game, its own process, game files and saves.
 if (want("wonder")) include(":recomp-common", ":core-smo", ":core-wonder")
@@ -166,6 +168,26 @@ if (want("oracles")) include(":recomp-common", ":core-oracles")
 // :core-tmc (Game Boy Advance, The Minish Cap): MinishCapRecomp + gbarecomp (../minish-src, local branch nebulos-local, never pushed), built by CMake
 // from the module. No game code in the app: the device recompiles the user's ROM. See core-tmc/README-tmc.md.
 if (want("tmc")) include(":recomp-common", ":core-tmc")
+
+// :core-emerald (Game Boy Advance, Pokemon Emerald): EmeraldRecomp + gbarecomp (../emerald-src, local branch nebulos-local, never pushed), built by CMake
+// from the module. No game code in the app: the device recompiles the user's ROM. See core-emerald/README-emerald.md.
+if (want("emerald")) include(":recomp-common", ":core-emerald")
+// :core-ruby / :core-firered (Game Boy Advance, Pokemon Ruby rev1 / FireRed rev0, US): mstan's RubySapphireRecomp / FireRedLeafGreenRecomp on the gbarecomp engine
+// (../ruby-src, ../firered-src, local branches, never pushed). No game code in the app; the Mac builder makes the library. See core-ruby/README-ruby.md.
+if (want("ruby")) include(":recomp-common", ":core-ruby")
+if (want("firered")) include(":recomp-common", ":core-firered")
+
+// :core-gb (Game Boy / Game Boy Color: Pokemon Red/Blue/Yellow/Gold/Silver/Crystal, Super Mario Land 1 and 2, Link's Awakening DX): gb-recompiled from
+// ../gbrecomp-src (local branch nebulos-local, never pushed). Java/Kotlin only: each game's library is made on the player's Mac. See core-gb/README-gb.md.
+if (want("gb")) include(":recomp-common", ":core-gb")
+
+// :core-ssb (Nintendo 64, Super Smash Bros. US v1.0): BattleShip (JRickey, MIT; ../battleship-src, local branch nebulos-local, never pushed); native libs by
+// ../battleship-src/nebulos/build_native.sh. The game library is made on the player's Mac. See core-ssb/README-ssb.md.
+if (want("ssb")) include(":recomp-common", ":core-ssb")
+
+// :core-smb3 (NES, Super Mario Bros. 3): NESRecomp's cycle runtime (the engine in ../smb1-src, ../smb3-src for the rest; local, never pushed). The game library is made on
+// the player's Mac (smb3-src/nebulos/android). See core-smb3 sources.
+if (want("smb3")) include(":recomp-common", ":core-smb3")
 
 // :core-zelda2 (NES, Zelda II): NESRecomp's cycle runtime (../zelda2-src, local branch nebulos-local, never pushed), built by CMake from the module.
 // No game code in the app: the device recompiles the user's ROM. See core-zelda2/README-zelda2.md.
