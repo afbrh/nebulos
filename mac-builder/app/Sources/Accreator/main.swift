@@ -44,7 +44,7 @@ enum NebulosOrder {
         ("the legend of zelda", "The Legend of Zelda"), ("super mario", "Super Mario"), ("sly ", "Sly Cooper"), ("jak ", "Jak and Daxter"),
         ("ratchet ", "Ratchet & Clank"), ("pokemon", "Pokemon"), ("pokémon", "Pokemon"), ("dark cloud", "Dark Cloud"), ("god of war", "God of War")]
     static let pinned = ["The Legend of Zelda", "Metroid", "Metroid Prime", "Super Mario", "PS2"]
-    static let ps2Cores: Set<String> = ["jak", "darkcloud", "darkchronicle", "ico", "sotc"]
+    static let ps2Cores: Set<String> = ["jak", "darkcloud", "darkchronicle", "ico", "sotc", "gow"]
     static let release: [String: [String]] = [
         "Metroid": ["=metroid", "zero mission", "metroid - ii", "samus returns", "super metroid", "fusion", "other m", "dread"],
         "Metroid Prime": ["prime", "echoes", "prime 2", "hunters", "prime 3", "corruption", "trilogy", "federation force", "prime 4"],
@@ -823,8 +823,8 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         animTimer?.invalidate(); animTimer = nil; activeFrac = nil
         tick?.invalidate(); tick = nil
         if busy {
-            currentTitle = ""; stepText = ""; copyText = ""; currentKey = ""; jobStart = nil; finished = []
-            plan = plannedJobs()
+            currentTitle = ""; stepText = ""; copyText = ""; currentKey = ""; jobStart = nil; finished = []; worked = []
+            plan = plannedJobs(); worked = Set(plan.map { $0.key })
             refreshSyncText()
             tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refreshSyncText() }   // (the time left counts down on its own)
             animTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.animateActive() }
@@ -879,12 +879,14 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
 
     // MARK: how the games look while a sync runs
 
-    var activeFrac: Double?, animPhase = 0.0, animTimer: Timer?
+    var activeFrac: Double?, animPhase = 0.0, animTimer: Timer?, worked = Set<String>()
 
     func syncLook(_ g: Game) -> SyncLook {
         guard syncing else { return SyncLook() }
-        let done = finished.contains(g.key)
-        return SyncLook(dim: true, active: !done && g.key == currentKey, done: done, frac: activeFrac, phase: animPhase)
+        let finishedKey = finished.contains(g.key)
+        // only games the sync actually works on get a check (the ones ticked to add or remove, or that needed work): the games that just stay put do not
+        let done = finishedKey && worked.contains(g.key)
+        return SyncLook(dim: true, active: !finishedKey && g.key == currentKey, done: done, frac: activeFrac, phase: animPhase)
     }
 
     /// Moves the sliding band (and the bar) on the game being synced: only its row / tile is touched.
@@ -1267,7 +1269,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
                 }
             }
             if p.count >= 3, p[0] == "@@job" {
-                if p[2] == "start" { self.currentKey = p[1]; self.jobStart = Date(); self.activeFrac = nil }
+                if p[2] == "start" { self.currentKey = p[1]; self.jobStart = Date(); self.activeFrac = nil; self.worked.insert(p[1]) }
                 else {
                     if p[2] == "done", !(p.count > 3 && p[3] == "removed"), let st = self.jobStart, self.currentKey == p[1] { var t = Settings.jobSeconds; t[p[1]] = Date().timeIntervalSince(st); Settings.jobSeconds = t }
                     self.finished.insert(p[1])
@@ -1330,7 +1332,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     func noteStep(_ l: String) {
         var t = l.trimmingCharacters(in: .whitespaces)
         guard syncing, !t.isEmpty else { return }
-        if t.hasPrefix("=="), t.hasSuffix("==") { t = String(t.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces); copyText = "" }
+        if t.hasPrefix("=="), t.hasSuffix("==") { t = String(t.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces); copyText = ""; activeFrac = nil }   // a new step: back to the sliding band until it reports a copy
         stepText = t.count > 80 ? String(t.prefix(79)) + "…" : t
         refreshSyncText()
     }

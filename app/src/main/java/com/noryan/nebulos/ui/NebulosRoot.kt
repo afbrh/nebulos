@@ -254,6 +254,7 @@ private fun MainScreen(vm: MainViewModel, pickSave: () -> Unit) {
             false
         }
     ) {
+        InfoBar()
         val notice by vm.crashNotice.collectAsStateWithLifecycle()
         notice?.let { (title, hint) ->
             Column {
@@ -738,4 +739,51 @@ internal fun friendlyPath(path: String): String {
     }
     if (parts.firstOrNull() == "sdcard") return (listOf("Internal Storage") + parts.drop(1)).joinToString("/")
     return parts.joinToString("/").ifEmpty { "/" }
+}
+
+
+/** The thin bar at the top of the home screen: for now only the battery (icon, a bolt while charging, and the level), on the right. */
+@Composable
+private fun InfoBar() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var pct by remember { mutableStateOf<Int?>(null) }
+    var charging by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(ctx) {
+        fun read(i: Intent?) {
+            val level = i?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = i?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (level >= 0 && scale > 0) pct = level * 100 / scale
+            charging = (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        }
+        val rx = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context?, i: Intent?) = read(i) }
+        read(ctx.registerReceiver(rx, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
+        onDispose { runCatching { ctx.unregisterReceiver(rx) } }
+    }
+    val col = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        pct?.let { p ->
+            BatteryIcon(p, charging, col)
+            // Plain sans digits: the pixel font draws its zeros with a fill inside.
+            Text("$p%", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif), color = col, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun BatteryIcon(pct: Int, charging: Boolean, color: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(width = 26.dp, height = 13.dp)) {
+        val w = size.width; val h = size.height; val nub = w * 0.08f; val body = w - nub; val stroke = 1.6.dp.toPx()
+        drawRoundRect(color, size = androidx.compose.ui.geometry.Size(body, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+        drawRect(color, topLeft = androidx.compose.ui.geometry.Offset(body, h * 0.3f), size = androidx.compose.ui.geometry.Size(nub, h * 0.4f))
+        val inner = body - stroke * 3
+        drawRect(color, topLeft = androidx.compose.ui.geometry.Offset(stroke * 1.5f, stroke * 1.5f), size = androidx.compose.ui.geometry.Size(inner * pct.coerceIn(0, 100) / 100f, h - stroke * 3))
+        if (charging) {
+            val bx = body / 2; val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(bx + 1.5.dp.toPx(), 0f); lineTo(bx - 3.dp.toPx(), h * 0.56f); lineTo(bx, h * 0.56f)
+                lineTo(bx - 1.5.dp.toPx(), h); lineTo(bx + 3.dp.toPx(), h * 0.42f); lineTo(bx, h * 0.42f); close()
+            }
+            drawPath(path, androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.9f).let { androidx.compose.ui.graphics.Color(0xFFFFC107) }, style = androidx.compose.ui.graphics.drawscope.Stroke(0f))
+            drawPath(path, androidx.compose.ui.graphics.Color(0xFFFFC107))
+        }
+    }
 }

@@ -23,9 +23,9 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putInt("detect_version", v).apply() }
     fun systemCore(s: System): String? = sp.getString("syscore_${s.name}", null)
     fun setSystemCore(s: System, id: String?) { sp.edit().apply { if (id == null) remove("syscore_${s.name}") else putString("syscore_${s.name}", id) }.apply() }
-    /** How the game list is drawn: "list" (names) or "boxart" (a grid of covers, four across); List unless the user chose Box Art. */
+    /** How the game list is drawn: "list" (names) or "boxart" (a grid of covers, four across); Box Art unless the user chose List. */
     var viewMode: String
-        get() = sp.getString("view_mode", "list") ?: "list"
+        get() = sp.getString("view_mode", "boxart") ?: "boxart"
         set(v) { sp.edit().putString("view_mode", v).apply() }
     /** Selected content tab: 0 = GAMES, else a collection id. Resolved against the live collections on use (never trusted blindly). */
     var selectedTab: Long

@@ -13,6 +13,13 @@ fun want(id: String) = if (wantedCores == null) id !in parkedCores else id in wa
 // Each core agent adds its own line here when its module first builds:
 // include(":core-primehack")
 
+// :core-azahar (3DS). Azahar (Citra lineage, GPL-2.0-only): ../azahar-src/src/android (:app already a library) as a composite build.
+if (want("azahar")) include(":core-azahar")
+if (want("azahar")) includeBuild("../azahar-src/src/android") {
+    name = "azahar"
+    dependencySubstitution { substitute(module("org.azahar_emu:app")).using(project(":app")) }
+}
+
 // :core-primehack (GameCube/Wii, Metroid Prime trilogy). PrimeHack (shiiion/dolphin) via a local Nebulos-patched clone
 // (../primehack-romcore-src; made by core-primehack/tools/relocate_primehack.py + core-primehack/patches). Module coordinates
 // nebulos.primehack:app.
@@ -20,6 +27,16 @@ if (want("primehack")) include(":core-primehack")
 if (want("primehack")) includeBuild("../primehack-romcore-src/Source/Android") {
     name = "primehack"
     dependencySubstitution { substitute(module("nebulos.primehack:app")).using(project(":app")) }
+}
+
+// :core-dusklight (GameCube, The Legend of Zelda: Twilight Princess ONLY). Dusklight (CC0-1.0, decomp-based native port)
+// from ../dusklight-src (local branch `nebulos-local`, never pushed): its platforms/android module is a library
+// consumed as a composite build; native lib libdusklight_main.so, SDL3 Java package dev.twilitrealm.dusksdl.
+// Native build: see core-dusklight/README-dusklight.md (cmake --preset android-arm64 in ../dusklight-src, NDK 29).
+if (want("dusklight")) include(":core-dusklight")
+if (want("dusklight")) includeBuild("../dusklight-src/platforms/android") {
+    name = "dusklight"
+    dependencySubstitution { substitute(module("dev.twilitrealm:app")).using(project(":app")) }
 }
 
 // :core-jak (PS2, Jak and Daxter trilogy). OpenGOAL native port from ../jak-android-src (local branch `android-port`, never pushed);
@@ -30,6 +47,10 @@ if (want("jak")) include(":core-jak")
 // from ../celosia-src (local branch `nebulos-android`, never pushed: its origin is the upstream project); libps2EntryRunner.so is
 // produced by core-sotc/native/build.sh (NDK 27). See core-sotc/README-sotc.md.
 if (want("sotc")) include(":core-sotc")
+
+// :core-gow (PS2, God of War USA only). KIexster/god-of-war-recomp (GPL-3.0; PS2Recomp static recompilation + native runtime, GS renderer ported to GLES 3.2) from ../gowport-work
+// (never pushed). Library built by core-gow/native/build.sh, game code compiled by the Mac builder from the player's disc. See core-gow/README-gow.md.
+if (want("gow")) include(":core-gow")
 
 // :core-shipwright (N64, The Legend of Zelda: Ocarina of Time ONLY). Ship of Harkinian (decomp-based native port) through the community
 // Android fork please-be-nice/Shipwright-android, cloned to ../shipwright-src (local branch `nebulos-local`, never pushed): its Android
@@ -64,6 +85,12 @@ if (want("darkcloud")) include(":recomp-common", ":core-darkcloud")
 // :core-darkchronicle (PS2, Dark Cloud 2 / Dark Chronicle, PAL SCES-51190 only). ChronicleTwo (the PAL decomp + native SDL3/Vulkan port) from ../ChronicleTwo (local
 // branch `nebulos-local`, never pushed). Its native library is built outside Gradle by core-darkchronicle/build_native.sh (CMake + Cargo). See core-darkchronicle/README-darkchronicle.md.
 if (want("darkchronicle")) include(":recomp-common", ":core-darkchronicle")
+
+// :core-sly (PS2: the Sly Cooper trilogy via SafeHouse, ../safehouse-src, local only, no license file). Sources and libraries are staged by core-sly/stage.py. See core-sly/README-sly.md.
+if (want("sly")) include(":recomp-common", ":core-sly")
+
+// :core-melee (GameCube: Super Smash Bros. Melee via Melee Unlocked's Source Port, ../meleeunlocked-src, local only). Native libraries are staged by core-melee/stage.py. See core-melee/README-melee.md.
+if (want("melee")) include(":core-melee")
 
 // :core-ico (PS2, ICO). ico-pc (the ICO decomp + native SDL3/Vulkan port, MIT) from ../ico-pc (local branch `nebulos-local`, never pushed); its CMake build runs
 // from this module (needs a source-built DXC under ico-pc/tools/toolchain/deps/dxc, see core-ico/README-ico.md), SDL3 static from recomp-common.
@@ -129,6 +156,10 @@ if (want("smw")) include(":recomp-common", ":core-smw")
 // :core-zelda1 (NES, The Legend of Zelda): LegendOfZeldaNESRecomp (../zelda1-src, local branch nebulos-local, never pushed); its library holds code recompiled from the
 // user's ROM, so it is left out of public releases.
 if (want("zelda1")) include(":recomp-common", ":core-zelda1")
+
+// :core-metroid1 (NES, Metroid): MetroidNESRecomp (../metroid1-src, local branch nebulos-local, never pushed); its library holds code recompiled from the user's ROM,
+// so it is left out of public releases.
+if (want("metroid1")) include(":recomp-common", ":core-metroid1")
 
 // :core-smb1 (NES, Super Mario Bros.): SuperMarioBrosNESRecomp (../smb1-src, local branch nebulos-local, never pushed); like zelda1 its library holds code recompiled
 // from the user's ROM, so it is left out of public releases.

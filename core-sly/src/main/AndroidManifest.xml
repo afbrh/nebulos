@@ -1,0 +1,34 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application>
+        <!-- SafeHouse's own components (android/app/src/main/AndroidManifest.xml), each in a private process of its own. The Nebulos trampoline (SlyActivity) starts DirectActivity,
+             which runs the SafeHouse launcher program without its window (install, play); that starts GameActivity / FlatGameActivity and ExtractorService. -->
+        <activity android:name="org.safehouse.android.LauncherActivity" android:exported="false"
+            android:process=":slylauncher" android:launchMode="singleTask" android:taskAffinity="com.noryan.nebulos.slylauncher"
+            android:theme="@style/SafeHouseTheme" android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|colorMode" />
+        <activity android:name="org.safehouse.android.DirectActivity" android:exported="false" android:process=":slydirect"
+            android:launchMode="singleTask" android:taskAffinity="com.noryan.nebulos.slydirect" android:excludeFromRecents="true"
+            android:theme="@style/SafeHouseTheme" android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|colorMode" />
+        <activity android:name="org.safehouse.android.GameActivity" android:exported="false" android:process=":slygame"
+            android:launchMode="singleTask" android:taskAffinity="com.noryan.nebulos.slygame" android:excludeFromRecents="true"
+            android:theme="@style/SafeHouseTheme" android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|colorMode" />
+        <activity android:name="org.safehouse.android.FlatGameActivity" android:exported="false" android:process=":slygame"
+            android:launchMode="singleTask" android:taskAffinity="com.noryan.nebulos.slygame" android:excludeFromRecents="true"
+            android:theme="@style/SafeHouseTheme" android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|colorMode" />
+        <receiver android:name="org.safehouse.android.InstallResultReceiver" android:exported="false" />
+        <service android:name="org.safehouse.android.ExtractorService" android:exported="false" android:process=":slyextract" />
+        <service android:name="org.safehouse.android.RuntimeToolService" android:exported="false" android:process=":slytool" />
+        <service android:name="org.safehouse.android.LauncherKeeperService" android:exported="false" />
+        <service android:name="org.safehouse.android.RuntimeKeeperService" android:exported="false" android:process=":slygame" />
+        <!-- the Nebulos trampoline -->
+        <activity android:name="com.noryan.nebulos.core.sly.SlyActivity" android:exported="false"
+            android:launchMode="singleTask" android:taskAffinity="com.noryan.nebulos.sly"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density" />
+    </application>
+</manifest>

@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- The God of War recomp runtime (libps2EntryRunner.so, staged by the Mac builder and opened by libgow_loader.so, which NativeActivity loads; raylib's app glue, its own EGL contexts and
+             the audio thread) lives in its own process; it is ended on Close Game. -->
+        <activity
+            android:name="com.noryan.nebulos.core.gow.GowActivity"
+            android:process=":gow"
+            android:taskAffinity="com.noryan.nebulos.gow"
+            android:launchMode="singleTask"
+            android:exported="false"
+            android:alwaysRetainTaskState="true"
+            android:screenOrientation="sensorLandscape"
+            android:preferMinimalPostProcessing="true"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density">
+            <meta-data android:name="android.app.lib_name" android:value="gow_loader" />
+        </activity>
+    </application>
+</manifest>

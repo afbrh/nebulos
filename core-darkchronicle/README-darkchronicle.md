@@ -1,6 +1,6 @@
 # :core-darkchronicle - Dark Cloud 2 / Dark Chronicle (PS2, PAL SCES_511.90) via ChronicleTwo
 
-**Parked since 2026-11-26** (user's choice): not built into the app, the disc runs in ARMSX2. The code, engine source, saves and extracted game data are kept. To restore: remove `darkchronicle` from `parkedCores` in `settings.gradle.kts` and add `"darkchronicle"` back to `CoreBootstrap.CORE_IDS`.
+**Restored 2026-12-05** (user asked): back in the app and staged by Accreator (games.py maps PAL serial `ps2:SCES-51190` to `Dark Chronicle.iso`). First launch extracts the disc in about 4 min on the Nova, then the title screen shows.
 
 ChronicleTwo (github.com/TheMoonPeople/ChronicleTwo) is the PAL decompilation of Dark Chronicle plus a native SDL3 + Vulkan port (not an emulator). One-game core,
 routed by the disc serial `SCES-51190`. ChronicleTwo is PAL-only: the NTSC-U disc (`SCUS_972.13`) is not claimed and stays on ARMSX2.

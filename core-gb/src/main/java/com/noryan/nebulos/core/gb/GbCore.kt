@@ -41,6 +41,7 @@ object GbCore : CoreDescriptor {
         g("pkcrystal", "Pokemon Crystal", "^\\s*pok.mon\\W+crystal\\b"),
         g("sml2", "Super Mario Land 2: 6 Golden Coins", "super\\W*mario\\W*land\\W*2"),
         g("sml", "Super Mario Land", "^\\s*super\\W*mario\\W*land\\b"),
+        g("mr2", "Metroid II: Return of Samus", "^\\s*metroid\\W*(ii|2)\\b"),
         g("ladx", "Link's Awakening DX", "link.?s\\W*awakening\\W*dx"),
     )
 

@@ -12,7 +12,11 @@
 # The embedded engines are reached from native code (JNI FindClass/GetMethodID by exact name) and through reflection / manifest
 # class names. R8 in the release build renamed or removed them, which crashed the engine; debug builds kept the names, which hid it.
 # Keep every engine package whole (APK size is dominated by the native libraries, so this costs little).
+-keep class org.citra.** { *; }
+-keep class org.ini4j.** { *; }
+-keepclassmembers class * implements org.ini4j.spi.* { <init>(...); }
 -keep class org.libsdl.** { *; }
+-keep class dev.twilitrealm.** { *; }
 -keep class dev.encounter.** { *; }
 -keep class com.dishii.** { *; }   # Ship of Harkinian (core-shipwright): JNI looks these up by name
 -keep class com.twoshipfork.** { *; }   # 2 Ship 2 Harkinian (core-twoship)
@@ -57,6 +61,7 @@
 -keep class com.noryan.nebulos.core.supermetroid.** { *; }   # incl. the renamed SDL2 Java glue
 -keep class com.noryan.nebulos.core.smw.** { *; }   # incl. the renamed SDL2 Java glue
 -keep class com.noryan.nebulos.core.zelda1.** { *; }   # incl. the renamed SDL2 Java glue
+-keep class com.noryan.nebulos.core.metroid1.** { *; }   # incl. the renamed SDL2 Java glue
 -keep class com.noryan.nebulos.core.smb1.** { *; }   # incl. the renamed SDL2 Java glue
 -keep class com.noryan.nebulos.core.albw.** { *; }
 -keep class com.noryan.nebulos.core.msr.** { *; }
@@ -67,6 +72,11 @@
 -keep class com.noryan.nebulos.recomp.GbaPort** { *; }   # JNI names in the ports' libraries
 
 -keep class com.noryan.nebulos.core.darkchronicle.** { *; }
+-keep class com.noryan.nebulos.core.sly.** { *; }
+-keep class com.noryan.nebulos.core.melee.** { *; }
+-keep class org.meleesdl.app.** { *; }
+-keep class org.safehouse.android.** { *; }
+-keep class org.slysdl.app.** { *; }
 
 # :core-smg2 (renamed SDL3 / Aurora Java glue: JNI looks these classes up by name)
 -keep class dev.smg2.** { *; }

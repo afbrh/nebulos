@@ -25,16 +25,20 @@ TARGETS = {
     # cores whose native library holds code made from the player's game (translated or recompiled): the APK does not carry it. It is built here from the
     # player's ROM and copied to <app files>/staged/<core>, where the core takes it in (nebulos-api StagedGameLibrary)
     "zelda1": [("internal", "staged/zelda1")],
+    "metroid1": [("internal", "staged/metroid1")],
     "smb1": [("internal", "staged/smb1")],
     "mzm": [("internal", "staged/mzm")],
     "mfusion": [("internal", "staged/mfusion")],
     "echoes": [("internal", "staged/echoes")],
     "corruption": [("internal", "staged/corruption")],
     "sotc": [("internal", "staged/sotc")],
+    # God of War (PS2): the extracted disc (every file at its disc sector) and the library recompiled from its program
+    "gow": [("internal", "gow/disc"), ("internal", "staged/gow")],
     # decompilation ports (the game's code rebuilt from public source): the library is compiled here too and the APK does not carry it
     "darkcloud": [("internal", "staged/darkcloud")],
     "ico": [("internal", "staged/ico")],
     "darkchronicle": [("internal", "staged/darkchronicle")],
+    "melee": [("internal", "staged/melee")],
     "supermetroid": [("internal", "staged/supermetroid")],
     "sunshine": [("internal", "staged/sunshine")],
     "jak": [("internal", "staged/jak")],
@@ -50,6 +54,7 @@ GB_GAMES = {
     "Pokemon - Red Version.gb": "pkred", "Pokemon - Blue Version.gb": "pkblue", "Pokemon - Yellow Version - Special Pikachu Edition.gb": "pkyellow",
     "Pokemon - Gold Version.gbc": "pkgold", "Pokemon - Silver Version.gbc": "pksilver", "Pokemon - Crystal Version.gbc": "pkcrystal",
     "Super Mario Land.gb": "sml", "Super Mario Land 2 - 6 Golden Coins.gb": "sml2", "The Legend of Zelda - Link's Awakening DX.gbc": "ladx",
+    "Metroid - II Return of Samus.gb": "mr2",
 }
 GB_KEYS = {f"gb-{s}": f for f, s in GB_GAMES.items()}
 for _k in GB_KEYS:
@@ -63,11 +68,13 @@ def lib_key(core, file_name):
 GRADLE_LIBS = {"zelda3": "libzelda3_main.so", "smw": "libsmw_main.so", "supermetroid": "libsupermetroid_main.so", "sunshine": "libsms.so",
                "shipwright": "libsoh.so", "twoship": "lib2ship.so"}
 # the game-library cores: their game file still goes to the device as a private copy (romcopy); the library is built and copied in addition
-LIBRARIES = set(GB_KEYS) | {"ssb", "smb3", "zelda1", "smb1", "mzm", "mfusion", "emerald", "ruby", "firered", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
+LIBRARIES = set(GB_KEYS) | {"ssb", "smb3", "zelda1", "metroid1", "smb1", "mzm", "mfusion", "emerald", "ruby", "firered", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine", "melee"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
 # every core with a staged library (its engine id is tracked per device: a new app build means building the library again)
-LIB_CORES = LIBRARIES | set(GRADLE_LIBS) | {"sm64", "jak", "tphd", "smg2", "longshot", "galaxy"}
+LIB_CORES = LIBRARIES | set(GRADLE_LIBS) | {"sm64", "jak", "tphd", "smg2", "longshot", "galaxy", "gow"}
 # free space the Mac needs while preparing (GB); 30 when not listed
-NEEDS_GB = {"smb3": 2, "ssb": 4, "emerald": 8, "ruby": 8, "firered": 8, "sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "zelda1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
+NEEDS_GB = {"gow": 24, "smb3": 2, "ssb": 4, "emerald": 8, "ruby": 8, "firered": 8, "sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "melee": 3, "zelda1": 2, "metroid1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
+for _k in GB_KEYS:
+    NEEDS_GB.setdefault(_k, 2)
 # Where a card target goes on a device with no card (or when the user keeps game data on internal storage): the folder each core looks in when the game's
 # volume is not a card (core-tphd TphdFiles.gameDir, core-otherm OthermFiles.gameDir). Relative to the app's own folder.
 INTERNAL_ALT = {
@@ -758,6 +765,32 @@ def _prepare_ico(rom, ctx, log):
     return stage_library("ico", _decomp_lib("ico", "libico_main.so", ctx, log, build), ctx["stage"])
 
 
+def _prepare_melee(rom, ctx, log):
+    """Melee (GALE01): Melee Unlocked's Source Port. The decompiled game is built with GCC (Homebrew's aarch64-elf-gcc: scalar_storage_order is GCC-only) from the pinned doldecomp
+    sources, patched for the port, into libmelee_game.so (~9 MB); the host, renderer and SDL are in the APK. The disc (ISO or CISO) is played as it is."""
+    src = _sources() / "meleeunlocked-src"
+    build = _sources() / "meleeunlocked-work/build-game"
+    if not (src / "sourceport/game/CMakeLists.txt").is_file():
+        raise SystemExit(f"error: {src} is not there")
+    cm, ninja, _ = _cmake_tools("29")
+    if not shutil.which("aarch64-elf-gcc"):
+        raise SystemExit("error: aarch64-elf-gcc is missing (brew install aarch64-elf-gcc)")
+    work = Path(ctx["tmp"])
+    work.mkdir(parents=True, exist_ok=True)
+    log("  melee: compiling the game (about two minutes) ...")
+    _sh(["python3", src / "tools/prepare_native_sources.py", "--decomp", src / "sourceport/extern/melee"], work / "melee-prepare.log", "preparing the game's sources")
+    _sh([cm, "-G", "Ninja", "-S", src / "sourceport/game", "-B", build, f"-DCMAKE_MAKE_PROGRAM={ninja}",
+         f"-DCMAKE_TOOLCHAIN_FILE={src}/sourceport/cmake/android-arm64-gcc.cmake", "-DCMAKE_BUILD_TYPE=Release", "-DMELEE_CPU_BASELINE=NONE", "-DMELEE_DOUBLES=OFF",
+         "-DYOUGAME_RANKED_BRANCH=OFF", f"-DMELEE_DECOMP_DIR={src}/sourceport/extern/melee"], work / "melee-configure.log", "configuring the game")
+    _sh([cm, "--build", build, "--target", "melee_game", "-j", "8"], work / "melee-build.log", "compiling the game")
+    lib = build / "melee_game.so"
+    if not lib.is_file():
+        raise SystemExit("error: the library was not made")
+    staged = work / "libmelee_game.so"
+    shutil.copy2(lib, staged)
+    return stage_library("melee", staged, ctx["stage"])
+
+
 def _prepare_darkchronicle(rom, ctx, log):
     """Dark Chronicle (PAL): ChronicleTwo, built by its build_native.sh (CMake + Cargo, hours the first time); its Luau scripts (the game's logic) and the
     gameplay seed archive are staged beside the library as zip files."""
@@ -821,6 +854,12 @@ def _nes_library(core, rom, ctx, log, src_name, rom_name, host_target, lib_name,
     host = work / "host"
     host.mkdir(parents=True)
     shutil.copy2(rom, host / rom_name)
+    # Metroid's retail dump carries an NES 2.0 header; the recompiler's profile check wants plain iNES (the cartridge data is the same)
+    img = bytearray((host / rom_name).read_bytes())
+    if core == "metroid1" and img[:4] == b"NES\x1a" and img[7] & 0x0C == 0x08:
+        img[7] &= 0xF3
+        img[8:16] = bytes(8)
+        (host / rom_name).write_bytes(img)
     log(f"  {core}: building the recompiler ...")
     _sh([cm, "-S", src, "-B", host / "mac", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release",
          f"-DNESRECOMP_ROM={host / rom_name}", "-DNESRECOMP_RECOMP_UI=OFF", *host_args], work / "host-configure.log", "configuring the recompiler")
@@ -867,6 +906,22 @@ def _gb_library(key, rom, ctx, log):
     gen = work / "gen"
     work.mkdir(parents=True)
     log(f"  {key}: translating the game to C ...")
+    if key == "gb-mr2":
+        # this Metroid II dump is a map hack of 21 banks (336 KB) under an unchanged 256 KB header: the recompiler keeps only the banks the header names,
+        # so a private copy gets the header of a 512 KB cartridge (size byte, header checksum, padding) before it is translated
+        img = bytearray(Path(rom).read_bytes())
+        if len(img) > 0x40000 and img[0x148] == 3:
+            img[0x148] = 4
+            img += b"\xff" * max(0, 0x80000 - len(img))
+            c = 0
+            for i in range(0x134, 0x14D):
+                c = (c - img[i] - 1) & 0xFF
+            img[0x14D] = c
+            g = (sum(img[:0x14E]) + sum(img[0x150:])) & 0xFFFF
+            img[0x14E], img[0x14F] = g >> 8, g & 0xFF
+            patched = work / "mr2-patched.gb"
+            patched.write_bytes(img)
+            rom = patched
     _sh([tool, rom, "--output", gen], work / "recompile.log", "translating the game")
     log(f"  {key}: compiling it for the device ...")
     _sh([cm, "-S", cpp, "-B", work / "android", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
@@ -974,6 +1029,11 @@ def _prepare_firered(rom, ctx, log):
 def _prepare_zelda1(rom, ctx, log):
     """The Legend of Zelda (NES, USA V1.1): the library LegendOfZeldaNESRecomp makes from the player's ROM."""
     return _nes_library("zelda1", rom, ctx, log, "zelda1-src", "zelda.nes", "LegendOfZeldaNESRecomp", "zelda1_main", ["-DZELDA_ROM_VARIANT=usa11"])
+
+
+def _prepare_metroid1(rom, ctx, log):
+    """Metroid (NES, USA): the library MetroidNESRecomp makes from the player's ROM."""
+    return _nes_library("metroid1", rom, ctx, log, "metroid1-src", "metroid.nes", "MetroidNESRecomp", "metroid1_main", [])
 
 
 def _prepare_smb3(rom, ctx, log):
@@ -1165,3 +1225,68 @@ def _prepare_sotc(rom, ctx, log):
         cache.mkdir(parents=True)
         shutil.copy2(built, cache)
     return stage_library("sotc", cache / "libps2EntryRunner.so", ctx["stage"])
+
+
+def _prepare_gow(rom, ctx, log):
+    """God of War (PS2, USA SCUS-97399): the disc is extracted into stage/internal/gow/disc (every file at its original sector, as the runtime reads it), and the
+    game's program (SCUS_973.99) is recompiled to C++ by PS2Recomp and compiled with the NDK into libps2EntryRunner.so (core-gow/native/build.sh). The library
+    (it holds code made from the player's disc) is kept in the work folder's cache for this disc and engine id."""
+    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
+    root = Path(__file__).resolve().parent.parent
+    port = sources / "gow-recomp-src"            # the port's repository: config, overrides, tools/iso_extract.py
+    work_tree = sources / "gowport-work"         # PS2Recomp with the port's patches + the Android/GLES/Nebulos changes (core-gow/README-gow.md)
+    ps2recomp = work_tree / "PS2Recomp"
+    recomp = ps2recomp / "build/ps2xRecomp/ps2_recomp"
+    for need in (port / "tools/iso_extract.py", port / "config/recomp.template.toml", recomp, root / "core-gow/native/build.sh", work_tree / "build-android/build.ninja"):
+        if not Path(need).exists():
+            raise SystemExit(f"error: {need} is not there (see core-gow/README-gow.md)")
+    tmp = Path(ctx["tmp"])
+    tmp.mkdir(parents=True, exist_ok=True)
+    disc = Path(ctx["stage"]) / "internal/gow/disc"
+    disc.parent.mkdir(parents=True, exist_ok=True)
+    log("  gow: extracting the disc ...")
+    _sh([sys.executable, "-I", port / "tools/iso_extract.py", rom, disc, "--layout"], tmp / "gow-extract.log", "extracting the disc")
+    elf = disc / "SCUS_973.99"
+    if not elf.is_file():
+        shutil.rmtree(disc, ignore_errors=True)
+        raise SystemExit("error: this disc has no SCUS_973.99: it is not the USA release of God of War")
+    (disc / "IOP_MOD").mkdir(exist_ok=True)           # the game loads its IOP modules as IOP_MOD/xxx.irx
+    for irx in disc.glob("*.IRX"):
+        shutil.copy2(irx, disc / "IOP_MOD" / irx.name)
+    (disc / ".nebulos_disc_version").write_text("1")
+    cache = Path(ctx["work"]) / "cache/gow" / f"{_disc_fingerprint(rom)}-{engine_id('gow')}"
+    if (cache / "libps2EntryRunner.so").is_file():
+        log("  gow: using the library built from this disc before")
+    else:
+        gen = tmp / "gow-generated"
+        rmtree_all(gen)
+        gen.mkdir(parents=True)
+        shutil.copy2(elf, tmp / "SCUS_973.99")
+        shutil.copy2(port / "config/funcmap.csv", tmp / "funcmap.csv")
+        cfg = (port / "config/recomp.template.toml").read_text().replace("@ELF@", str(tmp / "SCUS_973.99")).replace("@MAP@", str(tmp / "funcmap.csv")).replace("@OUT@", str(gen) + "/")
+        (tmp / "gow-config.toml").write_text(cfg)
+        log("  gow: recompiling the game's code ...")
+        _sh([recomp, tmp / "gow-config.toml"], tmp / "gow-recompile.log", "recompiling the game")
+        runner = ps2recomp / "ps2xRuntime/src/runner"
+        for f in runner.glob("*"):
+            if f.is_file():
+                f.unlink()
+        for f in gen.iterdir():
+            shutil.copy2(f, runner / f.name)
+        shutil.copy2(port / "src/gow_overrides.cpp", runner / "gow_overrides.cpp")
+        for h in (port / "src").glob("*.h"):
+            shutil.copy2(h, runner / h.name)
+        log("  gow: compiling for the device (several minutes) ...")
+        _sh(["bash", root / "core-gow/native/build.sh"], tmp / "gow-build.log", "compiling the game")
+        built = root / "core-gow/native/gamelib/libps2EntryRunner.so"
+        if not built.is_file():
+            raise SystemExit("error: the library was not made")
+        rmtree_all(cache)
+        cache.mkdir(parents=True)
+        shutil.copy2(built, cache)
+        for f in runner.glob("*"):                      # the generated code is the player's: do not leave it lying in the source tree
+            if f.is_file() and f.name != "register_functions.cpp":
+                f.unlink()
+    files, size = _count(disc)
+    lib = stage_library("gow", cache / "libps2EntryRunner.so", ctx["stage"])
+    return dict(files=files + lib["files"], bytes=size + lib["bytes"])
