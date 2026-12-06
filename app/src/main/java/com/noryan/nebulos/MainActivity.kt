@@ -98,7 +98,8 @@ class MainActivity : ComponentActivity() {
     private fun hideStatusBar() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val c = WindowInsetsControllerCompat(window, window.decorView)
-        c.hide(WindowInsetsCompat.Type.statusBars())
+        // Status bar and the navigation bar's swipe pill: hidden, so the list runs to the bottom edge (a swipe from the edge shows them for a moment).
+        c.hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
