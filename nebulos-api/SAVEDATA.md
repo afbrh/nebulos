@@ -8,7 +8,7 @@ source of truth for what each core must still do. Code: `com.noryan.nebulos.api.
 ## Folder layout
 
 ```
-<root>/                               e.g. /storage/emulated/0/_ROMs/_Nebulos   (found by exact name, case-insensitive)
+<root>/                               e.g. /storage/emulated/0/_nebulos   (found by exact name, case-insensitive)
   README.txt                          written once by the shell
   .nebulos-migration.log              what SaveMigration moved / conflicts
   states/<coreId>-core/<gameKey>/slotN SHARED-MENU save states (CoreSessionBase) + slotN.png thumbnail   [DONE in phase 1]
@@ -95,7 +95,7 @@ they are portable as-is because the engine finds them by those ids on any device
 
 ## Phase 2 results: what each core really does (supersedes any conflicting row above)
 
-All paths are relative to `<root>` = `<ROM folder>/_Nebulos`. Verified on the AYN Thor with a real game, Close Game,
+All paths are relative to `<root>` = `<internal storage>/_nebulos`. Verified on the AYN Thor with a real game, Close Game,
 `pm clear` ("new device") and relaunch. Config keys alone were NOT enough for several engines; native patches (local source trees) were needed.
 
 | Core | Saved under `<root>/` | Stays local | Mechanism |

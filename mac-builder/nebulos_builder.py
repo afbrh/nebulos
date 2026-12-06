@@ -407,7 +407,7 @@ def cmd_library(a):
     listed = set(json.loads(Path(a.files_from).read_text())) if a.files_from else None      # only these games (the ones the user chose)
     real = PACKAGE == "com.noryan.nebulos"
     root = card.split("/Android/")[0] if card else "/storage/emulated/0"          # saves and the game list's paths live under the chosen storage
-    saves = f"{root}/_ROMS/_Nebulos" if real else f"{internal}/_Nebulos"
+    saves = "/storage/emulated/0/_nebulos" if real else f"{internal}/_Nebulos"       # the save folder is at the top of the internal storage
     names = WORK / "display-names.json"         # written by sync.py: games whose file the user renamed are listed under that name
     shown = json.loads(names.read_text()) if names.is_file() else {}
     entries = []
