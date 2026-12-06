@@ -244,5 +244,3 @@ if (want("tphd")) include(":recomp-common", ":core-tphd")
 // ../longshot-android/lift.sh, build with build.sh and glue/build.sh, then package.sh.
 if (want("longshot")) include(":recomp-common", ":core-longshot")
 
-// :core-rac1 (PS2, Ratchet & Clank 1): rac-rs (../rac1-src) recompiled from the user's own disc on the Mac. Build first: see ../rac1-src (cargo build ... -p rac1-android). Personal use only.
-if (want("rac1")) include(":core-rac1")
