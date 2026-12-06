@@ -322,6 +322,12 @@ private const val PS2_HEADING = "PS2"
 
 private fun headingOf(g: com.noryan.nebulos.data.GameEntity): String? = if (g.system == "PS2") PS2_HEADING else seriesOf(g.title)
 
+/** The collection a game belongs to in the Art grid: its series (PS2 games share one), else "other". */
+private fun collectionOf(g: com.noryan.nebulos.data.GameEntity): String = headingOf(g) ?: "\u0000other"
+
+/** The group of collections a game sits in: Metroid and Metroid Prime are one group; every other collection is its own; all the rest together. */
+private fun groupOf(g: com.noryan.nebulos.data.GameEntity): String = collectionOf(g).let { if (it == "Metroid Prime") "Metroid" else it }
+
 internal fun seriesOf(title: String): String? = SERIES.firstOrNull { title.startsWith(it.first, ignoreCase = true) }?.second
 
 private val OTHER_M = Regex("^metroid\\W*other\\W*m\\b", RegexOption.IGNORE_CASE)
@@ -560,11 +566,21 @@ private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileF
         LazyVerticalGrid(GridCells.Fixed(5), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (launching) item(span = { GridItemSpan(maxLineSpan) }) { Text("PREPARING ROM...", Modifier.padding(4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
-            gridItems(rows, key = { it.g.id }) { row ->
-                val g = row.g
-                // The clean square; a game without one falls back to the marked square, then the plain cover.
-                val art = remember(g.id, tick) { BoxArt.loadCleanSquare(ctx, g) ?: BoxArt.loadSquare(ctx, g) ?: BoxArt.load(ctx, g) }
-                CoverTile(g, art, Modifier.focusRequester(tileFocus.getOrPut(g.id) { FocusRequester() }), { onFocused(g) }, { onOpen(g) })
+            // Same order as the list (collections, each in release order). A new collection starts on a new line; a bigger gap separates the groups of collections.
+            var prev: ListRow? = null
+            for (row in rows) {
+                val before = prev
+                prev = row
+                if (before != null && collectionOf(before.g) != collectionOf(row.g)) {
+                    val wide = groupOf(before.g) != groupOf(row.g)
+                    item(key = "break-${row.g.id}", span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.fillMaxWidth().height(if (wide) 16.dp else 0.dp)) }
+                }
+                item(key = row.g.id) {
+                    val g = row.g
+                    // The clean square; a game without one falls back to the marked square, then the plain cover.
+                    val art = remember(g.id, tick) { BoxArt.loadCleanSquare(ctx, g) ?: BoxArt.loadSquare(ctx, g) ?: BoxArt.load(ctx, g) }
+                    CoverTile(g, art, Modifier.focusRequester(tileFocus.getOrPut(g.id) { FocusRequester() }), { onFocused(g) }, { onOpen(g) })
+                }
             }
         }
         if (!focusedTitle.isNullOrEmpty()) Text(focusedTitle.uppercase(), Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 16.dp, vertical = 4.dp),
