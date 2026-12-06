@@ -326,6 +326,10 @@ private val PS2_SERIES = setOf("Sly Cooper", "Jak and Daxter", "Ratchet & Clank"
 private fun headingOf(g: com.noryan.nebulos.data.GameEntity): String? =
     if (g.system == "PS2") seriesOf(g.title)?.takeIf { it in PS2_SERIES } ?: PS2_HEADING else seriesOf(g.title)
 
+/** The label shown above a collection in the Art grid (PS2 and the single games have none). */
+private val COLLECTION_LABELS = mapOf("The Legend of Zelda" to "The Legend of Zelda", "Metroid" to "Metroid", "Metroid Prime" to "Metroid Prime", "Super Mario" to "Super Mario",
+    "Pokemon" to "Pokémon", "Jak and Daxter" to "Jak and Daxter", "Ratchet & Clank" to "Ratchet & Clank", "Sly Cooper" to "Sly Cooper")
+
 /** The collection a game belongs to in the Art grid: its series (PS2 games share one), else "other". */
 private fun collectionOf(g: com.noryan.nebulos.data.GameEntity): String = headingOf(g) ?: "\u0000other"
 
@@ -574,9 +578,16 @@ private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileF
             for (row in rows) {
                 val before = prev
                 prev = row
-                if (before != null && collectionOf(before.g) != collectionOf(row.g)) {
+                val newCollection = before == null || collectionOf(before.g) != collectionOf(row.g)
+                if (before != null && newCollection) {
                     val wide = groupOf(before.g) != groupOf(row.g)
                     item(key = "break-${row.g.id}", span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.fillMaxWidth().height(if (wide) 16.dp else 0.dp)) }
+                }
+                // A small label above each named collection
+                if (newCollection) COLLECTION_LABELS[collectionOf(row.g)]?.let { label ->
+                    item(key = "label-${row.g.id}", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(label.uppercase(), Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                    }
                 }
                 item(key = row.g.id) {
                     val g = row.g
