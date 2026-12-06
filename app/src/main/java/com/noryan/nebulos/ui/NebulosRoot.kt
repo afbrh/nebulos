@@ -278,7 +278,7 @@ private fun MainScreen(vm: MainViewModel, pickSave: () -> Unit) {
         // tab (touch) still opens that collection's own options.
         val newOpen = editor != null && editor?.collectionId == null
         val showSel = !settingsOpen && !newOpen
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).onFocusChanged { tabsFocused = it.hasFocus }, verticalAlignment = Alignment.CenterVertically) {
+        if (cols.isNotEmpty() || scanning) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).onFocusChanged { tabsFocused = it.hasFocus }, verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -394,7 +394,9 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
         return
     }
     // The View setting: the same games as names in a list, or as box art in a grid. The launch panel and the options then open in a sheet over the grid.
-    val boxMode = vm.viewMode.collectAsStateWithLifecycle().value == "boxart"
+    val viewMode = vm.viewMode.collectAsStateWithLifecycle().value
+    val squareMode = viewMode == "square" || viewMode == "clean"
+    val boxMode = viewMode == "boxart" || squareMode
     val tileFocus = remember { HashMap<Long, FocusRequester>() }
     var lastTile by remember { mutableStateOf<Long?>(null) }
     var focusedTitle by remember { mutableStateOf<String?>(null) }
@@ -420,7 +422,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     // Pull the list down (touch) to reload the game list; the spinner shows while the scan runs.
     PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.rescan() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
-    if (boxMode) BoxArtGrid(rows, tick, launching, tileFocus, focusedTitle, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) else
+    if (boxMode) BoxArtGrid(rows, tick, launching, tileFocus, focusedTitle, squareMode, viewMode == "clean", onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) else
     LazyColumn(Modifier.fillMaxSize()) {
         if (launching) item { Text("PREPARING ROM...", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
         if (collectionId != null && games.isEmpty()) item(key = "empty") {
@@ -552,32 +554,36 @@ private fun OptionsPanel(
 
 /** The Box Art view: the games as covers, four across, evenly spaced; the focused game's name under the grid. */
 @Composable
-private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
+private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, square: Boolean, clean: Boolean, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp),
+    // The grid fills the whole area down to the screen edge; the focused game's name floats over its bottom edge.
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(GridCells.Fixed(if (square) 5 else 4), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (launching) item(span = { GridItemSpan(maxLineSpan) }) { Text("PREPARING ROM...", Modifier.padding(4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
             gridItems(rows, key = { it.g.id }) { row ->
                 val g = row.g
-                val art = remember(g.id, tick) { BoxArt.load(ctx, g) }
-                CoverTile(g, art, Modifier.focusRequester(tileFocus.getOrPut(g.id) { FocusRequester() }), { onFocused(g) }, { onOpen(g) })
+                val art = remember(g.id, tick, square, clean) {
+                    if (clean) BoxArt.loadCleanSquare(ctx, g) ?: BoxArt.loadSquare(ctx, g) ?: BoxArt.load(ctx, g)
+                    else if (square) BoxArt.loadSquare(ctx, g) ?: BoxArt.load(ctx, g) else BoxArt.load(ctx, g)
+                }
+                CoverTile(g, art, square, Modifier.focusRequester(tileFocus.getOrPut(g.id) { FocusRequester() }), { onFocused(g) }, { onOpen(g) })
             }
         }
-        Text(focusedTitle?.uppercase().orEmpty(), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, textAlign = TextAlign.Center)
+        if (!focusedTitle.isNullOrEmpty()) Text(focusedTitle.uppercase(), Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, textAlign = TextAlign.Center)
     }
 }
 
 /** One cover of the Box Art grid (2:3). Controller focus shows as an orange border; A / tap opens the game's launch sheet. No art: the game's name on the tile. */
 @Composable
-private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit) {
+private fun CoverTile(g: GameEntity, art: ImageBitmap?, square: Boolean, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocused() }
     val shape = RoundedCornerShape(6.dp)
     Box(
-        modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(shape).background(Color(0xFF212121))
+        modifier.fillMaxWidth().aspectRatio(if (square) 1f else 2f / 3f).clip(shape).background(Color(0xFF212121))
             .border(androidx.compose.foundation.BorderStroke(if (focused) 3.dp else 1.dp, if (focused) Color(0xFFFF6B4A) else Color(0xFF2A2A31)), shape)
             .onPreviewKeyEvent { e -> if (e.key == Key.ButtonA) { if (e.type == KeyEventType.KeyUp) onOpen(); true } else false }
             .clickable(interactionSource = src, indication = null, onClick = onOpen),
@@ -644,7 +650,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
         }
         item {
             val mode by vm.viewMode.collectAsStateWithLifecycle()
-            SegmentedRow("VIEW", listOf("LIST", "BOX ART"), if (mode == "boxart") 1 else 0) { vm.setViewMode(if (it == 1) "boxart" else "list") }
+            SegmentedRow("VIEW", listOf("LIST", "BOX ART", "SQUARE", "CLEAN"), when (mode) { "boxart" -> 1; "square" -> 2; "clean" -> 3; else -> 0 }) { vm.setViewMode(when (it) { 1 -> "boxart"; 2 -> "square"; 3 -> "clean"; else -> "list" }) }
         }
         item {
             val saveName = if (saveWarning != null) "APP STORAGE (WARNING)" else saveInfo?.path?.let(::friendlyPath) ?: "NOT SET UP YET"
@@ -728,16 +734,16 @@ internal fun Note(t: String) {
 }
 
 /**
- * A folder path for people: `/storage/emulated/0/_ROMS` -> `Internal Storage/_ROMS`, `/storage/6ADF-AE4E/_ROMS/x` -> `SD Card/_ROMS/x`.
- * Every folder of the real path is kept; only the volume part is renamed. Anything else keeps its own path, split the same way.
+ * A folder path for people: `/storage/emulated/0/_ROMS` -> `_ROMS` (the internal storage is the default place, so it is not named), `/storage/6ADF-AE4E/_ROMS/x` -> `SD Card/_ROMS/x`.
+ * Every folder of the real path is kept; only the volume part is renamed or left out. Anything else keeps its own path, split the same way.
  */
 internal fun friendlyPath(path: String): String {
     val parts = path.trim('/').split('/').filter { it.isNotEmpty() }
     if (parts.firstOrNull() == "storage" && parts.size >= 2) {
-        return if (parts[1] == "emulated") (listOf("Internal Storage") + parts.drop(3)).joinToString("/")
+        return if (parts[1] == "emulated") parts.drop(3).joinToString("/").ifEmpty { "Internal Storage" }
         else (listOf("SD Card") + parts.drop(2)).joinToString("/")
     }
-    if (parts.firstOrNull() == "sdcard") return (listOf("Internal Storage") + parts.drop(1)).joinToString("/")
+    if (parts.firstOrNull() == "sdcard") return parts.drop(1).joinToString("/").ifEmpty { "Internal Storage" }
     return parts.joinToString("/").ifEmpty { "/" }
 }
 
