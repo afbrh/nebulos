@@ -392,7 +392,7 @@ final class FourWideLayout: NSCollectionViewFlowLayout {
         let w = collectionView?.bounds.width ?? 480
         let g = FourWideLayout.gap
         let tileW = max(40, floor((w - 5 * g) / 4))
-        itemSize = NSSize(width: tileW, height: floor(tileW * 1.5))
+        itemSize = NSSize(width: tileW, height: tileW)       // square covers
         minimumInteritemSpacing = g
         minimumLineSpacing = g
         let side = max(g, floor((w - 4 * tileW - 3 * g) / 2))   // what is left over is split evenly left and right
@@ -477,7 +477,6 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     var jobsDone = 0.0, jobsTotal = 1.0
     let leftGrid = NSCollectionView(), rightGrid = NSCollectionView()   // the Box Art view's two grids
     var listScrolls: [NSScrollView] = [], gridScrolls: [NSScrollView] = []
-    let viewControl = NSSegmentedControl(labels: ["List", "Box Art"], trackingMode: .selectOne, target: nil, action: nil)
     var artImages: [String: NSImage] = [:], artMissing = Set<String>()
     var pulled = false, pullObserver: Any?   // pull-down refresh of the left list
     let syncButton = SyncButton(title: "", target: nil, action: nil)
@@ -525,7 +524,6 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         let rows = NSStackView(views: [
             pathRow("Switch prod.keys", keysLabel, #selector(chooseKeys), button: "Upload..."),
         ] + (Settings.apkBundled ? [] : [pathRow("Nebulos app file (.apk)", apkLabel, #selector(chooseApk))]) + [
-            statusRow("View", viewControl),
             divider,
             statusRow("Nebulos installed", installedLabel),
             statusRow("All files access", filesLabel),
@@ -714,9 +712,6 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             let over = -(clip.bounds.origin.y + clip.contentInsets.top)
             if over > 70, !self.pulled { self.pulled = true; if self.running == nil { self.check() } } else if over <= 1 { self.pulled = false }
         }
-        viewControl.target = self; viewControl.action = #selector(viewChanged)
-        viewControl.selectedSegmentBezelColor = brandOrange
-        viewControl.font = appFont(13)
         syncButton.target = self; syncButton.action = #selector(syncOrStop)
         // A squarish orange button carrying a sync symbol (two arrows chasing each other); it shows a stop square while a sync runs
         syncButton.isBordered = false
@@ -818,7 +813,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     func setBusy(_ busy: Bool) {
         progress.isHidden = true      // (the bar is on the game being synced instead)
         syncing = busy
-        for c in [devicePopup, storagePopup, viewControl, pathsButton] as [NSControl] { c.isEnabled = !busy }
+        for c in [devicePopup, storagePopup, pathsButton] as [NSControl] { c.isEnabled = !busy }
         if busy { setPaths(false) }
         animTimer?.invalidate(); animTimer = nil; activeFrac = nil
         tick?.invalidate(); tick = nil
@@ -907,18 +902,12 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         leftGrid.reloadData(); rightGrid.reloadData()
     }
 
-    // MARK: the View setting: List or Box Art
+    // MARK: the layout: list on the left, art on the right
 
-    @objc func viewChanged() {
-        Settings.view = viewControl.selectedSegment == 1 ? "boxart" : "list"
-        applyView()
-    }
-
+    /// Fixed layout: the games on the computer (left) are a list, the games on the device (right) are shown as art.
     func applyView() {
-        let box = Settings.view == "boxart"
-        viewControl.selectedSegment = box ? 1 : 0
-        listScrolls.forEach { $0.isHidden = box }
-        gridScrolls.forEach { $0.isHidden = !box }
+        listScrolls[0].isHidden = false; gridScrolls[0].isHidden = true
+        listScrolls[1].isHidden = true; gridScrolls[1].isHidden = false
         reloadTables()
     }
 
@@ -927,7 +916,10 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         let name = (g.file as NSString).deletingPathExtension
         if let i = artImages[name] { return i }
         if artMissing.contains(name) { return nil }
-        if let url = Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "boxart"), let img = NSImage(contentsOf: url) { artImages[name] = img; return img }
+        // the clean square; a game without one falls back to the marked square, then the plain cover
+        for sub in ["boxart/square_clean", "boxart/square", "boxart"] {
+            if let url = Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: sub), let img = NSImage(contentsOf: url) { artImages[name] = img; return img }
+        }
         artMissing.insert(name)
         return nil
     }
