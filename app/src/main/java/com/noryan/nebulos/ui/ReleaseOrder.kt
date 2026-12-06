@@ -23,9 +23,9 @@ internal object ReleaseOrder {
         "Sly Cooper" to listOf("thievius", "sly 2", "sly 3"),
         "Jak and Daxter" to listOf("jak and daxter", "jak ii", "jak 3", "jak x"),
         "Ratchet & Clank" to listOf("=ratchet & clank", "going commando", "up your arsenal", "deadlocked"),
-        // Release order of the originals, with a remake right under its original (FireRed under Red). A leading space keeps " red version" from matching inside "firered version".
-        "Pokemon" to listOf(" red version", " blue version", " yellow version", "firered", "leafgreen", " gold version", " silver version", " crystal version", "heartgold", "soulsilver",
-            " ruby version", " sapphire version", "emerald", "alpha sapphire", "diamond", "pearl", "platinum", "let's go", "sword", "shield", "brilliant diamond", "legends arceus", "scarlet", "violet"),
+        // Release order of the originals, with a remake right under its original (FireRed under Red). A leading space keeps " red" from matching inside "firered version".
+        "Pokemon" to listOf(" red", " blue", " yellow", "firered", "leafgreen", " gold", " silver", " crystal", "heartgold", "soulsilver",
+            " ruby", " sapphire", "emerald", "alpha sapphire", "diamond", "pearl", "platinum", "let's go", "sword", "shield", "brilliant diamond", "legends arceus", "scarlet", "violet"),
         "Dark Cloud" to listOf("=dark cloud", "dark cloud 2"),
         "God of War" to listOf("=god of war", "god of war ii"),
     )
