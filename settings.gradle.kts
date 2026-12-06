@@ -243,6 +243,3 @@ if (want("tphd")) include(":recomp-common", ":core-tphd")
 // :core-longshot (Switch 2, Ocarina of Time): Longshot, source ../longshot-src branch android (holds game code: personal use only, never publish); translate with
 // ../longshot-android/lift.sh, build with build.sh and glue/build.sh, then package.sh.
 if (want("longshot")) include(":recomp-common", ":core-longshot")
-
-// :core-rac2 (PS2, Ratchet & Clank 2 / Going Commando): rac-rs2 (../rac2-src) recompiled from the user's own disc on the Mac. Build first: see ../rac2-src (cargo build ... -p rac2-android). Personal use only.
-if (want("rac2")) include(":core-rac2")
