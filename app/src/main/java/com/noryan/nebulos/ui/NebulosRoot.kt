@@ -395,8 +395,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     // The View setting: the same games as names in a list, or as box art in a grid. The launch panel and the options then open in a sheet over the grid.
     val viewMode = vm.viewMode.collectAsStateWithLifecycle().value
-    val squareMode = viewMode == "square" || viewMode == "clean"
-    val boxMode = viewMode == "boxart" || squareMode
+    val boxMode = viewMode == "art"
     val tileFocus = remember { HashMap<Long, FocusRequester>() }
     var lastTile by remember { mutableStateOf<Long?>(null) }
     var focusedTitle by remember { mutableStateOf<String?>(null) }
@@ -422,7 +421,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     // Pull the list down (touch) to reload the game list; the spinner shows while the scan runs.
     PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.rescan() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
-    if (boxMode) BoxArtGrid(rows, tick, launching, tileFocus, focusedTitle, squareMode, viewMode == "clean", onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) else
+    if (boxMode) BoxArtGrid(rows, tick, launching, tileFocus, focusedTitle, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) else
     LazyColumn(Modifier.fillMaxSize()) {
         if (launching) item { Text("PREPARING ROM...", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
         if (collectionId != null && games.isEmpty()) item(key = "empty") {
@@ -552,22 +551,20 @@ private fun OptionsPanel(
     }
 }
 
-/** The Box Art view: the games as covers, four across, evenly spaced; the focused game's name under the grid. */
+/** The Art view: the games as square covers (the CLEAN set: no system marking), five across; the focused game's name floats over the bottom edge. */
 @Composable
-private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, square: Boolean, clean: Boolean, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
+private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
     val ctx = LocalContext.current
     // The grid fills the whole area down to the screen edge; the focused game's name floats over its bottom edge.
     Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(GridCells.Fixed(if (square) 5 else 4), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 40.dp),
+        LazyVerticalGrid(GridCells.Fixed(5), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (launching) item(span = { GridItemSpan(maxLineSpan) }) { Text("PREPARING ROM...", Modifier.padding(4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
             gridItems(rows, key = { it.g.id }) { row ->
                 val g = row.g
-                val art = remember(g.id, tick, square, clean) {
-                    if (clean) BoxArt.loadCleanSquare(ctx, g) ?: BoxArt.loadSquare(ctx, g) ?: BoxArt.load(ctx, g)
-                    else if (square) BoxArt.loadSquare(ctx, g) ?: BoxArt.load(ctx, g) else BoxArt.load(ctx, g)
-                }
-                CoverTile(g, art, square, Modifier.focusRequester(tileFocus.getOrPut(g.id) { FocusRequester() }), { onFocused(g) }, { onOpen(g) })
+                // The clean square; a game without one falls back to the marked square, then the plain cover.
+                val art = remember(g.id, tick) { BoxArt.loadCleanSquare(ctx, g) ?: BoxArt.loadSquare(ctx, g) ?: BoxArt.load(ctx, g) }
+                CoverTile(g, art, Modifier.focusRequester(tileFocus.getOrPut(g.id) { FocusRequester() }), { onFocused(g) }, { onOpen(g) })
             }
         }
         if (!focusedTitle.isNullOrEmpty()) Text(focusedTitle.uppercase(), Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -575,15 +572,15 @@ private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileF
     }
 }
 
-/** One cover of the Box Art grid (2:3). Controller focus shows as an orange border; A / tap opens the game's launch sheet. No art: the game's name on the tile. */
+/** One cover of the Art grid (a square). Controller focus shows as an orange border; A / tap opens the game's launch sheet. No art: the game's name on the tile. */
 @Composable
-private fun CoverTile(g: GameEntity, art: ImageBitmap?, square: Boolean, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit) {
+private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocused() }
     val shape = RoundedCornerShape(6.dp)
     Box(
-        modifier.fillMaxWidth().aspectRatio(if (square) 1f else 2f / 3f).clip(shape).background(Color(0xFF212121))
+        modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Color(0xFF212121))
             .border(androidx.compose.foundation.BorderStroke(if (focused) 3.dp else 1.dp, if (focused) Color(0xFFFF6B4A) else Color(0xFF2A2A31)), shape)
             .onPreviewKeyEvent { e -> if (e.key == Key.ButtonA) { if (e.type == KeyEventType.KeyUp) onOpen(); true } else false }
             .clickable(interactionSource = src, indication = null, onClick = onOpen),
@@ -650,7 +647,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
         }
         item {
             val mode by vm.viewMode.collectAsStateWithLifecycle()
-            SegmentedRow("VIEW", listOf("LIST", "BOX ART", "SQUARE", "CLEAN"), when (mode) { "boxart" -> 1; "square" -> 2; "clean" -> 3; else -> 0 }) { vm.setViewMode(when (it) { 1 -> "boxart"; 2 -> "square"; 3 -> "clean"; else -> "list" }) }
+            SegmentedRow("VIEW", listOf("LIST", "ART"), if (mode == "art") 1 else 0) { vm.setViewMode(if (it == 1) "art" else "list") }
         }
         item {
             val saveName = if (saveWarning != null) "APP STORAGE (WARNING)" else saveInfo?.path?.let(::friendlyPath) ?: "NOT SET UP YET"
