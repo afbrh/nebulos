@@ -742,7 +742,7 @@ internal fun friendlyPath(path: String): String {
 }
 
 
-/** The thin bar at the top of the home screen: for now only the battery (icon, a bolt while charging, and the level), on the right. */
+/** The bar across the top of the home screen: the time on the left; the network (Wi-Fi bars, "ETH" for a cable, a slashed Wi-Fi when offline) and the battery on the right. */
 @Composable
 private fun InfoBar() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -759,13 +759,69 @@ private fun InfoBar() {
         read(ctx.registerReceiver(rx, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
         onDispose { runCatching { ctx.unregisterReceiver(rx) } }
     }
-    val col = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-        pct?.let { p ->
-            BatteryIcon(p, charging, col)
-            // Plain sans digits: the pixel font draws its zeros with a fill inside.
-            Text("$p%", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif), color = col, maxLines = 1)
+    // The time follows the system's 12 / 24 hour setting and the clock ticks every minute (and on a time or zone change).
+    var time by remember { mutableStateOf(clockText(ctx)) }
+    androidx.compose.runtime.DisposableEffect(ctx) {
+        val rx = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context?, i: Intent?) { time = clockText(ctx) } }
+        val f = android.content.IntentFilter().apply { addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED) }
+        ctx.registerReceiver(rx, f)
+        onDispose { runCatching { ctx.unregisterReceiver(rx) } }
+    }
+    // Network: 0 = offline, -1 = wired, 1..4 = Wi-Fi bars (4 when the signal level is not reported).
+    var net by remember { mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(ctx) {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(n: android.net.Network, c: android.net.NetworkCapabilities) {
+                net = when {
+                    c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> -1
+                    c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> {
+                        val rssi = c.signalStrength
+                        if (rssi == Int.MIN_VALUE || rssi == 0) 4 else (android.net.wifi.WifiManager.calculateSignalLevel(rssi, 5) .coerceIn(0, 4)).coerceAtLeast(1)
+                    }
+                    else -> 4
+                }
+            }
+            override fun onLost(n: android.net.Network) { net = 0 }
         }
+        runCatching { cm.registerDefaultNetworkCallback(cb) }
+        onDispose { runCatching { cm.unregisterNetworkCallback(cb) } }
+    }
+    val col = MaterialTheme.colorScheme.onSurfaceVariant
+    val sans = androidx.compose.ui.text.font.FontFamily.SansSerif
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Plain sans digits: the pixel font draws its zeros with a fill inside.
+            Text(time, style = MaterialTheme.typography.labelLarge.copy(fontFamily = sans), color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            if (net == -1) Text("ETH", style = MaterialTheme.typography.labelMedium.copy(fontFamily = sans), color = col, maxLines = 1)
+            else WifiIcon(net, col)
+            pct?.let { p ->
+                Spacer(Modifier.width(14.dp))
+                BatteryIcon(p, charging, col)
+                Text("$p%", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium.copy(fontFamily = sans), color = col, maxLines = 1)
+            }
+        }
+        androidx.compose.material3.HorizontalDivider(color = col.copy(alpha = 0.18f))
+    }
+}
+
+private fun clockText(ctx: android.content.Context): String = android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date())
+
+/** Wi-Fi: a dot and three arcs, [bars] (0..4) of them lit; 0 = offline, drawn dim with a slash through it. */
+@Composable
+private fun WifiIcon(bars: Int, color: androidx.compose.ui.graphics.Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(width = 20.dp, height = 14.dp)) {
+        val w = size.width; val h = size.height; val cx = w / 2; val base = h - 1.5.dp.toPx(); val stroke = 1.8.dp.toPx()
+        val dim = color.copy(alpha = 0.25f)
+        fun tone(i: Int) = if (bars >= i) color else dim
+        drawCircle(tone(1), radius = 1.7.dp.toPx(), center = androidx.compose.ui.geometry.Offset(cx, base))
+        for (k in 1..3) {
+            val r = k * (h - 3.dp.toPx()) / 3.4f
+            drawArc(tone(k + 1), startAngle = -135f, sweepAngle = 90f, useCenter = false, topLeft = androidx.compose.ui.geometry.Offset(cx - r, base - r),
+                size = androidx.compose.ui.geometry.Size(2 * r, 2 * r), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        if (bars == 0) drawLine(color, androidx.compose.ui.geometry.Offset(1.dp.toPx(), 1.dp.toPx()), androidx.compose.ui.geometry.Offset(w - 1.dp.toPx(), h - 1.dp.toPx()), stroke)
     }
 }
 
