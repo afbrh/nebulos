@@ -34,6 +34,19 @@ class Rac1Activity : GameActivity() {
         val extra = getExternalFilesDir(null)?.let { File(it, "rac1_env.txt") }?.takeIf { it.isFile }?.readLines().orEmpty().filter { it.isNotBlank() }.joinToString("") { "env=${it.trim()}\n" }   // test hook
         File(root, "launch.cfg").writeText("iso=$rom\n$extra")
         assets.open("rac1/stubs.txt").use { i -> File(root, "stubs.txt").outputStream().use { o -> i.copyTo(o) } }
+        getExternalFilesDir(null)?.let { File(it, "rac1_pc.txt") }?.takeIf { it.isFile }?.let { src ->   // test hook: pc_options.txt for the game
+            File(root, "player").apply { mkdirs() }.let { src.copyTo(File(it, "pc_options.txt"), overwrite = true) }
+        }
+        // First start (a marker file): render at 75% of the screen (the PS2 picture is 640x448). At 100% the Adreno 740 is the limit (about 15 fields a second); the game's own Options page keeps the player's choice afterwards.
+        File(root, "player").apply { mkdirs() }.let { dir ->
+            val marker = File(dir, ".nebulos-defaults-1")
+            if (!marker.exists()) {
+                val f = File(dir, "pc_options.txt")
+                val old = if (f.exists()) f.readLines().filter { it.isNotBlank() && !it.startsWith("renderscale=") } else listOf("version=1")
+                f.writeText((old + "renderscale=75").joinToString("\n") + "\n")
+                marker.writeText("1")
+            }
+        }
         super.onCreate(savedInstanceState)
         immersive()
         session = Rac1Session(this, Rac1Core.STATE_UNAVAILABLE_REASON) { b, l, r, lx, ly, rx, ry -> nativePad(b, l, r, lx, ly, rx, ry) }

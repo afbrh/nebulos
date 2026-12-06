@@ -36,6 +36,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Nebulos">
 
+        <profileable android:shell="true" tools:targetApi="29" />
+
         <!-- Citra ships its own launcher activity; only Nebulos' MainActivity should appear as an app icon. -->
         <activity android:name="org.citra.citra_emu.ui.main.MainActivity" tools:node="merge">
             <intent-filter tools:node="removeAll" />
