@@ -36,6 +36,10 @@ class TwwActivity : SDLActivity() {
         env("SDL_ACCELEROMETER_AS_JOYSTICK", "0")
         env("SDL_ANDROID_TRAP_BACK_BUTTON", "1")
         SaveRoot.adopt(intent)
+        // test hook: getExternalFilesDir/tww_env.txt holds KEY=VALUE lines (WWPC_* switches of the game)
+        getExternalFilesDir(null)?.let { java.io.File(it, "tww_env.txt") }?.takeIf { it.isFile }?.readLines()?.forEach { l ->
+            l.split("=", limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() }?.let { (k, v) -> env(k.trim(), v.trim()) }
+        }
         rom = intent.getStringExtra(TwwCore.EXTRA_ROM_PATH).orEmpty()
         super.onCreate(savedInstanceState)
         if (mBrokenLibraries) return
