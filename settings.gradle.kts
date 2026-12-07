@@ -184,8 +184,8 @@ if (want("nsmbu")) include(":recomp-common", ":core-smo", ":core-nsmbu")
 // Build the library first: otherm-src/tools/build-nebulos.sh. See core-otherm/README-otherm.md.
 if (want("otherm")) include(":recomp-common", ":core-otherm")
 
-// :core-nsmbw (Wii, New Super Mario Bros. Wii USA rev 2): the NSMBW static recompilation (../nsmbw-work, branch android-core). The library holds the recompiled game:
-// build it first with ../nsmbw-work/build_android.sh + stage.sh. See core-nsmbw/README-nsmbw.md.
+// :core-nsmbw (Wii, New Super Mario Bros. Wii USA rev 2): the NSMBW static recompilation (./nsmbw-src). The library holds the recompiled game:
+// build it first with nsmbw-src/build_android.sh + stage.sh. See core-nsmbw/README-nsmbw.md.
 if (want("nsmbw")) include(":recomp-common", ":core-nsmbw")
 
 // :core-ph (Nintendo DS, The Legend of Zelda: Phantom Hourglass): phantom-hourglass-recomp (../ph-src, local branch nebulos-local, never pushed), built by CMake

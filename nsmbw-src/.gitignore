@@ -1,0 +1,107 @@
+/generated/
+/generated_nsmbw/
+/generated_nsmbw-*/
+/build_nsmbw/
+/build_nsmbw-*/
+/build_release/
+/build_release-*/
+/build_compat/
+/build_release_compat/
+/build_release_compat-*/
+/dolphin_tool/
+/Assets/
+/assets/
+/PulsarPacks/
+*.dol
+*.rel
+*.szs
+*.arc
+*.brres
+*.thp
+*.bmg
+*.brsar
+*.breff
+*.u8
+*.carc
+*.iso
+*.rvz
+*.wbfs
+*.nkit
+*.ciso
+*.gcm
+*.wad
+Code.pul
+
+# Build output
+/build/
+/build-*/
+/.build-output/
+/.build-test/
+/native-build/
+/dist/
+/out/
+[Bb]in/
+[Oo]bj/
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+*.ilk
+*.map
+CMakeCache.txt
+CMakeFiles/
+cmake-build-*/
+
+
+# .NET
+/translator/TestResults/
+**/TestResults/
+*.user
+*.suo
+*.userprefs
+project.lock.json
+.packages/
+
+# Launcher artifacts
+/Launcher/artifacts/
+/Launcher/dist/
+/Launcher/WiiCompiled-Setup.exe
+*.exe
+*.msi
+
+
+# Local tooling and editors
+/.vs/
+/.vscode/
+/.idea/
+/tools/
+/TEMP/
+/tmp/
+/test_output/
+*.log
+output.txt
+
+
+# Reference clones and own disc dump live inside the repo directory but are never committed
+# (see docs/MASTER_PLAN.md Phase 0). Manifests in projects/nsmbw/ point at NSMBW-Decomp/original/.
+/NSMBW-Decomp/
+/NSMBW-Maps/
+/NSMBW-Files/
+# Other game versions' code (main.dol + decompressed RELs), from unpack_game_code.py
+/NSMBW-Versions/
+/.venv/
+/.claude/
+/MKWiicompiled/
+__pycache__/
+
+# Exe icon: Nintendo artwork, kept out of the public repo (embedded at build time if present)
+/projects/nsmbw/branding/
+
+# Nebulos
+/build-android/
+/build-arm/
+/nebulos-jniLibs/
+# Nintendo system data (DSP ROM coefficients, Wii first-run NAND payload): kept locally, not committed
+/runtime/assets/dsp/dsp_coef.bin
+/runtime/assets/wii/
