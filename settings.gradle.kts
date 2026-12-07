@@ -243,3 +243,6 @@ if (want("tphd")) include(":recomp-common", ":core-tphd")
 // :core-longshot (Switch 2, Ocarina of Time): Longshot, source ../longshot-src branch android (holds game code: personal use only, never publish); translate with
 // ../longshot-android/lift.sh, build with build.sh and glue/build.sh, then package.sh.
 if (want("longshot")) include(":recomp-common", ":core-longshot")
+
+// :core-tww (GameCube, The Wind Waker USA): the zeldaret/tww decompilation as a native port (../ww-src, branch nebulos-usa-mac). Build first: cmake android build in ../ww-src/build/android, strip into ../ww-src/nebulos-jniLibs.
+if (want("tww")) include(":recomp-common", ":core-tww")
