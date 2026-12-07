@@ -39,7 +39,6 @@ object AzaharHost {
     // ---- per-game "4:3 Fill" (AzaharFourThree) ----
     private var gameKey = ""
     private var titleId: String? = null
-    internal fun titleIdOrNull() = titleId
     internal var sixtySpec: AzaharSixtyFps.Spec? = null
         private set
     internal fun sixtyEnabled(ctx: Context) = AzaharSixtyFps.isEnabled(store(ctx), gameKey)
@@ -125,7 +124,6 @@ object AzaharHost {
         runCatching { NativeLibrary.setFourThreeFill(nativeFill) }
         runCatching { NativeLibrary.setFourThreeAnchor2D(AzaharFourThree.smoothPin2d(titleId)) }
         runCatching { NativeLibrary.setFourThreeFadeEdges(AzaharFourThree.fadesEdges(titleId)) }
-        runCatching { NativeLibrary.setFourThreeHudPull(AzaharFourThree.hudPull(titleId)) }
         AzaharFovPatch.apply(titleId, nativeFill)
         put(IntSetting.SCREEN_LAYOUT, CUSTOM_LAYOUT)
         put(IntSetting.LANDSCAPE_TOP_X, l.topSlot.x); put(IntSetting.LANDSCAPE_TOP_Y, l.topSlot.y)

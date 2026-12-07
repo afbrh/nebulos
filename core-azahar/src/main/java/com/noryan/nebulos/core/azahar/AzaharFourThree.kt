@@ -24,19 +24,12 @@ object AzaharFourThree {
     private val NO_EDGE_FADE = setOf(
         "0004000000033400", "0004000000033500", "0004000000033600",
         "0004000000125400", "0004000000125500", "0004000000125600",
-        // Tri Force Heroes (USA, EUR): the fade shows as black bars top and bottom; try without it.
-        "0004000000176F00", "0004000000177000",
     )
 
     fun fadesEdges(titleId: String?): Boolean = titleId?.uppercase() !in NO_EDGE_FADE
 
-    /** Tri Force Heroes (USA, EUR): its HUD sits low under 4:3 Fill, so HUD elements are pulled to 70% of their distance from the edge. */
-    private val HUD_PULL = setOf("0004000000176F00", "0004000000177000")
-
-    fun hudPull(titleId: String?): Float = if (titleId?.uppercase() in HUD_PULL) 0.7f else 1f
-
     /** The same games composite a rendered scene with a full-screen quad, so 2D draws use the edge-lock mapping instead of the smooth pin. */
-    fun smoothPin2d(titleId: String?): Boolean = fadesEdges(titleId) || hudPull(titleId) != 1f
+    fun smoothPin2d(titleId: String?): Boolean = fadesEdges(titleId)
 
     private const val PREFS = "nebulos_azahar_state"
     private const val KEY_PREFIX = "fill43_"
