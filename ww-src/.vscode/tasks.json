@@ -1,0 +1,49 @@
+{
+  // Use Ctrl+Shift+B to run build tasks.
+  // Or "Run Build Task" in the Command Palette.
+  "version": "2.0.0",
+  "inputs": [
+    {
+        "id": "gameVersion",
+        "type": "pickString",
+        "options": [
+            "D44J01", // GCN JPN Kiosk Demo
+            "GZLJ01", // GCN JPN
+            "GZLE01", // GCN USA
+            "GZLP01", // GCN PAL
+            "D44J01 --debug --map --non-matching",
+        ],
+        "default": "GZLE01",
+        "description": "Game version to build."
+    },
+  ],
+  "tasks": [
+    {
+      "label": "ninja",
+      "type": "shell",
+      "command": "ninja",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "configure",
+      "type": "shell",
+      "command": "${command:python.interpreterPath} configure.py --version ${input:gameVersion}",
+      "problemMatcher": [],
+    },
+    {
+      "label": "ninja changes_all",
+      "type": "shell",
+      "command": "ninja changes_all",
+      "problemMatcher": [],
+    },
+    {
+      "label": "baseline all versions",
+      "type": "shell",
+      "command": "${command:python.interpreterPath} configure.py --version D44J01 && sleep 1 && ninja baseline && ${command:python.interpreterPath} configure.py --version GZLJ01 && sleep 1 && ninja baseline && ${command:python.interpreterPath} configure.py --version GZLE01 && sleep 1 && ninja baseline && ${command:python.interpreterPath} configure.py --version GZLP01 && sleep 1 && ninja baseline",
+      "problemMatcher": [],
+    },
+  ]
+}

@@ -244,5 +244,5 @@ if (want("tphd")) include(":recomp-common", ":core-tphd")
 // ../longshot-android/lift.sh, build with build.sh and glue/build.sh, then package.sh.
 if (want("longshot")) include(":recomp-common", ":core-longshot")
 
-// :core-tww (GameCube, The Wind Waker USA): the zeldaret/tww decompilation as a native port (../ww-src, branch nebulos-usa-mac). Build first: cmake android build in ../ww-src/build/android, strip into ../ww-src/nebulos-jniLibs.
+// :core-tww (GameCube, The Wind Waker USA): the zeldaret/tww decompilation as a native port (./ww-src). Build first: ww-src/build_android.sh (strips into ww-src/nebulos-jniLibs).
 if (want("tww")) include(":recomp-common", ":core-tww")
