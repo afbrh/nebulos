@@ -143,22 +143,20 @@ internal fun BluetoothSettings(expanded: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-internal fun KioskSettings(expanded: Boolean, onToggle: () -> Unit) {
+internal fun KioskSettings() {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     val owner = remember(tick) { Kiosk.isOwner(ctx) }
     var confirm by remember { mutableStateOf(false) }
-    SettingRow("KIOSK MODE", if (owner) "ON" else "OFF", expanded, onToggle) {
-        if (owner) {
-            Note("Nebulos is the only screen: no Android status bar, navigation bar or launcher. Hold the power button for restart and shut down.")
-            FocusLine("OPEN ANDROID SETTINGS") { openAndroid(ctx, Settings.ACTION_SETTINGS) }
-            FocusLine(if (confirm) "PRESS AGAIN TO EXIT KIOSK MODE" else "EXIT KIOSK MODE", tint = Color(0xFFFF6B4A).takeIf { confirm }) {
-                if (!confirm) confirm = true else { ctx.activity()?.let { Kiosk.exit(it) }; confirm = false; tick++ }
-            }
-        } else {
-            Note("Not set up. Accreator turns it on when it installs Nebulos on a device that has no accounts, or run once from a computer: ${Kiosk.SETUP_COMMAND}")
-        }
+    // An OFF/ON switch like the other two-value settings. OFF asks for a second press; ON cannot be set here (a computer sets it up).
+    SegmentedRow("KIOSK MODE", listOf("OFF", "ON"), if (owner) 1 else 0) { v ->
+        if (v == 0 && owner) { if (!confirm) confirm = true else { ctx.activity()?.let { Kiosk.exit(it) }; confirm = false; tick++ } }
+        else if (v == 1 && !owner) confirm = true
+        else confirm = false
     }
+    if (confirm && owner) Note("PRESS OFF AGAIN TO LEAVE KIOSK MODE. THE ANDROID SCREENS COME BACK.")
+    else if (confirm) Note("KIOSK MODE IS SET UP FROM A COMPUTER: ACCRETOR DOES IT WHEN IT INSTALLS NEBULOS ON A DEVICE WITH NO ACCOUNTS. OR RUN: ${Kiosk.SETUP_COMMAND}")
+    if (owner) FocusLine("OPEN ANDROID SETTINGS") { openAndroid(ctx, Settings.ACTION_SETTINGS) }
 }
 
 @Composable

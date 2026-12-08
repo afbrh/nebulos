@@ -534,7 +534,7 @@ private fun LaunchPanel(resume: Boolean, launchFocus: FocusRequester, onResume: 
 
 /** A setting with a few choices side by side in one pill, the chosen one filled orange (the same control as Accreator's View setting). */
 @Composable
-private fun SegmentedRow(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun SegmentedRow(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val pill = RoundedCornerShape(8.dp)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -735,7 +735,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
             SegmentedRow("NEBULOS SET AS HOME LAUNCHER", listOf("OFF", "ON"), if (isHome) 1 else 0) { if ((it == 1) != isHome) openHomeAppSettings(ctx) }
         }
         item { Section("SYSTEM") }
-        item { KioskSettings(open == "kiosk") { toggle("kiosk") } }
+        item { Column { KioskSettings() } }
         item { UpdateSettings(open == "update") { toggle("update") } }
         item { Section("ABOUT") }
         item { Note("Nebulos ${BuildConfig.VERSION_NAME} - GPLv3. Embedded emulator cores keep their own licenses.") }
