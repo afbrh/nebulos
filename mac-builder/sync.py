@@ -12,7 +12,7 @@
 
 A game already copied (same file size and date, same device) is skipped; `--force` copies it again. The note of what was copied
 is `sync-state.json` in the work folder, and is forgotten when the app is installed with `install --fresh`."""
-import argparse, atexit, json, os, shutil, signal, subprocess, sys, threading, time
+import argparse, atexit, json, os, re, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 import games as registry
@@ -117,13 +117,64 @@ def cmd_connection(a):
     print(json.dumps(dict(adb=True, states=states)))
 
 
+WIRELESS_PORT = 5555
+
+
+def wifi_ip(serial):
+    """The device's Wi-Fi address (empty when it is not on a network)."""
+    _, text, _ = adb(serial, "shell", "ip -4 -o addr show wlan0")
+    m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/", text)
+    return m.group(1) if m else ""
+
+
+def reconnect_wireless():
+    """Try the addresses of devices that were switched to wireless before (silently; a device that is off or elsewhere just does not show)."""
+    for ip in state().get("wireless", []):
+        try:
+            subprocess.run([ADB, "connect", f"{ip}:{WIRELESS_PORT}"], capture_output=True, text=True, timeout=3)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def cmd_wireless(a):
+    """With the device on the cable: switch it to Wi-Fi debugging and connect to it by its address. After that the cable can go."""
+    serial = a.serial
+    if not serial or ":" in serial:
+        print(json.dumps(dict(ok=False, message="Plug the device in with the cable first: it is switched to wireless from there."))); return
+    ip = wifi_ip(serial)
+    if not ip:
+        print(json.dumps(dict(ok=False, message="The device is not on a Wi-Fi network. On it open Nebulos > Settings > Wi-Fi and join the same network as this Mac, then try again."))); return
+    adb(serial, "tcpip", WIRELESS_PORT)
+    time.sleep(2)
+    code, o, e = adb(None, "connect", f"{ip}:{WIRELESS_PORT}")
+    ok = "connected" in o.lower() and "cannot" not in o.lower() and "failed" not in o.lower()
+    if not ok:
+        print(json.dumps(dict(ok=False, message=f"Could not reach {ip}. Is this Mac on the same Wi-Fi network as the device? ({o or e})"))); return
+    st = state(); ips = st.get("wireless", [])
+    if ip not in ips:
+        ips.append(ip)
+    st["wireless"] = ips; save_state(st)
+    print(json.dumps(dict(ok=True, ip=ip, message=f"Connected over Wi-Fi at {ip}. The cable can be unplugged.")))
+
+
 def cmd_devices(a):
+    reconnect_wireless()
     code, text, _ = adb(None, "devices")
     devs = []
+    usb_ids = set()
+    for line in text.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device" and ":" not in parts[0]:
+            _, sn, _ = adb(parts[0], "shell", "getprop", "ro.serialno")
+            usb_ids.add(sn)
     for line in text.splitlines()[1:]:
         parts = line.split()
         if len(parts) >= 2 and parts[1] == "device":
             s = parts[0]
+            if ":" in s:                      # a wireless entry for a device the cable already shows: list it once
+                _, sn, _ = adb(s, "shell", "getprop", "ro.serialno")
+                if sn in usb_ids:
+                    continue
             _, model, _ = adb(s, "shell", "getprop", "ro.product.model")
             _, installed, _ = adb(s, "shell", "pm", "list", "packages", PACKAGE)
             _, files, _ = adb(s, "shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE")
@@ -512,6 +563,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("devices").set_defaults(f=cmd_devices)
     sub.add_parser("connection").set_defaults(f=cmd_connection)
+    s = sub.add_parser("wireless"); s.add_argument("--serial"); s.set_defaults(f=cmd_wireless)
     s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_scan)
     s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("list"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_list)

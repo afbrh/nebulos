@@ -492,6 +492,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     let pathsPanel = NSView()
     var pathsMonitor: Any?
     let pathsButton = NSButton(title: "Paths", target: nil, action: nil)
+    let wirelessButton = NSButton(title: "Go wireless", target: nil, action: nil)
 
     var serial: String { devices.indices.contains(devicePopup.indexOfSelectedItem) ? devices[devicePopup.indexOfSelectedItem].serial : "" }
     var device: Device? { devices.indices.contains(devicePopup.indexOfSelectedItem) ? devices[devicePopup.indexOfSelectedItem] : nil }
@@ -571,7 +572,11 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         devicePopup.action = #selector(devicePicked)
         storagePopup.target = self
         storagePopup.action = #selector(storageChanged)
-        let deviceMenus = NSStackView(views: [devicePopup, storagePopup])   // device and where its game data goes, side by side
+        wirelessButton.target = self
+        wirelessButton.action = #selector(goWireless)
+        wirelessButton.bezelStyle = .rounded
+        wirelessButton.isHidden = true   // (only while the device is on the cable: see deviceChanged)
+        let deviceMenus = NSStackView(views: [devicePopup, storagePopup, wirelessButton])   // device and where its game data goes, side by side
         deviceMenus.spacing = 8
         storagePopup.isHidden = true   // (only shown when there is a choice: see fillStorage)
         deviceHint.textColor = .systemRed
@@ -1159,6 +1164,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             2. Open Settings > System > Developer options and switch on "USB debugging".
             3. Plug the device into this Mac with a USB cable that carries data (some cables only charge). If the device asks for a USB mode, pick "File transfer".
             4. On the device tap "Allow" when it asks "Allow USB debugging?" (tick "Always allow from this computer").
+            Once it is connected you can press "Go wireless" (next to the device name): after that the cable is optional while the device and this Mac are on the same Wi-Fi.
             This list updates by itself when the device shows up.
             """
             if info == nil || info?.adb == false {
@@ -1239,6 +1245,21 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
 
     var storageFree: Int64 { Settings.storage == "card" ? (device?.cardFreeBytes ?? 0) : (device?.freeBytes ?? 0) }
 
+    /// Switch the cabled device to Wi-Fi debugging; afterwards the cable can go and the device shows up by its address.
+    @objc func goWireless() {
+        guard !serial.isEmpty else { return }
+        wirelessButton.isEnabled = false
+        wirelessButton.title = "Connecting ..."
+        capture(["wireless", "--serial", serial]) { _, text in
+            struct R: Decodable { let ok: Bool; let message: String }
+            let r = try? JSONDecoder().decode(R.self, from: Data(text.utf8))
+            self.wirelessButton.isEnabled = true
+            self.wirelessButton.title = "Go wireless"
+            self.alert(r?.ok == true ? "Wireless is on" : "Could not go wireless", r?.message ?? "No answer from the sync tool.")
+            self.refreshDevices()
+        }
+    }
+
     @objc func devicePicked() { deviceChanged(); if !Settings.roms.isEmpty { check() } }
 
     @objc func deviceChanged() {
@@ -1253,9 +1274,11 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             connectGuide.isHidden = false
             deviceHint.isHidden = true
             pathsButton.contentTintColor = brandOrange
+            wirelessButton.isHidden = true
             return
         }
         connectGuide.isHidden = true
+        wirelessButton.isHidden = d.serial.contains(":")
         flag(installedLabel, d.installed, "YES", "NO: Install / Sync puts it on the device")
         flag(filesLabel, d.installed ? d.allFiles : nil, "ON", "OFF")
         freeLabel.stringValue = sizeText(d.freeBytes); freeLabel.textColor = .labelColor
