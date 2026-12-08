@@ -717,6 +717,12 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
             SegmentedRow("VIEW", listOf("LIST", "ART"), if (mode == "art") 1 else 0) { vm.setViewMode(if (it == 1) "art" else "list") }
         }
         item {
+            val isHome by rememberIsHomeApp()
+            // (Android decides the home app: either choice opens its home-app screen, where it is changed)
+            SegmentedRow("NEBULOS SET AS HOME LAUNCHER", listOf("OFF", "ON"), if (isHome) 1 else 0) { if ((it == 1) != isHome) openHomeAppSettings(ctx) }
+        }
+        item { Column { KioskSettings() } }
+        item {
             val saveName = if (saveWarning != null) "APP STORAGE (WARNING)" else saveInfo?.path?.let(::friendlyPath) ?: "NOT SET UP YET"
             SettingRow("SAVE DATA FOLDER", saveName, open == "save", { toggle("save") }) {
                 if (saveWarning != null) Note("WARNING: $saveWarning")
@@ -729,15 +735,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
             }
         }
         if (saveWarning != null && open != "save") item { Note("WARNING: $saveWarning") }
-        item {
-            val isHome by rememberIsHomeApp()
-            // (Android decides the home app: either choice opens its home-app screen, where it is changed)
-            SegmentedRow("NEBULOS SET AS HOME LAUNCHER", listOf("OFF", "ON"), if (isHome) 1 else 0) { if ((it == 1) != isHome) openHomeAppSettings(ctx) }
-        }
-        item { Section("SYSTEM") }
-        item { Column { KioskSettings() } }
         item { UpdateSettings(open == "update") { toggle("update") } }
-        item { Section("ABOUT") }
         item { Note("Nebulos ${BuildConfig.VERSION_NAME} - GPLv3. Embedded emulator cores keep their own licenses.") }
     }
     }
