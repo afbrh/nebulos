@@ -157,6 +157,18 @@ def cmd_wireless(a):
     print(json.dumps(dict(ok=True, ip=ip, message=f"Connected over Wi-Fi at {ip}. The cable can be unplugged.")))
 
 
+def cmd_update(a):
+    """Copy the Nebulos app file to the device's update folder; Nebulos > Settings > Software update installs it (no cable needed afterwards)."""
+    apk = Path(a.apk)
+    if not apk.is_file():
+        print(json.dumps(dict(ok=False, message="The Nebulos app file is not there: " + str(apk)))); return
+    adb(a.serial, "shell", "mkdir", "-p", "/storage/emulated/0/_nebulos/update")
+    code, o, e = adb(a.serial, "push", str(apk), "/storage/emulated/0/_nebulos/update/nebulos.apk")
+    if code != 0:
+        print(json.dumps(dict(ok=False, message=f"Could not copy the update: {e or o}"))); return
+    print(json.dumps(dict(ok=True, message="The update is on the device. On it open Nebulos > Settings > Software update and choose Install.")))
+
+
 def cmd_devices(a):
     reconnect_wireless()
     code, text, _ = adb(None, "devices")
@@ -563,6 +575,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("devices").set_defaults(f=cmd_devices)
     sub.add_parser("connection").set_defaults(f=cmd_connection)
+    s = sub.add_parser("update"); s.add_argument("--serial"); s.add_argument("--apk", required=True); s.set_defaults(f=cmd_update)
     s = sub.add_parser("wireless"); s.add_argument("--serial"); s.set_defaults(f=cmd_wireless)
     s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_scan)
     s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)

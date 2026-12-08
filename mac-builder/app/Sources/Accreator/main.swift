@@ -493,6 +493,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     var pathsMonitor: Any?
     let pathsButton = NSButton(title: "Paths", target: nil, action: nil)
     let wirelessButton = NSButton(title: "Go wireless", target: nil, action: nil)
+    let updateButton = NSButton(title: "Send update", target: nil, action: nil)
 
     var serial: String { devices.indices.contains(devicePopup.indexOfSelectedItem) ? devices[devicePopup.indexOfSelectedItem].serial : "" }
     var device: Device? { devices.indices.contains(devicePopup.indexOfSelectedItem) ? devices[devicePopup.indexOfSelectedItem] : nil }
@@ -576,7 +577,11 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         wirelessButton.action = #selector(goWireless)
         wirelessButton.bezelStyle = .rounded
         wirelessButton.isHidden = true   // (only while the device is on the cable: see deviceChanged)
-        let deviceMenus = NSStackView(views: [devicePopup, storagePopup, wirelessButton])   // device and where its game data goes, side by side
+        updateButton.target = self
+        updateButton.action = #selector(sendUpdate)
+        updateButton.bezelStyle = .rounded
+        updateButton.isHidden = true
+        let deviceMenus = NSStackView(views: [devicePopup, storagePopup, updateButton, wirelessButton])   // device and where its game data goes, side by side
         deviceMenus.spacing = 8
         storagePopup.isHidden = true   // (only shown when there is a choice: see fillStorage)
         deviceHint.textColor = .systemRed
@@ -1260,6 +1265,20 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         }
     }
 
+    /// Copy this Accreator's Nebulos app to the device; the device offers it under Settings > Software update.
+    @objc func sendUpdate() {
+        guard !serial.isEmpty else { return }
+        updateButton.isEnabled = false
+        updateButton.title = "Sending ..."
+        capture(["update", "--serial", serial, "--apk", Settings.apkPath]) { _, text in
+            struct R: Decodable { let ok: Bool; let message: String }
+            let r = try? JSONDecoder().decode(R.self, from: Data(text.utf8))
+            self.updateButton.isEnabled = true
+            self.updateButton.title = "Send update"
+            self.alert(r?.ok == true ? "Update sent" : "Could not send the update", r?.message ?? "No answer from the sync tool.")
+        }
+    }
+
     @objc func devicePicked() { deviceChanged(); if !Settings.roms.isEmpty { check() } }
 
     @objc func deviceChanged() {
@@ -1275,10 +1294,12 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             deviceHint.isHidden = true
             pathsButton.contentTintColor = brandOrange
             wirelessButton.isHidden = true
+            updateButton.isHidden = true
             return
         }
         connectGuide.isHidden = true
         wirelessButton.isHidden = d.serial.contains(":")
+        updateButton.isHidden = !d.installed
         flag(installedLabel, d.installed, "YES", "NO: Install / Sync puts it on the device")
         flag(filesLabel, d.installed ? d.allFiles : nil, "ON", "OFF")
         freeLabel.stringValue = sizeText(d.freeBytes); freeLabel.textColor = .labelColor

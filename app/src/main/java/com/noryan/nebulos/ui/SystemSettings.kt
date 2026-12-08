@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import com.noryan.nebulos.system.BluetoothControl
 import com.noryan.nebulos.system.Kiosk
+import com.noryan.nebulos.system.SelfUpdate
 import com.noryan.nebulos.system.WifiControl
 import com.noryan.nebulos.ui.components.FocusLine
 import com.noryan.nebulos.ui.components.LocalListIndent
@@ -157,5 +158,22 @@ internal fun KioskSettings(expanded: Boolean, onToggle: () -> Unit) {
         } else {
             Note("Not set up. Accreator turns it on when it installs Nebulos on a device that has no accounts, or run once from a computer: ${Kiosk.SETUP_COMMAND}")
         }
+    }
+}
+
+@Composable
+internal fun UpdateSettings(expanded: Boolean, onToggle: () -> Unit) {
+    val ctx = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    val pending = remember(tick, expanded) { SelfUpdate.pending(ctx) }
+    var message by remember { mutableStateOf<String?>(null) }
+    SettingRow("SOFTWARE UPDATE", if (pending != null) "VERSION ${pending.versionName} READY" else "UP TO DATE", expanded, onToggle) {
+        if (pending != null) {
+            Note("A newer Nebulos (version ${pending.versionName}, ${pending.bytes / 1_000_000} MB) was sent from Accreator. Installing restarts Nebulos; games, saves and settings stay.")
+            FocusLine("INSTALL VERSION ${pending.versionName}") { message = SelfUpdate.install(ctx) ?: "INSTALLING ... NEBULOS RESTARTS WHEN DONE" }
+        } else {
+            Note("Nothing waiting. In Accreator press \"Send update\" (or just Sync) and a newer Nebulos shows up here.")
+        }
+        message?.let { Note(it) }
     }
 }

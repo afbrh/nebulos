@@ -700,6 +700,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
         item { WifiSettings(open == "wifi") { toggle("wifi") } }
         item { BluetoothSettings(open == "bt") { toggle("bt") } }
         item { KioskSettings(open == "kiosk") { toggle("kiosk") } }
+        item { UpdateSettings(open == "update") { toggle("update") } }
         item { Section("ABOUT") }
         item { Note("Nebulos ${BuildConfig.VERSION_NAME} - GPLv3. Embedded emulator cores keep their own licenses.") }
     }

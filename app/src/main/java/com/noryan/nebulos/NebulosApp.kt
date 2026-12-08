@@ -26,6 +26,7 @@ class NebulosApp : Application() {
             .fallbackToDestructiveMigrationFrom(true, 1).build()
         prefs = Prefs(this)
         cleanLeftovers()
+        runCatching { com.noryan.nebulos.system.SelfUpdate.cleanup(this) }
         writeStorageReport()
     }
 
