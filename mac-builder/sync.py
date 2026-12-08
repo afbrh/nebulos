@@ -142,8 +142,26 @@ def cmd_wireless(a):
     if not serial or ":" in serial:
         print(json.dumps(dict(ok=False, message="Plug the device in with the cable first: it is switched to wireless from there."))); return
     ip = wifi_ip(serial)
+    ssid = a.ssid
+    if not ip and ssid:
+        # join the network from the cable first (the password comes in the environment, not on this command line)
+        pw = os.environ.get("NEBULOS_WIFI_PASSWORD", "")
+        adb(serial, "shell", "svc", "wifi", "enable")
+        # Android's shell refuses "cmd wifi connect-network" on this device, so the Nebulos app (the device owner) does the join
+        code, o, e = adb(serial, "shell", "am", "broadcast", "-n", f"{PACKAGE}/com.noryan.nebulos.system.JoinWifiReceiver", "--es", "ssid", ssid, "--es", "pw", pw)
+        if "result=1" not in o:
+            why = re.search(r'data="([^"]*)"', o)
+            print(json.dumps(dict(ok=False, needsWifi=True, message=f"The device could not join \"{ssid}\": {why.group(1) if why else (e or o)[:120]}"))); return
+        for _ in range(20):
+            time.sleep(1)
+            ip = wifi_ip(serial)
+            if ip:
+                break
+        if not ip:
+            adb(serial, "shell", "am", "broadcast", "-n", f"{PACKAGE}/com.noryan.nebulos.system.JoinWifiReceiver", "--es", "ssid", ssid, "--ez", "forget", "true")   # (do not keep a network that did not work)
+            print(json.dumps(dict(ok=False, needsWifi=True, message=f"The device could not join \"{ssid}\". Check the name and the password, and that the network is 2.4 GHz or 5 GHz and open to new devices. ({(o or e)[:120]})"))); return
     if not ip:
-        print(json.dumps(dict(ok=False, message="The device is not on a Wi-Fi network. On it open Nebulos > Settings > Wi-Fi and join the same network as this Mac, then try again."))); return
+        print(json.dumps(dict(ok=False, needsWifi=True, message="The device is not on a Wi-Fi network. On it open Nebulos > Settings > Wi-Fi and join the same network as this Mac, then try again."))); return
     adb(serial, "tcpip", WIRELESS_PORT)
     time.sleep(2)
     code, o, e = adb(None, "connect", f"{ip}:{WIRELESS_PORT}")
@@ -576,7 +594,7 @@ def main():
     sub.add_parser("devices").set_defaults(f=cmd_devices)
     sub.add_parser("connection").set_defaults(f=cmd_connection)
     s = sub.add_parser("update"); s.add_argument("--serial"); s.add_argument("--apk", required=True); s.set_defaults(f=cmd_update)
-    s = sub.add_parser("wireless"); s.add_argument("--serial"); s.set_defaults(f=cmd_wireless)
+    s = sub.add_parser("wireless"); s.add_argument("--serial"); s.add_argument("--ssid", default=""); s.set_defaults(f=cmd_wireless)
     s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_scan)
     s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("list"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_list)

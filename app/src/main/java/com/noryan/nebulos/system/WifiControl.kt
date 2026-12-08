@@ -73,6 +73,29 @@ object WifiControl {
         return null
     }
 
+    /** Joins the named network without a scan (for Accreator over the cable): an empty [password] means an open network. Returns a problem text or null. */
+    fun join(ctx: Context, ssid: String, password: String): String? {
+        if (!Kiosk.isOwner(ctx)) return "NEEDS KIOSK MODE (DEVICE OWNER)"
+        if (password.isNotEmpty() && password.length < 8) return "PASSWORD: 8 CHARACTERS OR MORE"
+        val w = wm(ctx)
+        runCatching { w.isWifiEnabled = true }
+        forget(ctx, ssid)
+        val cfg = WifiConfiguration().apply {
+            SSID = "\"$ssid\""
+            if (password.isEmpty()) allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE)
+            else {
+                // WPA3-only networks (seen in the last scan) use SAE; everything else the usual WPA2 password
+                val caps = runCatching { w.scanResults }.getOrNull().orEmpty().filter { it.SSID == ssid }.joinToString(" ") { it.capabilities }
+                if (caps.contains("SAE") && !caps.contains("PSK")) allowedKeyManagement.set(WifiConfiguration.KeyMgmt.SAE) else allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK)
+                preSharedKey = "\"$password\""
+            }
+        }
+        val id = runCatching { w.addNetwork(cfg) }.getOrDefault(-1)
+        if (id < 0) return "THE DEVICE REFUSED THE NETWORK"
+        runCatching { w.enableNetwork(id, true); w.reconnect() }
+        return null
+    }
+
     /** Removes the saved network of that name (the ones Nebulos added). */
     fun forget(ctx: Context, ssid: String) {
         val w = wm(ctx)

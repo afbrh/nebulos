@@ -78,3 +78,14 @@ class UpdatedReceiver : BroadcastReceiver() {
         runCatching { ctx.startActivity(Intent(ctx, com.noryan.nebulos.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 }
+
+/** Accreator over the cable: `am broadcast -n .../.system.JoinWifiReceiver --es ssid NAME --es pw PASSWORD`. Only the adb shell may send it (permission DUMP). */
+class JoinWifiReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        val ssid = i.getStringExtra("ssid").orEmpty()
+        if (i.getBooleanExtra("forget", false)) { WifiControl.forget(ctx, ssid); resultCode = 1; resultData = "OK"; return }
+        val err = if (ssid.isEmpty()) "NO NETWORK NAME" else WifiControl.join(ctx, ssid, i.getStringExtra("pw").orEmpty())
+        resultCode = if (err == null) 1 else 2
+        resultData = err ?: "OK"
+    }
+}

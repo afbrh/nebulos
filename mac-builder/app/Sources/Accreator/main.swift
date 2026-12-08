@@ -187,9 +187,10 @@ func pythonProcess(_ args: [String]) -> Process {
 }
 
 /// A short command whose whole output is wanted (JSON).
-func capture(_ args: [String], _ completion: @escaping (Int32, String) -> Void) {
+func capture(_ args: [String], env: [String: String] = [:], _ completion: @escaping (Int32, String) -> Void) {
     DispatchQueue.global().async {
         let p = pythonProcess(args)
+        if !env.isEmpty { p.environment = (p.environment ?? [:]).merging(env) { $1 } }
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
@@ -1251,18 +1252,52 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     var storageFree: Int64 { Settings.storage == "card" ? (device?.cardFreeBytes ?? 0) : (device?.freeBytes ?? 0) }
 
     /// Switch the cabled device to Wi-Fi debugging; afterwards the cable can go and the device shows up by its address.
-    @objc func goWireless() {
+    @objc func goWireless() { runWireless(ssid: "", password: "") }
+
+    func runWireless(ssid: String, password: String) {
         guard !serial.isEmpty else { return }
         wirelessButton.isEnabled = false
         wirelessButton.title = "Connecting ..."
-        capture(["wireless", "--serial", serial]) { _, text in
-            struct R: Decodable { let ok: Bool; let message: String }
+        var args = ["wireless", "--serial", serial]
+        if !ssid.isEmpty { args += ["--ssid", ssid] }
+        capture(args, env: password.isEmpty ? [:] : ["NEBULOS_WIFI_PASSWORD": password]) { _, text in
+            struct R: Decodable { let ok: Bool; let message: String; let needsWifi: Bool? }
             let r = try? JSONDecoder().decode(R.self, from: Data(text.utf8))
             self.wirelessButton.isEnabled = true
             self.wirelessButton.title = "Go wireless"
+            if r?.needsWifi == true, let creds = self.askWifi(retry: !ssid.isEmpty, note: r?.message ?? "") {
+                self.runWireless(ssid: creds.0, password: creds.1); return
+            }
+            if r?.needsWifi == true { return }   // (the user cancelled the Wi-Fi question)
             self.alert(r?.ok == true ? "Wireless is on" : "Could not go wireless", r?.message ?? "No answer from the sync tool.")
             self.refreshDevices()
         }
+    }
+
+    /// The device is not on Wi-Fi: ask for the network to put it on (name and password; the password is passed on once and never stored).
+    func askWifi(retry: Bool, note: String) -> (String, String)? {
+        let a = NSAlert()
+        a.messageText = "Put the device on Wi-Fi"
+        a.informativeText = (retry ? note + "\n\n" : "") + "Type the name and password of the Wi-Fi network. Use the same network as this Mac. The password is sent to the device once and Accreator does not keep it. Leave the password empty for an open network."
+        let name = NSTextField(frame: NSRect(x: 0, y: 30, width: 280, height: 24)); name.placeholderString = "Network name"
+        if let cur = macWifiName() { name.stringValue = cur }
+        let pw = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24)); pw.placeholderString = "Password"
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 56)); box.addSubview(name); box.addSubview(pw)
+        a.accessoryView = box
+        a.addButton(withTitle: "Join"); a.addButton(withTitle: "Cancel")
+        a.window.initialFirstResponder = name.stringValue.isEmpty ? name : pw
+        guard a.runModal() == .alertFirstButtonReturn, !name.stringValue.isEmpty else { return nil }
+        return (name.stringValue, pw.stringValue)
+    }
+
+    /// The Wi-Fi network this Mac is on, when macOS says (it may not).
+    func macWifiName() -> String? {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup"); p.arguments = ["-getairportnetwork", "en0"]
+        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let t = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        guard let r = t.range(of: "Network: ") else { return nil }
+        return String(t[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Copy this Accreator's Nebulos app to the device; the device offers it under Settings > Software update.
