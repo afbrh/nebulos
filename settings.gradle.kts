@@ -89,9 +89,6 @@ if (want("darkchronicle")) include(":recomp-common", ":core-darkchronicle")
 // :core-sly (PS2: the Sly Cooper trilogy via SafeHouse, ../safehouse-src, local only, no license file). Sources and libraries are staged by core-sly/stage.py. See core-sly/README-sly.md.
 if (want("sly")) include(":recomp-common", ":core-sly")
 
-// :core-melee (GameCube: Super Smash Bros. Melee via Melee Unlocked's Source Port, ../meleeunlocked-src, local only). Native libraries are staged by core-melee/stage.py. See core-melee/README-melee.md.
-if (want("melee")) include(":core-melee")
-
 // :core-ico (PS2, ICO). ico-pc (the ICO decomp + native SDL3/Vulkan port, MIT) from ../ico-pc (local branch `nebulos-local`, never pushed); its CMake build runs
 // from this module (needs a source-built DXC under ico-pc/tools/toolchain/deps/dxc, see core-ico/README-ico.md), SDL3 static from recomp-common.
 if (want("ico")) include(":recomp-common", ":core-ico")
@@ -215,10 +212,6 @@ if (want("firered")) include(":recomp-common", ":core-firered")
 // :core-gb (Game Boy / Game Boy Color: Pokemon Red/Blue/Yellow/Gold/Silver/Crystal, Super Mario Land 1 and 2, Link's Awakening DX): gb-recompiled from
 // ../gbrecomp-src (local branch nebulos-local, never pushed). Java/Kotlin only: each game's library is made on the player's Mac. See core-gb/README-gb.md.
 if (want("gb")) include(":recomp-common", ":core-gb")
-
-// :core-ssb (Nintendo 64, Super Smash Bros. US v1.0): BattleShip (JRickey, MIT; ../battleship-src, local branch nebulos-local, never pushed); native libs by
-// ../battleship-src/nebulos/build_native.sh. The game library is made on the player's Mac. See core-ssb/README-ssb.md.
-if (want("ssb")) include(":recomp-common", ":core-ssb")
 
 // :core-smb3 (NES, Super Mario Bros. 3): NESRecomp's cycle runtime (the engine in ../smb1-src, ../smb3-src for the rest; local, never pushed). The game library is made on
 // the player's Mac (smb3-src/nebulos/android). See core-smb3 sources.

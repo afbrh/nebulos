@@ -463,6 +463,7 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
     let filesLabel = NSTextField(labelWithString: "")
     let freeLabel = NSTextField(labelWithString: "")
     let deviceHint = NSTextField(wrappingLabelWithString: "")
+    let connectGuide = NSTextField(wrappingLabelWithString: "")   // the walk-through for connecting a device, drawn over the empty right-hand pane
     let table = NSTableView()          // games on the Mac that are not in Nebulos yet
     let deviceTable = NSTableView()    // games in Nebulos on the device
     var left: [Game] = [], right: [Game] = []
@@ -625,6 +626,18 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             return sc
         }
         let leftGridScroll = makeGrid(leftGrid), rightGridScroll = makeGrid(rightGrid)
+        connectGuide.font = appFont(14)
+        connectGuide.textColor = .white
+        connectGuide.isHidden = true
+        connectGuide.translatesAutoresizingMaskIntoConstraints = false
+        let guideHost = NSView()   // the guide sits in the right grid's own background, so it shows whenever that grid has no tiles
+        guideHost.addSubview(connectGuide)
+        NSLayoutConstraint.activate([
+            connectGuide.topAnchor.constraint(equalTo: guideHost.topAnchor, constant: 24),
+            connectGuide.leadingAnchor.constraint(equalTo: guideHost.leadingAnchor, constant: 24),
+            connectGuide.trailingAnchor.constraint(equalTo: guideHost.trailingAnchor, constant: -24),
+        ])
+        rightGrid.backgroundView = guideHost
         listScrolls = [leftScroll, rightScroll]; gridScrolls = [leftGridScroll, rightGridScroll]
         func heading(_ t: String) -> NSTextField { let l = NSTextField(labelWithString: t); l.font = appFont(14); return l }
         // Both columns start with a 26 pt bar: the left one's title, and over the right list the device menu, centered (it names the device whose games the list shows)
@@ -1111,6 +1124,68 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         })
     }
 
+    var connectionGuide = ""
+
+    /// The guide in a plain system font with room between lines and steps (the pixel font is hard to read at this length): the first line as a heading, each numbered step hanging under its number.
+    func styledGuide(_ text: String) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let lines = text.components(separatedBy: "\n").filter { !$0.isEmpty }
+        for (i, line) in lines.enumerated() {
+            let numbered = line.range(of: #"^\d\.\s"#, options: .regularExpression) != nil
+            let para = NSMutableParagraphStyle()
+            para.lineSpacing = 4
+            para.paragraphSpacing = numbered ? 14 : 12
+            if numbered { para.headIndent = 26; para.firstLineHeadIndent = 0 }
+            let heading = i == 0 && lines.count > 1
+            let font = heading ? NSFont.systemFont(ofSize: 17, weight: .semibold) : NSFont.systemFont(ofSize: 15)
+            let a = NSMutableAttributedString(string: line + (i == lines.count - 1 ? "" : "\n"), attributes: [
+                .font: font, .paragraphStyle: para, .foregroundColor: heading ? brandOrange : NSColor(white: 0.92, alpha: 1)])
+            if numbered { a.addAttributes([.font: NSFont.systemFont(ofSize: 15, weight: .bold), .foregroundColor: brandOrange], range: NSRange(location: 0, length: 2)) }
+            out.append(a)
+        }
+        return out
+    }
+    var deviceWatch: Timer?
+
+    /// With no device the Nova may be unplugged, USB debugging may be off, or the Allow prompt on the device may be waiting: ask adb and say which step is next.
+    func loadConnectionGuide() {
+        capture(["connection"]) { _, text in
+            struct State: Decodable { let serial: String; let state: String }
+            struct Info: Decodable { let adb: Bool; let states: [State] }
+            let info = try? JSONDecoder().decode(Info.self, from: Data(text.utf8))
+            let steps = """
+            To connect your device (it only has to be done once):
+            1. On the device open Settings > About, and tap "Build number" seven times to turn on Developer options.
+            2. Open Settings > System > Developer options and switch on "USB debugging".
+            3. Plug the device into this Mac with a USB cable that carries data (some cables only charge). If the device asks for a USB mode, pick "File transfer".
+            4. On the device tap "Allow" when it asks "Allow USB debugging?" (tick "Always allow from this computer").
+            This list updates by itself when the device shows up.
+            """
+            if info == nil || info?.adb == false {
+                self.connectionGuide = "Accreator needs Android's adb tool and cannot find it. Install it (in Terminal: brew install --cask android-platform-tools, or download \"SDK Platform-Tools\" from developer.android.com and put it in ~/Library/Android/sdk/platform-tools), then press Refresh.\n\n" + steps
+            } else if let u = info?.states.first(where: { $0.state == "unauthorized" }) {
+                self.connectionGuide = "The device (\(u.serial)) is plugged in but waiting for you: unlock it and tap \"Allow\" on the \"Allow USB debugging?\" question (tick \"Always allow from this computer\"). If no question appears, unplug the cable, plug it in again, or switch USB debugging off and on in Developer options."
+            } else if let o = info?.states.first(where: { $0.state == "offline" }) {
+                self.connectionGuide = "The device (\(o.serial)) is plugged in but not answering: unplug the cable and plug it in again. If it stays offline, switch USB debugging off and on in Developer options."
+            } else if let o = info?.states.first {
+                self.connectionGuide = "adb sees \"\(o.serial)\" in the state \"\(o.state)\": unplug and plug it in again, then press Refresh."
+            } else {
+                self.connectionGuide = steps
+            }
+            if self.devices.isEmpty { self.deviceChanged() }
+        }
+    }
+
+    /// While there is no device, look again every few seconds (tapping Allow on the device makes no USB event).
+    func watchForDevice() {
+        deviceWatch?.invalidate(); deviceWatch = nil
+        guard devices.isEmpty else { return }
+        deviceWatch = Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { [weak self] _ in
+            guard let self = self, self.running == nil else { return }
+            self.loadDevices(then: { if !self.devices.isEmpty && !Settings.roms.isEmpty { self.check() } })
+        }
+    }
+
     @objc func refreshDevices() { loadDevices(then: { if !Settings.roms.isEmpty { self.check() } }) }
 
     func loadDevices(then done: @escaping () -> Void) {
@@ -1120,7 +1195,10 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
             let models = self.devices.map { $0.model }
             self.devices.forEach { d in self.devicePopup.addItem(withTitle: models.filter { $0 == d.model }.count > 1 ? "\(d.model) (\(d.serial))" : d.model) }   // (the serial only tells two of the same model apart)
             if self.devices.isEmpty { self.devicePopup.addItem(withTitle: "no device: plug it in with USB") }
+            if !self.devices.isEmpty { self.connectionGuide = "" }
             self.deviceChanged()
+            if self.devices.isEmpty { self.loadConnectionGuide() }
+            self.watchForDevice()
             restyle(self.devicePopup); restyle(self.storagePopup)
             self.styleHeaderPopups()
             done()
@@ -1171,16 +1249,19 @@ final class Controller: NSObject, NSTableViewDataSource, NSTableViewDelegate, NS
         }
         guard let d = device else {
             flag(installedLabel, nil, "", ""); flag(filesLabel, nil, "", ""); freeLabel.stringValue = "-"; freeLabel.textColor = .secondaryLabelColor
-            deviceHint.stringValue = "No device: needs adb (Android platform-tools) and USB debugging switched on in the device's developer options."
-            deviceHint.isHidden = false
+            connectGuide.attributedStringValue = styledGuide(connectionGuide.isEmpty ? "Looking for a device ..." : connectionGuide)
+            connectGuide.isHidden = false
+            deviceHint.isHidden = true
             pathsButton.contentTintColor = brandOrange
             return
         }
+        connectGuide.isHidden = true
         flag(installedLabel, d.installed, "YES", "NO: Install / Sync puts it on the device")
         flag(filesLabel, d.installed ? d.allFiles : nil, "ON", "OFF")
         freeLabel.stringValue = sizeText(d.freeBytes); freeLabel.textColor = .labelColor
         let problem = d.installed && !d.allFiles
         deviceHint.stringValue = problem ? "Switch All files access on for Nebulos in the device's settings (Apps > Nebulos > Permissions > All files access)." : ""
+        deviceHint.textColor = .systemRed
         deviceHint.isHidden = !problem
         pathsButton.contentTintColor = problem ? brandOrange : .white   // (orange when the panel holds something that needs attention)
         restyle(pathsPanel)

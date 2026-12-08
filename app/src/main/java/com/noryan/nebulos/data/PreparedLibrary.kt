@@ -43,8 +43,9 @@ object PreparedLibrary {
 
     private fun file(ctx: Context): File? = ctx.getExternalFilesDir(null)?.let { File(it, FILE) }
 
-    /** Whether the library comes from the computer: a list is there, or this build takes no other ([BuildConfig.COMPUTER_LIBRARY_ONLY]). */
-    fun active(ctx: Context): Boolean = BuildConfig.COMPUTER_LIBRARY_ONLY || file(ctx)?.isFile == true
+    /** Always true: the games come from the computer (Accreator) and the app never looks for a ROMs folder. With no list yet the games screen says so. */
+    @Suppress("UNUSED_PARAMETER")
+    fun active(ctx: Context): Boolean = true
 
     /** The ROM path a core is given for [g]: the listed path when its game has no file ([Entry.prepared]), else null (resolve it as a file). */
     fun preparedPath(ctx: Context, g: GameEntity): Entry? = load(ctx)?.entry(g.realPath)?.takeIf { it.prepared }

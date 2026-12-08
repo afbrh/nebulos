@@ -444,8 +444,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val prev = withContext(Dispatchers.IO) { dao.all() }
                 val prevMap = HashMap<String, GameEntity>().also { m -> prev.forEach { m[it.realPath ?: it.uri] = it } }
                 val res = if (computerPrepared) {
-                    val list = withContext(Dispatchers.IO) { PreparedLibrary.load(getApplication()) }?.entities(prevMap).orEmpty()
-                    ScanResult(list, trustworthy = list.isNotEmpty())
+                    // A list that parsed is the truth even when it holds no games (the computer removed them all); only an unreadable one is not trusted.
+                    val lib = withContext(Dispatchers.IO) { PreparedLibrary.load(getApplication()) }
+                    ScanResult(lib?.entities(prevMap).orEmpty(), trustworthy = lib != null)
                 } else RomScanner.scan(root!!, prevMap, prefs.detectVersion == SystemDetector.VERSION) { scanProgress.value = it }
                 withContext(Dispatchers.IO) {
                     val (existing, fresh) = res.games.partition { it.id != 0L }
@@ -454,6 +455,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         val keep = res.games.filter { it.id != 0L }.map { it.id }.toSet()
                         dao.deleteIds(prev.filter { it.id !in keep }.map { it.id })
                     }
+                }
+                if (res.trustworthy && computerPrepared && res.games.all { it.coreOverride != null }) withContext(Dispatchers.IO) {
+                    runCatching { LibraryCleanup.run(getApplication(), res.games.mapNotNull { it.coreOverride }.toSet()) }
                 }
                 if (res.trustworthy) prefs.detectVersion = SystemDetector.VERSION
                 if (saveResolved) migrateSaves()

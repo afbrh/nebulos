@@ -102,6 +102,21 @@ def plan(roms, keys=None):
     return rows
 
 
+def cmd_connection(a):
+    """Why no device shows, for the app's walk-through: is adb there, and what state does adb report for anything plugged in (unauthorized = the device waits for its Allow tap)."""
+    if not Path(ADB).is_file():
+        print(json.dumps(dict(adb=False, states=[])))
+        return
+    adb(None, "start-server")
+    _, text, _ = adb(None, "devices")
+    states = []
+    for line in text.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2:
+            states.append(dict(serial=parts[0], state=parts[1]))
+    print(json.dumps(dict(adb=True, states=states)))
+
+
 def cmd_devices(a):
     code, text, _ = adb(None, "devices")
     devs = []
@@ -231,14 +246,27 @@ def ensure_app(serial, apk):
 
 
 def push_boxart(serial, src):
-    """The small box art (Accreator's boxart folder) goes onto the device, into the app's files: Nebulos's Box Art view reads it from there."""
+    """The small box art (Accreator's boxart folder) goes onto the device, into the app's files: Nebulos's Box Art view reads it from there.
+    The plain covers and each variant folder (square, square_clean) are sent one by one and counted afterwards, so a copy cut short (a full device) is reported, not silent."""
     if not src or not Path(src).is_dir():
         return
+    src = Path(src)
     dest = f"/storage/emulated/0/Android/data/{PACKAGE}/files/boxart"
     out("== box art ==")
     adb(serial, "shell", "mkdir", "-p", dest)
-    code, text, err = adb(serial, "push", f"{src}/.", dest)
-    out("  " + (text.splitlines()[-1] if text else err or "copied"))
+    problems = []
+    parts = [(src, dest)] + [(d, f"{dest}/{d.name}") for d in sorted(src.iterdir()) if d.is_dir()]
+    for local, remote in parts:
+        adb(serial, "shell", "mkdir", "-p", remote)
+        want = sum(1 for f in local.iterdir() if f.is_file())
+        for attempt in (1, 2):
+            code, text, err = adb(serial, "push", f"{local}/.", remote)
+            _, have, _ = adb(serial, "shell", f"ls -p '{remote}' | grep -v / | wc -l")
+            if have.strip().isdigit() and int(have) >= want:
+                break
+        else:
+            problems.append(f"{local.name if local != src else 'covers'}: {have.strip() or '?'} of {want} on the device" + (f" ({(err or text).splitlines()[0]})" if (err or text) else ""))
+    out("  " + ("copied" if not problems else "NOT ALL COPIED: " + "; ".join(problems)))
 
 
 class SyncMarker:
@@ -463,6 +491,7 @@ def main():
     p.add_argument("--package", default=PACKAGE)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("devices").set_defaults(f=cmd_devices)
+    sub.add_parser("connection").set_defaults(f=cmd_connection)
     s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_scan)
     s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("list"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_list)

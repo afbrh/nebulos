@@ -38,7 +38,6 @@ TARGETS = {
     "darkcloud": [("internal", "staged/darkcloud")],
     "ico": [("internal", "staged/ico")],
     "darkchronicle": [("internal", "staged/darkchronicle")],
-    "melee": [("internal", "staged/melee")],
     "supermetroid": [("internal", "staged/supermetroid")],
     "sunshine": [("internal", "staged/sunshine")],
     "jak": [("internal", "staged/jak")],
@@ -46,7 +45,6 @@ TARGETS = {
     "emerald": [("internal", "staged/emerald")],
     "ruby": [("internal", "staged/ruby")],
     "firered": [("internal", "staged/firered")],
-    "ssb": [("internal", "staged/ssb")],
     "smb3": [("internal", "staged/smb3")],
 }
 # Game Boy games (gb-recompiled): one library per game, staged as gb-<slug> (the core's GbCore.GAMES uses the same slugs)
@@ -68,11 +66,11 @@ def lib_key(core, file_name):
 GRADLE_LIBS = {"zelda3": "libzelda3_main.so", "smw": "libsmw_main.so", "supermetroid": "libsupermetroid_main.so", "sunshine": "libsms.so",
                "shipwright": "libsoh.so", "twoship": "lib2ship.so"}
 # the game-library cores: their game file still goes to the device as a private copy (romcopy); the library is built and copied in addition
-LIBRARIES = set(GB_KEYS) | {"ssb", "smb3", "zelda1", "metroid1", "smb1", "mzm", "mfusion", "emerald", "ruby", "firered", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine", "melee"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
+LIBRARIES = set(GB_KEYS) | {"smb3", "zelda1", "metroid1", "smb1", "mzm", "mfusion", "emerald", "ruby", "firered", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
 # every core with a staged library (its engine id is tracked per device: a new app build means building the library again)
 LIB_CORES = LIBRARIES | set(GRADLE_LIBS) | {"sm64", "jak", "tphd", "smg2", "longshot", "galaxy", "gow"}
 # free space the Mac needs while preparing (GB); 30 when not listed
-NEEDS_GB = {"gow": 24, "smb3": 2, "ssb": 4, "emerald": 8, "ruby": 8, "firered": 8, "sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "melee": 3, "zelda1": 2, "metroid1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
+NEEDS_GB = {"gow": 24, "smb3": 2, "emerald": 8, "ruby": 8, "firered": 8, "sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "zelda1": 2, "metroid1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
 for _k in GB_KEYS:
     NEEDS_GB.setdefault(_k, 2)
 # Where a card target goes on a device with no card (or when the user keeps game data on internal storage): the folder each core looks in when the game's
@@ -666,19 +664,6 @@ def _sm64_library(ctx, log):
     return stage_library("sm64", _decomp_lib("sm64", "libsm64_main.so", ctx, log, build), ctx["stage"])
 
 
-def _prepare_ssb(rom, ctx, log):
-    """Super Smash Bros. (N64): libssb_main.so (the decompiled game inside BattleShip), built by battleship-src/nebulos/build_native.sh. The ROM is converted on the device."""
-    def build():
-        script = _sources() / "battleship-src/nebulos/build_native.sh"
-        if not script.is_file():
-            raise SystemExit(f"error: {script} is not there")
-        log("  ssb: compiling the game for the device ...")
-        Path(ctx["tmp"]).mkdir(parents=True, exist_ok=True)
-        _sh(["bash", script], Path(ctx["tmp"]) / "ssb-build.log", "compiling the game", cwd=script.parent)
-        return _sources() / "battleship-src/nebulos/gamelib/libssb_main.so"
-    return stage_library("ssb", _decomp_lib("ssb", "libssb_main.so", ctx, log, build), ctx["stage"])
-
-
 def _prepare_jak(rom, ctx, log):
     """OpenGOAL (Jak 1-3): the support files the engine reads (the GOAL sources of the games, decompiler configs, shaders), zipped for the app. Made by
     core-jak/native/build.sh --assets-only into core-jak/gamelib/jak."""
@@ -763,32 +748,6 @@ def _prepare_ico(rom, ctx, log):
         _sh([cm, "--build", out, "--target", "ico_pc"], Path(ctx["tmp"]) / "ico-build.log", "compiling the game")
         return next(out.rglob("libico_main.so"))
     return stage_library("ico", _decomp_lib("ico", "libico_main.so", ctx, log, build), ctx["stage"])
-
-
-def _prepare_melee(rom, ctx, log):
-    """Melee (GALE01): Melee Unlocked's Source Port. The decompiled game is built with GCC (Homebrew's aarch64-elf-gcc: scalar_storage_order is GCC-only) from the pinned doldecomp
-    sources, patched for the port, into libmelee_game.so (~9 MB); the host, renderer and SDL are in the APK. The disc (ISO or CISO) is played as it is."""
-    src = _sources() / "meleeunlocked-src"
-    build = _sources() / "meleeunlocked-work/build-game"
-    if not (src / "sourceport/game/CMakeLists.txt").is_file():
-        raise SystemExit(f"error: {src} is not there")
-    cm, ninja, _ = _cmake_tools("29")
-    if not shutil.which("aarch64-elf-gcc"):
-        raise SystemExit("error: aarch64-elf-gcc is missing (brew install aarch64-elf-gcc)")
-    work = Path(ctx["tmp"])
-    work.mkdir(parents=True, exist_ok=True)
-    log("  melee: compiling the game (about two minutes) ...")
-    _sh(["python3", src / "tools/prepare_native_sources.py", "--decomp", src / "sourceport/extern/melee"], work / "melee-prepare.log", "preparing the game's sources")
-    _sh([cm, "-G", "Ninja", "-S", src / "sourceport/game", "-B", build, f"-DCMAKE_MAKE_PROGRAM={ninja}",
-         f"-DCMAKE_TOOLCHAIN_FILE={src}/sourceport/cmake/android-arm64-gcc.cmake", "-DCMAKE_BUILD_TYPE=Release", "-DMELEE_CPU_BASELINE=NONE", "-DMELEE_DOUBLES=OFF",
-         "-DYOUGAME_RANKED_BRANCH=OFF", f"-DMELEE_DECOMP_DIR={src}/sourceport/extern/melee"], work / "melee-configure.log", "configuring the game")
-    _sh([cm, "--build", build, "--target", "melee_game", "-j", "8"], work / "melee-build.log", "compiling the game")
-    lib = build / "melee_game.so"
-    if not lib.is_file():
-        raise SystemExit("error: the library was not made")
-    staged = work / "libmelee_game.so"
-    shutil.copy2(lib, staged)
-    return stage_library("melee", staged, ctx["stage"])
 
 
 def _prepare_darkchronicle(rom, ctx, log):

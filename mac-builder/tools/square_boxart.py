@@ -398,7 +398,39 @@ MIRROR_FILL = {}
 SQUEEZE = {"Super Smash Bros": (0, 0, 410, 374)}
 
 
+def lttp_gold(im, S=360, body_w=326):
+    """A Link to the Past, clean variant: no blurred bars. The gold of the box is fitted with a smooth surface (a quadratic in x and y, over the pixels that are plainly gold) and painted
+    over the whole square, even past the art; the art rectangle (feathered at its edges) and the sword's hilt and tip, which stand on the black strips, are laid on top, centred in the square."""
+    a = np.asarray(im.convert("RGB")).astype(np.float64); H, W, _ = a.shape
+    X1, Y0, Y1 = 419, 24, 303
+    yy, xx = np.mgrid[Y0:Y1, 0:X1]
+    P = a[Y0:Y1, :X1].reshape(-1, 3)
+    def feats(x, y):
+        x = x / X1; y = (y - Y0) / (Y1 - Y0)
+        return np.stack([np.ones_like(x), x, y, x * y, x * x, y * y], -1)
+    F = feats(xx.astype(float), yy.astype(float)).reshape(-1, 6)
+    keep = (P[:, 1] > 0.80 * P[:, 0]) & (P[:, 2] < 0.75 * P[:, 1]) & (P[:, 0] > 120)
+    for _ in range(8):
+        coef = np.linalg.lstsq(F[keep], P[keep], rcond=None)[0]
+        res = np.abs(F @ coef - P).max(axis=1); keep = res < 16
+    alpha = np.zeros((H, X1), np.float32)
+    rx0, rx1, ry0, ry1 = 6, X1 - 6, Y0 + 5, Y1 - 5
+    alpha[ry0:ry1, rx0:rx1] = 1
+    for y0, y1 in ((4, ry0 + 3), (ry1 - 3, 352)):       # the hilt above and the tip below: only the sword's own (light / brown) pixels
+        box = a[y0:y1, 86:118]; alpha[y0:y1, 86:118] = np.maximum(alpha[y0:y1, 86:118], (box.max(axis=2) > 70).astype(np.float32))
+    al = Image.fromarray((alpha * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(4))
+    s = body_w / (X1 - 12)
+    lay = Image.fromarray(np.dstack([a[:, :X1].clip(0, 255).astype(np.uint8), np.asarray(al)]), "RGBA").resize((round(X1 * s), round(H * s)), Image.LANCZOS)
+    ox, oy = S / 2 - (X1 / 2) * s, S / 2 - ((Y0 + Y1) / 2) * s
+    u, v = np.meshgrid(np.arange(S), np.arange(S))
+    sx = ((u - ox) / s).clip(-0.15 * X1, 1.15 * X1); sy = ((v - oy) / s).clip(Y0 - 0.15 * (Y1 - Y0), Y1 + 0.15 * (Y1 - Y0))
+    bg = (feats(sx, sy).reshape(-1, 6) @ coef).reshape(S, S, 3).clip(0, 255).astype(np.uint8)
+    out = Image.fromarray(bg).convert("RGBA"); out.alpha_composite(lay, (round(ox), round(oy)))
+    return out.convert("RGB")
+
+
 def make_clean(name, im):
+    if name == "The Legend of Zelda - A Link to the Past": return lttp_gold(im)
     im = retouch(name, im.convert("RGB"))
     w, h = im.size
     if name in MIRROR_FILL:
