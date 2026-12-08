@@ -192,6 +192,7 @@ def cmd_install(a):
         s = state()
         s.pop(a.serial or "", None)
         save_state(s)
+    setup_kiosk(a.serial)
     adb(a.serial, "shell", "am", "start", "-n", f"{PACKAGE}/com.noryan.nebulos.MainActivity")
     out("installed")
 
@@ -210,6 +211,23 @@ def adopt(serial, rows, mine):
             mine[r["key"]] = dict(size=r["size"], mtime=r["mtime"])
     if added:
         print(f"the device's game list already holds {added} of these games: they count as copied", file=sys.stderr, flush=True)   # (stderr: scan prints its JSON on stdout)
+
+
+def setup_kiosk(serial):
+    """Kiosk mode: Nebulos as the device owner (it then locks the screen to itself and manages Wi-Fi and Bluetooth). Only possible on a device with no accounts and
+    one user, so it is tried once at install and a refusal is only reported. Skipped for the trial app."""
+    if PACKAGE != "com.noryan.nebulos":
+        return
+    _, owners, _ = adb(serial, "shell", "dpm", "list-owners")
+    if PACKAGE in owners:
+        return
+    code, o, e = adb(serial, "shell", "dpm", "set-device-owner", f"{PACKAGE}/.system.NebulosAdminReceiver")
+    text = (o + " " + e).strip()
+    if "Success" in text:
+        out("  kiosk mode is on: Nebulos is the only screen (Settings > SYSTEM > KIOSK MODE turns it off)")
+    else:
+        why = "the device has an account on it (remove it, or set it up on a freshly reset device)" if "account" in text.lower() else text.splitlines()[0] if text else "refused"
+        out(f"  kiosk mode was not set up: {why}")
 
 
 def apk_stamp(apk):
@@ -242,6 +260,7 @@ def ensure_app(serial, apk):
         out("  switched on All files access for Nebulos")
     mine["_apk"] = apk_stamp(apk)
     save_state(st)
+    setup_kiosk(serial)
     adb(serial, "shell", "am", "start", "-n", f"{PACKAGE}/com.noryan.nebulos.MainActivity")
 
 

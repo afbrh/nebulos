@@ -673,7 +673,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
         item {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppIconRow(apps) { launchApp(ctx, it) } }
+            if (!com.noryan.nebulos.system.Kiosk.inLockTask(ctx)) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppIconRow(apps) { launchApp(ctx, it) } }
         }
         item {
             val mode by vm.viewMode.collectAsStateWithLifecycle()
@@ -696,6 +696,10 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
             val isHome by rememberIsHomeApp()
             FocusLine("NEBULOS SET AS HOME LAUNCHER", right = if (isHome) "YES" else "NO", onClick = { openHomeAppSettings(ctx) })
         }
+        item { Section("SYSTEM") }
+        item { WifiSettings(open == "wifi") { toggle("wifi") } }
+        item { BluetoothSettings(open == "bt") { toggle("bt") } }
+        item { KioskSettings(open == "kiosk") { toggle("kiosk") } }
         item { Section("ABOUT") }
         item { Note("Nebulos ${BuildConfig.VERSION_NAME} - GPLv3. Embedded emulator cores keep their own licenses.") }
     }
@@ -707,7 +711,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
  * bordered box that holds [children] (options drawn as flat small buttons, notes as centered text).
  */
 @Composable
-private fun SettingRow(label: String, value: String?, expanded: Boolean, onToggle: () -> Unit, dim: Boolean = false, modifier: Modifier = Modifier, children: @Composable () -> Unit) {
+internal fun SettingRow(label: String, value: String?, expanded: Boolean, onToggle: () -> Unit, dim: Boolean = false, modifier: Modifier = Modifier, children: @Composable () -> Unit) {
     FocusLine(label, modifier, right = value, marked = expanded, dim = dim, onAlt = onToggle, onClick = onToggle)
     if (expanded) CompositionLocalProvider(LocalListIndent provides 28.dp) { Column { children() } }
 }
