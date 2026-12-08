@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
+        com.noryan.nebulos.system.Sfx.load(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         hideStatusBar()
@@ -70,6 +71,13 @@ class MainActivity : ComponentActivity() {
         if (dir != 0 && !vm.settingsOpen.value && vm.editor.value == null) {
             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.stepCategory(dir)
             return true
+        }
+        // Menu sounds: a tick for the D-pad, a blip for A, a lower one for B (home screens only: games run in their own screens).
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && vm.launchProgress.value == null) when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT ->
+                com.noryan.nebulos.system.Sfx.play(com.noryan.nebulos.system.Sfx.Kind.MOVE)
+            android.view.KeyEvent.KEYCODE_BUTTON_A -> if (event.repeatCount == 0) com.noryan.nebulos.system.Sfx.play(com.noryan.nebulos.system.Sfx.Kind.SELECT)
+            android.view.KeyEvent.KEYCODE_BUTTON_B -> if (event.repeatCount == 0) com.noryan.nebulos.system.Sfx.play(com.noryan.nebulos.system.Sfx.Kind.BACK)
         }
         return super.dispatchKeyEvent(event)
     }

@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -134,6 +136,7 @@ fun NebulosRoot(vm: MainViewModel) {
             }
             LaunchProgressScreen(vm)
             SyncSplash(vm)
+            BootIntro()
         }
     }
 }
@@ -180,6 +183,36 @@ private fun SyncSplash(vm: MainViewModel) {
             }
             if (cur.game.isNotEmpty()) Text(cur.game.uppercase(), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
             if (cur.total > 0) Text("GAME ${cur.n.coerceAtLeast(1)} OF ${cur.total}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private var bootShown = false
+
+/** Start-up animation, once per run of the app: the logo fades and grows in on black, a chime plays, then it fades away (a touch ends it early). */
+@Composable
+private fun BootIntro() {
+    var show by remember { mutableStateOf(!bootShown) }
+    if (!show) return
+    val a = remember { androidx.compose.animation.core.Animatable(0f) }
+    val sc = remember { androidx.compose.animation.core.Animatable(0.75f) }
+    LaunchedEffect(Unit) {
+        bootShown = true
+        com.noryan.nebulos.system.Sfx.play(com.noryan.nebulos.system.Sfx.Kind.BOOT)
+        kotlinx.coroutines.coroutineScope {
+            this.launch { sc.animateTo(1f, androidx.compose.animation.core.tween(1300, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
+            this.launch {
+                a.animateTo(1f, androidx.compose.animation.core.tween(500))
+                kotlinx.coroutines.delay(600)
+                a.animateTo(0f, androidx.compose.animation.core.tween(450))
+            }
+        }
+        show = false
+    }
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).pointerInput(Unit) { detectTapGestures { show = false } }, contentAlignment = Alignment.Center) {
+        Column(Modifier.graphicsLayer { alpha = a.value; scaleX = sc.value; scaleY = sc.value }, horizontalAlignment = Alignment.CenterHorizontally) {
+            LogoMark(180)
+            Text("NEBULOS", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -355,8 +388,13 @@ private fun categoriesOf(games: List<com.noryan.nebulos.data.GameEntity>): List<
             .thenBy { g -> seriesOf(g.title)?.let { ReleaseOrder.rank(it, g.title) } ?: 0 }
             .thenBy { it.title.lowercase() }
             .thenBy { if (it.system == "WIIU" || it.system == "SWITCH2") 1 else 0 })
-    return listOf(Category("All Games", sorted.map { ListRow(it, false) }))
+    val recent = games.filter { it.lastPlayedAt != null }.sortedByDescending { it.lastPlayedAt }.take(RECENT_COUNT)
+    val all = Category("All Games", sorted.map { ListRow(it, false) })
+    // A "Continue" tab first (the games played last, newest first) once anything has been played; a console's home screen.
+    return if (recent.isEmpty()) listOf(all) else listOf(Category("Continue", recent.map { ListRow(it, false) }), all)
 }
+
+private const val RECENT_COUNT = 8
 
 /** The game list: the whole library ([collectionId] == null) or one collection's games. Same rows; A / tap opens the launch panel. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -674,6 +712,10 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
         item {
             if (!com.noryan.nebulos.system.Kiosk.inLockTask(ctx)) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppIconRow(apps) { launchApp(ctx, it) } }
+        }
+        item {
+            var sounds by remember { mutableStateOf(com.noryan.nebulos.system.Sfx.enabled) }
+            SegmentedRow("MENU SOUNDS", listOf("OFF", "ON"), if (sounds) 1 else 0) { sounds = it == 1; com.noryan.nebulos.system.Sfx.setEnabled(ctx, sounds) }
         }
         item {
             val mode by vm.viewMode.collectAsStateWithLifecycle()
