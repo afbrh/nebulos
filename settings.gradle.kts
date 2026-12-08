@@ -3,7 +3,7 @@ dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 rootProject.name = "Nebulos"
 include(":app", ":nebulos-api")
 
-// -Pnebulos.cores=primehack (or primehack,ph ...) includes only those cores; without it every core is included. Needed when only some of the
+// -Pnebulos.cores=azahar (or azahar,ph ...) includes only those cores; without it every core is included. Needed when only some of the
 // sibling *-src checkouts exist. app/build.gradle.kts reads the same property to link the matching modules.
 val wantedCores = providers.gradleProperty("nebulos.cores").orNull?.split(",")?.map { it.trim() }
 // Parked cores: the code stays in the tree but they are left out of the app (their games run emulated). Built only when named in
@@ -11,22 +11,12 @@ val wantedCores = providers.gradleProperty("nebulos.cores").orNull?.split(",")?.
 val parkedCores = emptySet<String>()
 fun want(id: String) = if (wantedCores == null) id !in parkedCores else id in wantedCores
 // Each core agent adds its own line here when its module first builds:
-// include(":core-primehack")
 
 // :core-azahar (3DS). Azahar (Citra lineage, GPL-2.0-only): ../azahar-src/src/android (:app already a library) as a composite build.
 if (want("azahar")) include(":core-azahar")
 if (want("azahar")) includeBuild("../azahar-src/src/android") {
     name = "azahar"
     dependencySubstitution { substitute(module("org.azahar_emu:app")).using(project(":app")) }
-}
-
-// :core-primehack (GameCube/Wii, Metroid Prime trilogy). PrimeHack (shiiion/dolphin) via a local Nebulos-patched clone
-// (../primehack-romcore-src; made by core-primehack/tools/relocate_primehack.py + core-primehack/patches). Module coordinates
-// nebulos.primehack:app.
-if (want("primehack")) include(":core-primehack")
-if (want("primehack")) includeBuild("../primehack-romcore-src/Source/Android") {
-    name = "primehack"
-    dependencySubstitution { substitute(module("nebulos.primehack:app")).using(project(":app")) }
 }
 
 // :core-dusklight (GameCube, The Legend of Zelda: Twilight Princess ONLY). Dusklight (CC0-1.0, decomp-based native port)
