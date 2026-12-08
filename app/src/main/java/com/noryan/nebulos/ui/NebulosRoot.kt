@@ -388,13 +388,8 @@ private fun categoriesOf(games: List<com.noryan.nebulos.data.GameEntity>): List<
             .thenBy { g -> seriesOf(g.title)?.let { ReleaseOrder.rank(it, g.title) } ?: 0 }
             .thenBy { it.title.lowercase() }
             .thenBy { if (it.system == "WIIU" || it.system == "SWITCH2") 1 else 0 })
-    val recent = games.filter { it.lastPlayedAt != null }.sortedByDescending { it.lastPlayedAt }.take(RECENT_COUNT)
-    val all = Category("All Games", sorted.map { ListRow(it, false) })
-    // A "Continue" tab first (the games played last, newest first) once anything has been played; a console's home screen.
-    return if (recent.isEmpty()) listOf(all) else listOf(Category("Continue", recent.map { ListRow(it, false) }), all)
+    return listOf(Category("All Games", sorted.map { ListRow(it, false) }))
 }
-
-private const val RECENT_COUNT = 8
 
 /** The game list: the whole library ([collectionId] == null) or one collection's games. Same rows; A / tap opens the launch panel. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -736,11 +731,10 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
         if (saveWarning != null && open != "save") item { Note("WARNING: $saveWarning") }
         item {
             val isHome by rememberIsHomeApp()
-            FocusLine("NEBULOS SET AS HOME LAUNCHER", right = if (isHome) "YES" else "NO", onClick = { openHomeAppSettings(ctx) })
+            // (Android decides the home app: either choice opens its home-app screen, where it is changed)
+            SegmentedRow("NEBULOS SET AS HOME LAUNCHER", listOf("OFF", "ON"), if (isHome) 1 else 0) { if ((it == 1) != isHome) openHomeAppSettings(ctx) }
         }
         item { Section("SYSTEM") }
-        item { WifiSettings(open == "wifi") { toggle("wifi") } }
-        item { BluetoothSettings(open == "bt") { toggle("bt") } }
         item { KioskSettings(open == "kiosk") { toggle("kiosk") } }
         item { UpdateSettings(open == "update") { toggle("update") } }
         item { Section("ABOUT") }
