@@ -152,6 +152,7 @@ object NebulosMenu {
     ): NebulosMenuHost {
         hosts[activity]?.detach()
         val model = MenuModel(session, system, mapping, hotkeys, gate)
+        model.levels = DeviceLevels(activity)
         val router = gate as? InputRouter
         val host = NebulosMenuHost(activity, model, router = router)
         router?.menuPadSink = PadSink { pad, pressed -> model.onPad(pad, pressed) }
@@ -168,5 +169,28 @@ object NebulosMenu {
         hosts[activity] = host
         host.registerBackCallback()
         return host
+    }
+}
+
+/** Volume (the media stream) and screen brightness of the device. Brightness is written to the system setting when Nebulos may write settings (Accreator allows it at install), otherwise only this window is dimmed. */
+private class DeviceLevels(private val a: Activity) : SystemLevels {
+    private val audio = a.getSystemService(android.media.AudioManager::class.java)
+    private val stream = android.media.AudioManager.STREAM_MUSIC
+    override fun volume(): Int = runCatching { audio.getStreamVolume(stream) * 100 / audio.getStreamMaxVolume(stream).coerceAtLeast(1) }.getOrDefault(0)
+    override fun setVolume(percent: Int) { audio.setStreamVolume(stream, Math.round(percent * audio.getStreamMaxVolume(stream) / 100f), 0) }
+    override fun brightness(): Int {
+        val w = a.window.attributes.screenBrightness
+        if (w >= 0f) return Math.round(w * 100)
+        return runCatching { android.provider.Settings.System.getInt(a.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) * 100 / 255 }.getOrDefault(50)
+    }
+    override fun setBrightness(percent: Int) {
+        val f = percent.coerceIn(1, 100) / 100f
+        val canWrite = android.provider.Settings.System.canWrite(a)
+        if (canWrite) {
+            val cr = a.contentResolver
+            android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            android.provider.Settings.System.putInt(cr, android.provider.Settings.System.SCREEN_BRIGHTNESS, Math.round(f * 255))
+        }
+        a.window.attributes = a.window.attributes.also { it.screenBrightness = if (canWrite) android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else f }
     }
 }

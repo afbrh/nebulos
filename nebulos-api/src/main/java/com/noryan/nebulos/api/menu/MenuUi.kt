@@ -176,6 +176,13 @@ private fun RowItem(model: MenuModel, row: MenuRowModel, focused: Boolean, click
                     style = style(if (focused) OnAccent else Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start, textDecoration = if (focused) TextDecoration.Underline else TextDecoration.None), maxLines = 2)
             }
         }
+        MenuRowModel.Volume, MenuRowModel.Brightness -> {
+            @Suppress("UNUSED_EXPRESSION") model.revision
+            Box(click.button(focused).padding(MenuStyle.RowPaddingHorizontal, 12.dp)) {
+                BasicText((if (row == MenuRowModel.Volume) model.volumeText else model.brightnessText).orEmpty(), Modifier.align(Alignment.CenterStart),
+                    style = style(if (focused) OnAccent else Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start, textDecoration = if (focused) TextDecoration.Underline else TextDecoration.None), maxLines = 1)
+            }
+        }
         MenuRowModel.Toggle -> {
             @Suppress("UNUSED_EXPRESSION") model.revision
             Box(click.button(focused).padding(MenuStyle.RowPaddingHorizontal, 12.dp)) {

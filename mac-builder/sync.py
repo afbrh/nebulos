@@ -218,6 +218,7 @@ def setup_kiosk(serial):
     one user, so it is tried once at install and a refusal is only reported. Skipped for the trial app."""
     if PACKAGE != "com.noryan.nebulos":
         return
+    adb(serial, "shell", "appops", "set", PACKAGE, "WRITE_SETTINGS", "allow")      # (the in-game menu's Brightness row)
     _, owners, _ = adb(serial, "shell", "dpm", "list-owners")
     if PACKAGE in owners:
         return

@@ -28,6 +28,17 @@ sealed interface MenuRowModel {
     object Toggle2 : MenuRowModel
     object Reset : MenuRowModel
     object ClearHotkey : MenuRowModel
+    /** The device's media volume and screen brightness, when the host gives the menu [SystemLevels]. LEFT / RIGHT change them by 10%. */
+    object Volume : MenuRowModel
+    object Brightness : MenuRowModel
+}
+
+/** The device's volume and brightness as percentages (0..100), for the menu's Volume and Brightness rows. The host (the activity) implements it. */
+interface SystemLevels {
+    fun volume(): Int
+    fun setVolume(percent: Int)
+    fun brightness(): Int
+    fun setBrightness(percent: Int)
 }
 
 /** Logical navigation input, independent of the physical source. */
@@ -78,6 +89,8 @@ class MenuModel(
     private val heldCombo = linkedSetOf<Int>()
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "nebulos-state").apply { isDaemon = true } }
     private var wasPausedByUs = false
+    /** Set by the host: shows the Volume and Brightness rows above Close Game's settings. */
+    var levels: SystemLevels? = null
     private var lastAxisNav = 0L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -85,6 +98,7 @@ class MenuModel(
         for (a in TOP) {
             if (a == MenuAction.FAST_FORWARD && undoOk && stateUnavailableReason == null) add(MenuRowModel.Undo)
             if (a == MenuAction.FAST_FORWARD && session !is com.noryan.nebulos.api.FastForwardSupport) continue
+            if (a == MenuAction.CLOSE_GAME && levels != null) { add(MenuRowModel.Volume); add(MenuRowModel.Brightness) }
             if (a == MenuAction.CLOSE_GAME && option != null) add(MenuRowModel.Option)
             if (a == MenuAction.CLOSE_GAME && toggle != null) add(MenuRowModel.Toggle)
             if (a == MenuAction.CLOSE_GAME && toggle2 != null) add(MenuRowModel.Toggle2)
@@ -107,11 +121,26 @@ class MenuModel(
         val list = rows
         val groups = mutableListOf<MutableList<Int>>()
         list.forEachIndexed { i, r ->
-            val starts = r == MenuRowModel.Option || r == MenuRowModel.Toggle || r == MenuRowModel.Toggle2 || r == MenuRowModel.Undo || r is MenuRowModel.Top
+            val starts = r == MenuRowModel.Volume || r == MenuRowModel.Brightness || r == MenuRowModel.Option || r == MenuRowModel.Toggle || r == MenuRowModel.Toggle2 || r == MenuRowModel.Undo || r is MenuRowModel.Top
             if (i == 1 && list[0] is MenuRowModel.Top && r is MenuRowModel.Top) return@forEachIndexed   // Load State is drawn on Save State's line
             if (starts || groups.isEmpty()) groups += mutableListOf(i) else groups.last() += i
         }
         return groups.asReversed().flatten()
+    }
+
+    val volumeText: String? get() { @Suppress("UNUSED_EXPRESSION") revision; return levels?.let { "Volume: ${it.volume()}%" } }
+    val brightnessText: String? get() { @Suppress("UNUSED_EXPRESSION") revision; return levels?.let { "Brightness: ${it.brightness()}%" } }
+    /** Moves the volume or brightness by [delta] percent (RIGHT / LEFT); [wrap] (SELECT) goes round from the top to the bottom. */
+    private fun stepLevel(volume: Boolean, delta: Int, wrap: Boolean) {
+        val l = levels ?: return
+        val min = if (volume) 0 else 5            // (the screen never goes fully dark)
+        val now = if (volume) l.volume() else l.brightness()
+        var to = now + delta
+        if (to > 100) to = if (wrap) min else 100
+        if (to < min) to = min
+        runCatching { if (volume) l.setVolume(to) else l.setBrightness(to) }
+        revision++
+        status = (if (volume) volumeText else brightnessText).orEmpty()
     }
 
     private val option get() = (session as? com.noryan.nebulos.api.OptionCycleSupport)?.takeIf { it.optionAvailable }
@@ -190,6 +219,8 @@ class MenuModel(
                 if (ok) status = "${it.optionLabel}: ${it.optionValue()}"
             }
             MenuRowModel.Toggle, MenuRowModel.Toggle2 -> activate(row)
+            MenuRowModel.Volume -> stepLevel(true, if (forward) 10 else -10, false)
+            MenuRowModel.Brightness -> stepLevel(false, if (forward) 10 else -10, false)
             else -> {}
         }
     }
@@ -246,6 +277,8 @@ class MenuModel(
                 revision++
                 status = if (ok) toggle2Text.orEmpty() else "Could not change ${it.secondToggleLabel}"
             }
+            MenuRowModel.Volume -> stepLevel(true, 10, true)
+            MenuRowModel.Brightness -> stepLevel(false, 10, true)
             MenuRowModel.Reset -> { if (expanded == MenuAction.SET_HOTKEYS) hotkeys.resetToDefaults() else mapping.resetToDefaults(); revision++; status = "Reset to defaults" }
             MenuRowModel.ClearHotkey -> {}
         }
