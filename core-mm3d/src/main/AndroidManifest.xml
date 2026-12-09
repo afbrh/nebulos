@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- The whole Majora ReMasked runtime lives in :mm3d so libcitra-android.so, Qt and the GL/Vulkan state never share an
+             address space with other cores. The fork's own launcher/settings/emulation activities are used unmodified. -->
+        <activity android:name="org.citra.citra_emu.activities.DekuiLaunchActivity" android:process=":mm3d"
+            android:exported="false" tools:node="merge" />
+        <activity android:name="org.citra.citra_emu.activities.DekuiSettingsActivity" android:process=":mm3d"
+            android:exported="false" tools:node="merge" />
+        <activity android:name="org.citra.citra_emu.activities.EmulationActivity" android:process=":mm3d"
+            android:exported="false" tools:node="merge" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity android:name="org.citra.citra_emu.ui.main.MainActivity" android:process=":mm3d" tools:node="merge" />
+        <activity android:name="org.citra.citra_emu.features.settings.ui.SettingsActivity" android:process=":mm3d" tools:node="merge" />
+        <activity android:name="org.citra.citra_emu.features.cheats.ui.CheatsActivity" android:process=":mm3d" tools:node="merge" />
+
+        <!-- Runs in :mm3d before Application.onCreate: the fork's CitraApplication never runs (Nebulos has its own Application). -->
+        <provider
+            android:name="com.noryan.nebulos.core.mm3d.Mm3dInitProvider"
+            android:authorities="${applicationId}.nebulos.mm3d.init"
+            android:process=":mm3d"
+            android:exported="false"
+            android:initOrder="100" />
+    </application>
+</manifest>

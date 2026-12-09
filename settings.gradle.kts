@@ -8,7 +8,8 @@ include(":app", ":nebulos-api")
 val wantedCores = providers.gradleProperty("nebulos.cores").orNull?.split(",")?.map { it.trim() }
 // Parked cores: the code stays in the tree but they are left out of the app (their games run emulated). Built only when named in
 // -Pnebulos.cores; to bring one back, remove it here and add its id to CoreBootstrap.CORE_IDS.
-val parkedCores = emptySet<String>()
+// azahar parked 2026-12-08: core-mm3d (Majora ReMasked fork) replaces it; both use org.citra.citra_emu + libcitra-android.so, so they cannot coexist.
+val parkedCores = setOf("azahar")
 fun want(id: String) = if (wantedCores == null) id !in parkedCores else id in wantedCores
 // Each core agent adds its own line here when its module first builds:
 
@@ -17,6 +18,14 @@ if (want("azahar")) include(":core-azahar")
 if (want("azahar")) includeBuild("../azahar-src/src/android") {
     name = "azahar"
     dependencySubstitution { substitute(module("org.azahar_emu:app")).using(project(":app")) }
+}
+
+// :core-mm3d (3DS, Majora's Mask 3D). Majora ReMasked (OTPR26 DekUI fork of Azahar, GPL-2.0-or-later) from ../mm3d-src (local branch
+// `nebulos-core`, never pushed): src/android :app is a library (Qt + Chaquopy + native). Build properties live in that build's gradle.properties.
+if (want("mm3d")) include(":core-mm3d")
+if (want("mm3d")) includeBuild("../mm3d-src/src/android") {
+    name = "mm3d"
+    dependencySubstitution { substitute(module("io.github.otpr26:mm3d-app")).using(project(":app")) }
 }
 
 // :core-dusklight (GameCube, The Legend of Zelda: Twilight Princess ONLY). Dusklight (CC0-1.0, decomp-based native port)

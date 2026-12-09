@@ -32,3 +32,9 @@ Same Java package (org.citra.citra_emu) and lib (libcitra-android.so), so core-a
 - Step 3 finding: core-azahar's glue (AzaharHost etc.) is Azahar-specific (custom screen layouts, 4:3 fill, 60 fps patches, FOV patch). Write a slim
   new glue instead of porting it. The fork keeps its own storage (/sdcard/mm3dport via DekuiStorage) and setup flow; those need a decision
   (scoped storage inside Nebulos vs all-files access) before the hooks are ported.
+
+## Progress 2026-12-08 (later)
+- core-mm3d exists (core-mm3d/, settings.gradle.kts includeBuild ../mm3d-src/src/android, azahar parked). Full build + install verified on the Nova:
+  Nebulos list -> Majora's Mask 3D tile -> Start opens the fork's launcher inside process :mm3d, "Start game" boots to the Clock Tower in 4:3.
+- Needed fix in the fork: DekuiStorage.activate() must set shared-v1 BEFORE DirectoryInitialization.start() (hasWriteAccess reads root()).
+- Not done: shared Nebulos menu/input mapper, ROM path passthrough, saves into the Nebulos save root, 3DS games other than MM3D, frame-rate check.
