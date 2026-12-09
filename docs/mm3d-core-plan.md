@@ -23,3 +23,12 @@ Same Java package (org.citra.citra_emu) and lib (libcitra-android.so), so core-a
 3. core-azahar glue: slim down; settings: bake in 4x resolution, 4:3, A/B+X/Y flip, HUD defaults (already defaults in a82c244).
 4. Setup flow: expose DekuiGameSetup through a Nebulos "prepare game" screen, data folder under the core's own folder (one folder per game).
 5. Build, install on the Nova, test boot, 60 fps, saves, controller, sound. Then rename the core id to mm3d if wanted.
+
+## Progress 2026-12-08
+- Step 1 DONE: mm3d-src branch `nebulos-core` (commit 43d3da4) builds :app as an Android library. AGP 9.2.1 + Kotlin 2.4.0 + Gradle 9.4.1,
+  Chaquopy 17.1.0 and Qt both still work. `./gradlew :app:assembleVanillaPerformance -PdekuiPresentation=true -PdekuiQtRoot=... -PdekuiQtHost=...`
+  gives app/build/outputs/aar/app-vanilla-performance.aar (native lib + Qt + Python included). Fixes needed: Provider-based sourceSets -> .get().asFile,
+  BuildConfig VERSION_NAME/VERSION_CODE added by hand, generateLocaleConfig removed, applicationId/signing/ktlint/validation-layer download removed.
+- Step 3 finding: core-azahar's glue (AzaharHost etc.) is Azahar-specific (custom screen layouts, 4:3 fill, 60 fps patches, FOV patch). Write a slim
+  new glue instead of porting it. The fork keeps its own storage (/sdcard/mm3dport via DekuiStorage) and setup flow; those need a decision
+  (scoped storage inside Nebulos vs all-files access) before the hooks are ported.
