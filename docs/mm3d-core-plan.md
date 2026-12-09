@@ -38,3 +38,15 @@ Same Java package (org.citra.citra_emu) and lib (libcitra-android.so), so core-a
   Nebulos list -> Majora's Mask 3D tile -> Start opens the fork's launcher inside process :mm3d, "Start game" boots to the Clock Tower in 4:3.
 - Needed fix in the fork: DekuiStorage.activate() must set shared-v1 BEFORE DirectoryInitialization.start() (hasWriteAccess reads root()).
 - Not done: shared Nebulos menu/input mapper, ROM path passthrough, saves into the Nebulos save root, 3DS games other than MM3D, frame-rate check.
+
+## Progress 2026-12-08 (open items closed)
+- Shared Nebulos menu + input wired (Mm3dHost/Mm3dSession): Back opens the menu, save/load state, fast forward, controller mapping; extra row
+  "ReMasked Settings" opens the fork's own settings (HUD, camera, graphics) and Resume returns to the game. Verified on the Nova.
+- ROM passthrough: Mm3dCore sends `nebulos.rom`; DekuiLaunchActivity skips its launcher. Majora's Mask 3D (title id 0004000000125500/125600) is
+  prepared/imported on first run then started; any other 3DS game starts straight in EmulationActivity (verified with OoT3D: boots to the title).
+- Saves: native SetSaveDirectoryOverrides + JNI setSaveDirectories; sdmc/nand/states are in /sdcard/_nebulos/mm3d-core/. Old
+  /sdcard/mm3dport/{sdmc,nand,states} copied once (originals kept for the standalone test app). Save state verified (states/0004000000125500.01.cst).
+  Note: all 3DS games share one sdmc/nand (per-title folders inside), not one folder per game.
+- Frame rate: 60 fps presented (SurfaceFlinger latency), emulator 100% speed at ~6 ms/frame in Clock Town. OoT3D 100% speed, 30 fps game rate.
+- Not done: OoT3D has no Nebulos library tile (catalog); non-Majora games get the fork's stock 5:3 view (the 4:3 work is Majora-specific); 3DS
+  games other than Majora not tested beyond the OoT3D boot; Nebulos "ReMasked Settings" row shows as "OFF" (toggle UI).
