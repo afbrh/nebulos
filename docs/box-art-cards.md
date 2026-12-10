@@ -6,7 +6,7 @@ Every card should look like the Ocarina of Time card: art fills a square, the ga
 
     /Users/ry/Desktop/claude/longshot-venv/bin/python3 mac-builder/tools/make_card.py "<game name>" <background> <logo> [--anchor-y 0..1] [--anchor-x 0..1]
 
-`--zoom 0.75` crops in closer (the square is that fraction of the shorter side; Link's Awakening uses 0.75 with `--anchor-y 0.51`). `--preview out.png` shows the result without installing anything. Without it the script writes the card into every box-art folder
+`--zoom 0.75` crops in closer (the square is that fraction of the shorter side; Link's Awakening uses 0.75 with `--anchor-y 0.52`). `--preview out.png` shows the result without installing anything. Without it the script writes the card into every box-art folder
 (Accreator.app, the repo copies, `boxart-square/`) and pushes it to the Nova.
 
 **The numbers** (all fractions of the card's side S, so they hold at any size):
