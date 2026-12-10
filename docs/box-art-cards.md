@@ -17,5 +17,5 @@ Every card should look like the Ocarina of Time card: art fills a square, the ga
 - Outputs: master PNG at the background's size, 360x360 JPEG q92 (`square`, `square_clean`), 180x180 JPEG (plain cover folder).
 
 **Files.** Inputs are supplied by the user (AVIF is fine; the script converts it with `sips`). Masters: `boxart-square/<name>.master.png`. Art is publisher artwork: never committed (gitignored).
-**After a push**, the launcher shows the new card once it returns to the front (script sends Home). Replacing a file of the same name does not refresh a running launcher by itself.
+**After a push** the files are on the Nova at once, but the running launcher can keep showing the old card for a while (it caches the art; Home, force-stop and touching the folders did not always refresh it on 2026-12-10). It shows the new card after the launcher restarts or comes back from a long time in the background. Check the files with `adb shell ls -la .../files/boxart/square`.
 Reference result: `boxart-square/The Legend of Zelda - Ocarina of Time.master.png` (key art 915x1080 cropped to the bottom 915x915, `game-logo.avif`).
