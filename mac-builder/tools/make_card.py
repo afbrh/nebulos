@@ -2,7 +2,7 @@
 """Makes one game's box-art card in the house style set with Ocarina of Time (2026-12-10): a square crop of the background art, the game's logo
 centred on it, a dark halo and a drop shadow behind the logo so it stands out.
 
-  python3 tools/make_card.py "The Legend of Zelda - Ocarina of Time" background.avif logo.avif [--anchor-y 1.0] [--anchor-x 0.5] [--zoom 1.0] [--light] [--no-push]
+  python3 tools/make_card.py "The Legend of Zelda - Ocarina of Time" background.avif logo.avif [--anchor-y 1.0] [--anchor-x 0.5] [--zoom 1.0] [--light] [--inset 0] [--no-push]
 
 The first argument is the game's file name without the extension (the name the art files use: `<name>.jpg`). Background and logo may be PNG, JPEG or
 AVIF (AVIF goes through macOS `sips`). The logo should have a transparent background.
@@ -51,7 +51,9 @@ def load(path):
     return Image.open(p).convert("RGBA")
 
 
-def build(bg, logo, ax, ay, zoom=1.0, light=False):
+def build(bg, logo, ax, ay, zoom=1.0, light=False, inset=0):
+    if inset:
+        bg = bg.crop((inset, inset, bg.width - inset, bg.height - inset))
     side = round(min(bg.size) * zoom)
     x0 = round((bg.width - side) * ax)
     y0 = round((bg.height - side) * ay)
@@ -88,11 +90,12 @@ def main():
     ap.add_argument("--anchor-y", type=float, default=1.0)
     ap.add_argument("--zoom", type=float, default=1.0, help="crop in: the square is this fraction of the shorter side (0.75 = closer in); default 1")
     ap.add_argument("--light", action="store_true", help="white halo and shadow instead of black (for logos with dark lettering)")
+    ap.add_argument("--inset", type=int, default=0, help="pixels to trim off every edge of the background first (a poster's white border)")
     ap.add_argument("--no-push", action="store_true", help="do not copy to the Nova")
     ap.add_argument("--preview", help="write only the master PNG here and stop (nothing installed)")
     a = ap.parse_args()
 
-    card = build(load(a.background), load(a.logo), a.anchor_x, a.anchor_y, a.zoom, a.light)
+    card = build(load(a.background), load(a.logo), a.anchor_x, a.anchor_y, a.zoom, a.light, a.inset)
     if a.preview:
         card.save(a.preview)
         print("preview:", a.preview, card.size)
