@@ -2,14 +2,15 @@
 """Makes one game's box-art card in the house style set with Ocarina of Time (2026-12-10): a square crop of the background art, the game's logo
 centred on it, a dark halo and a drop shadow behind the logo so it stands out.
 
-  python3 tools/make_card.py "The Legend of Zelda - Ocarina of Time" background.avif logo.avif [--anchor-y 1.0] [--anchor-x 0.5] [--no-push]
+  python3 tools/make_card.py "The Legend of Zelda - Ocarina of Time" background.avif logo.avif [--anchor-y 1.0] [--anchor-x 0.5] [--zoom 1.0] [--no-push]
 
 The first argument is the game's file name without the extension (the name the art files use: `<name>.jpg`). Background and logo may be PNG, JPEG or
 AVIF (AVIF goes through macOS `sips`). The logo should have a transparent background.
 
 THE RECIPE (docs: nebulos/docs/box-art-cards.md)
   * Background: the largest square that fits (side = the shorter side), full width of a tall image. Which part is kept: --anchor-y (0 = top, 1 = bottom;
-    default 1.0, which suits tall key art with the character low) and --anchor-x (0 = left, 1 = right; default 0.5) for wide images. Pick it so the
+    default 1.0, which suits tall key art with the character low) and --anchor-x (0 = left, 1 = right; default 0.5) for wide images.
+    --zoom crops in closer: the square is that fraction of the shorter side (default 1 = the whole width). Pick it so the
     subject sits in the middle of the square.
   * Logo: 92 % of the card width, centred both ways (the logo's own bounding box, as supplied), aspect ratio kept.
   * Halo: the logo's alpha grown by 13/915 of the card, blurred 18/654 of the card, black at 75 %.  Shadow: the logo's alpha moved right 5/654 and down
@@ -50,8 +51,8 @@ def load(path):
     return Image.open(p).convert("RGBA")
 
 
-def build(bg, logo, ax, ay):
-    side = min(bg.size)
+def build(bg, logo, ax, ay, zoom=1.0):
+    side = round(min(bg.size) * zoom)
     x0 = round((bg.width - side) * ax)
     y0 = round((bg.height - side) * ay)
     card = bg.crop((x0, y0, x0 + side, y0 + side))
@@ -85,11 +86,12 @@ def main():
     ap.add_argument("logo")
     ap.add_argument("--anchor-x", type=float, default=0.5)
     ap.add_argument("--anchor-y", type=float, default=1.0)
+    ap.add_argument("--zoom", type=float, default=1.0, help="crop in: the square is this fraction of the shorter side (0.75 = closer in); default 1")
     ap.add_argument("--no-push", action="store_true", help="do not copy to the Nova")
     ap.add_argument("--preview", help="write only the master PNG here and stop (nothing installed)")
     a = ap.parse_args()
 
-    card = build(load(a.background), load(a.logo), a.anchor_x, a.anchor_y)
+    card = build(load(a.background), load(a.logo), a.anchor_x, a.anchor_y, a.zoom)
     if a.preview:
         card.save(a.preview)
         print("preview:", a.preview, card.size)
