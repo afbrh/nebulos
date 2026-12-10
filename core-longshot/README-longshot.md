@@ -25,7 +25,7 @@ nothing built from the game is shared). The N64 Ocarina of Time stays with core-
   internal storage (about 3.4 GB), read through Longshot's mod overlay (`HOS_MODS`). `image.bin` must come from the same translation as the library.
 - Saves and settings `_Nebulos/longshot-core/user` (`longshot_options.ini` written on first start: 4:3 output, lightest preset); log `run.log` there.
 - Test switches: `KEY=VALUE` lines in `Nebulos-gamedata/oot-switch2/env.txt`.
-- Movies are not decoded yet (the FFmpeg build here has no AV1 decoder): black with sound.
+- Movies decode since 2026-12-10: FFmpeg with dav1d (static in libavcodec.so), built by `core-longshot/build_av1.sh` (works in `longshot-android/av1`, which holds the dav1d clone and output); the same libs are now in `totkdroid-src/android/deps/ffmpeg/lib` (originals in `lib.orig-noav1`) because every core shares one libavcodec.so and the APK took the old one first.
 
 ## Memory budget
 The Nova gives one app about 8 GB (`../../memprobe`). The Mac used 8.4 GB with the trimming above.
