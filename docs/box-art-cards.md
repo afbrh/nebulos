@@ -6,7 +6,7 @@ Every card should look like the Ocarina of Time card: art fills a square, the ga
 
     /Users/ry/Desktop/claude/longshot-venv/bin/python3 mac-builder/tools/make_card.py "<game name>" <background> <logo> [--anchor-y 0..1] [--anchor-x 0..1]
 
-`--zoom 0.75` crops in closer (the square is that fraction of the shorter side; Link's Awakening uses 0.75 with `--anchor-y 0.52`). `--light` makes the halo and shadow white instead of black, for logos with dark lettering (Majora's Mask 3D: `--zoom 0.9 --anchor-y 0.05 --light`). `--inset 20` trims a poster's white border off every edge first (A Link to the Past: `--inset 20 --anchor-y 0 --light`, which also drops the poster's own title at the bottom). `--preview out.png` shows the result without installing anything. Without it the script writes the card into every box-art folder
+`--zoom 0.75` crops in closer (the square is that fraction of the shorter side; Link's Awakening uses 0.75 with `--anchor-y 0.52`). `--light` makes the halo and shadow white instead of black, for logos with dark lettering (Majora's Mask 3D: `--zoom 0.9 --anchor-y 0.05 --light`). `--inset 20` trims a poster's white border off every edge first (A Link to the Past: `--inset 20 --anchor-y 0 --light --logo-dy 0.07`; `--logo-dy` lowers (+) or raises (-) the logo by a fraction of the card, for a logo whose main word sits off-centre, which also drops the poster's own title at the bottom). `--preview out.png` shows the result without installing anything. Without it the script writes the card into every box-art folder
 (Accreator.app, the repo copies, `boxart-square/`) and pushes it to the Nova.
 
 **The numbers** (all fractions of the card's side S, so they hold at any size):
