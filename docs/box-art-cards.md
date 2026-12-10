@@ -1,0 +1,21 @@
+# Box-art card style (set 2026-12-10, from Ocarina of Time)
+
+Every card should look like the Ocarina of Time card: art fills a square, the game's logo sits in the middle of it, dark glow and shadow behind the logo.
+
+**Shortcut.** Give Claude: the game's file name (no extension), a background image, a logo image (transparent background). Claude runs
+
+    /Users/ry/Desktop/claude/longshot-venv/bin/python3 mac-builder/tools/make_card.py "<game name>" <background> <logo> [--anchor-y 0..1] [--anchor-x 0..1]
+
+`--preview out.png` shows the result without installing anything. Without it the script writes the card into every box-art folder
+(Accreator.app, the repo copies, `boxart-square/`) and pushes it to the Nova.
+
+**The numbers** (all fractions of the card's side S, so they hold at any size):
+- Background: largest square that fits. `--anchor-y` 0 = top, 1 = bottom (default 1, for tall key art with the character low); `--anchor-x` for wide art (default 0.5). Choose the anchor so the subject is centred.
+- Logo: width 0.92 S, centred horizontally AND vertically, aspect kept.
+- Halo behind the logo: logo alpha grown 13/915 S, blurred 18/654 S, black 75 %.
+- Drop shadow: logo alpha moved right 5/654 S and down 8/654 S, blurred 5/654 S, black 95 %.
+- Outputs: master PNG at the background's size, 360x360 JPEG q92 (`square`, `square_clean`), 180x180 JPEG (plain cover folder).
+
+**Files.** Inputs are supplied by the user (AVIF is fine; the script converts it with `sips`). Masters: `boxart-square/<name>.master.png`. Art is publisher artwork: never committed (gitignored).
+**After a push**, the launcher shows the new card once it returns to the front (script sends Home). Replacing a file of the same name does not refresh a running launcher by itself.
+Reference result: `boxart-square/The Legend of Zelda - Ocarina of Time.master.png` (key art 915x1080 cropped to the bottom 915x915, `game-logo.avif`).
