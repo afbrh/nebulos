@@ -768,7 +768,14 @@ private fun TimelineView(games: List<GameEntity>, tick: Int, tileFocus: HashMap<
     val stages = remember { TIMELINE_EDGES.maxOf { TIMELINE_NODES[it.first].col }.toInt() + 1 }
     val draw = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { draw.animateTo(1f, androidx.compose.animation.core.tween(stages * 380, easing = androidx.compose.animation.core.LinearEasing)) }
-    LaunchedEffect(found) { found.firstOrNull { it.isNotEmpty() }?.first()?.let { g -> kotlinx.coroutines.delay(80); runCatching { tileFocus[g.id]?.requestFocus() } } }
+    // Take focus for the first game as soon as its tile exists (a cold start composes the strip before the tiles can be focused, so retry a few times).
+    LaunchedEffect(found) {
+        val g = found.firstOrNull { it.isNotEmpty() }?.first() ?: return@LaunchedEffect
+        repeat(30) {
+            kotlinx.coroutines.delay(80)
+            if (runCatching { tileFocus[g.id]?.requestFocus() }.getOrNull() == true) return@LaunchedEffect
+        }
+    }
     val tilt = if (depth) rememberTilt() else null     // the depth effect: the sensor runs only while it is on
     var selected by remember { mutableStateOf(0) }      // the focused place (index into TIMELINE_NODES)
     val scroll = rememberScrollState()
@@ -1169,7 +1176,8 @@ private fun HudTabs(tabs: List<Pair<String, String>>, sel: String?, font: androi
                 val on = key == sel
                 Text(label, Modifier.onGloballyPositioned { pos[key] = it.positionInParent().x.toInt() to it.size.width }
                     .border(androidx.compose.foundation.BorderStroke(if (on) 1.dp else 0.dp, Color.White), RoundedCornerShape(2.dp))
-                    .clickable { onPick(key) }.padding(horizontal = 8.dp, vertical = 3.dp),
+                    .focusProperties { canFocus = false }.clickable { onPick(key) }.padding(horizontal = 8.dp, vertical = 3.dp),   // touch only: the shoulder buttons are the controller's way
+                    
                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = font, letterSpacing = 1.sp), color = if (on) Color.White else dim, maxLines = 1, softWrap = false)
             }
         }

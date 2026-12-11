@@ -300,6 +300,7 @@ def setup_kiosk(serial):
     if PACKAGE != "com.noryan.nebulos":
         return
     adb(serial, "shell", "appops", "set", PACKAGE, "WRITE_SETTINGS", "allow")      # (the in-game menu's Brightness row)
+    adb(serial, "shell", "pm", "grant", PACKAGE, "android.permission.WRITE_SECURE_SETTINGS")   # (the kiosk Refresh rate row: 60 / 120 Hz)
     _, owners, _ = adb(serial, "shell", "dpm", "list-owners")
     if PACKAGE in owners:
         return
