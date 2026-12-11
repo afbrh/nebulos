@@ -11,7 +11,7 @@ import com.noryan.nebulos.api.CoreRegistry
  */
 object CoreBootstrap {
     private const val TAG = "CoreBootstrap"
-    val CORE_IDS = listOf("azahar", "mm3d", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "gow", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "swsh", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "metroid1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "emerald", "ruby", "firered", "gb", "smb3", "zelda2", "sly", "nsmbw", "tww")
+    val CORE_IDS = listOf("azahar", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "gow", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "swsh", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "metroid1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "emerald", "ruby", "firered", "gb", "smb3", "zelda2", "sly", "nsmbw", "tww")
 
     private val DISPLAY_CASE = mapOf(
         "firered" to listOf("FireRed"),

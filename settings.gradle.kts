@@ -8,8 +8,8 @@ include(":app", ":nebulos-api")
 val wantedCores = providers.gradleProperty("nebulos.cores").orNull?.split(",")?.map { it.trim() }
 // Parked cores: the code stays in the tree but they are left out of the app (their games run emulated). Built only when named in
 // -Pnebulos.cores; to bring one back, remove it here and add its id to CoreBootstrap.CORE_IDS.
-// azahar parked 2026-12-08: core-mm3d (Majora ReMasked fork) replaces it; both use org.citra.citra_emu + libcitra-android.so, so they cannot coexist.
-val parkedCores = setOf("azahar")
+// mm3d (Majora ReMasked fork) parked 2026-12-11: Azahar is back (it runs Tri Force Heroes); both use org.citra.citra_emu + libcitra-android.so, so they cannot coexist.
+val parkedCores = setOf("mm3d")
 fun want(id: String) = if (wantedCores == null) id !in parkedCores else id in wantedCores
 // Each core agent adds its own line here when its module first builds:
 
