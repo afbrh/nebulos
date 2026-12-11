@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) returnToRunningGame(intent)
         setContent { NebulosTheme { NebulosRoot(vm) } }
         watchForAccessGrant()
+        com.noryan.nebulos.system.DeviceSettings.applyDefaultsOnce(this)
     }
 
     /**

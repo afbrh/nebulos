@@ -169,24 +169,15 @@ private fun DeviceControls() {
     val steps = listOf(10, 25, 50, 75, 100)
     fun nearest(pct: Int, list: List<Int>) = list.indices.minByOrNull { kotlin.math.abs(list[it] - pct) } ?: 0
     val cr = ctx.contentResolver
-    // Brightness (the manual level 0..255; auto-brightness is switched off so the level sticks)
+    // Brightness (the manual level; auto-brightness is switched off so the level sticks)
     var bright by remember { mutableIntStateOf(nearest(runCatching { Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128) * 100 / 255, steps)) }
-    SegmentedRow("BRIGHTNESS", steps.map { "$it" }, bright) { i ->
-        bright = i
-        runCatching {
-            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, (steps[i] * 255 / 100).coerceAtLeast(8))
-        }
-    }
+    SegmentedRow("BRIGHTNESS", steps.map { "$it" }, bright) { i -> bright = i; com.noryan.nebulos.system.DeviceSettings.brightness(ctx, steps[i]) }
     // Media volume (the stream games play on)
     val am = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager }
     val vsteps = listOf(0, 25, 50, 75, 100)
     val vmax = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     var vol by remember { mutableIntStateOf(nearest(am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) * 100 / vmax, vsteps)) }
-    SegmentedRow("VOLUME", vsteps.map { if (it == 0) "MUTE" else "$it" }, vol) { i ->
-        vol = i
-        runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (vsteps[i] * vmax + 50) / 100, 0) }
-    }
+    SegmentedRow("VOLUME", vsteps.map { if (it == 0) "MUTE" else "$it" }, vol) { i -> vol = i; com.noryan.nebulos.system.DeviceSettings.volume(ctx, vsteps[i]) }
     // Refresh rate: the system-wide floor and ceiling are pinned to the chosen rate (games included); this screen switches at once too.
     val display = ctx.activity()?.display ?: ctx.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(0)
     val modes = remember { display.supportedModes.map { it.refreshRate.toInt() }.distinct().filter { it in listOf(60, 120) }.sorted() }
@@ -194,17 +185,7 @@ private fun DeviceControls() {
         var hz by remember { mutableIntStateOf(if (display.refreshRate > 90f) 1 else 0) }
         SegmentedRow("REFRESH RATE", listOf("60 HZ", "120 HZ"), hz) { i ->
             hz = i
-            val rate = if (i == 1) 120f else 60f
-            // On this Android the two keys live in the secure table (needs WRITE_SECURE_SETTINGS: adb pm grant, which Accreator does at install); older builds keep them in System.
-            runCatching {
-                Settings.Secure.putFloat(cr, "min_refresh_rate", rate); Settings.Secure.putFloat(cr, "peak_refresh_rate", rate)
-            }.recoverCatching {
-                Settings.System.putFloat(cr, "min_refresh_rate", rate); Settings.System.putFloat(cr, "peak_refresh_rate", rate)
-            }.onFailure { android.util.Log.w("Nebulos", "refresh rate setting not written: $it") }
-            ctx.activity()?.let { a ->
-                val mode = display.supportedModes.firstOrNull { kotlin.math.abs(it.refreshRate - rate) < 1f && it.physicalWidth == display.mode.physicalWidth }
-                a.window.attributes = a.window.attributes.also { it.preferredDisplayModeId = mode?.modeId ?: 0; it.preferredRefreshRate = rate }
-            }
+            com.noryan.nebulos.system.DeviceSettings.refreshRate(ctx, if (i == 1) 120 else 60, ctx.activity())
         }
     }
 }
