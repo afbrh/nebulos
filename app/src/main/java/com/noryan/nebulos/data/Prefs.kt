@@ -27,7 +27,7 @@ class Prefs(ctx: Context) {
     var viewMode: String
         get() = if (sp.getString("view_mode", "art") == "list") "list" else "art"
         set(v) { sp.edit().putString("view_mode", v).apply() }
-    /** The Depth view (tilt parallax on the covers) was the last view chosen: Nebulos then opens in it. It costs battery, so Art stays the default. */
+    /** The depth effect (tilt parallax on the covers) is on. It costs battery, so it is off until the user turns it on. */
     var depthView: Boolean
         get() = sp.getBoolean("depth_view", false)
         set(v) { sp.edit().putBoolean("depth_view", v).apply() }
