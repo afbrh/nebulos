@@ -49,7 +49,7 @@ class AzaharSession(private val activity: Activity) : CoreSession, StateSlotProv
     fun onTouch(e: android.view.MotionEvent): Boolean = doubleTap.onTouch(e)
 
     override val optionLabel = "Screen Layout"
-    override val optionAvailable get() = AzaharHost.customLayout
+    override val optionAvailable get() = false      // no layout choice: every game uses the Nebulos view
     override fun optionValue(): String = layoutMode.label
     override fun cycleOption(): Boolean = setMode(true)
     override fun cycleOptionBack(): Boolean = setMode(false)

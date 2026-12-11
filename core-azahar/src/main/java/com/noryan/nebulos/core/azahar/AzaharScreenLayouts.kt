@@ -44,6 +44,9 @@ object AzaharScreenLayouts {
     private const val TOP_W = 400
     private const val BOTTOM_W = 320
     private const val H = 240
+    /** The small window sits in the lower right corner of the filled box instead of the upper right (set per game by AzaharHost). */
+    @Volatile var pipAtBottom = false
+
     /** Gap between the picture-in-picture window and the edges of the filled picture, in window pixels. */
     const val PIP_GAP = 16
 
@@ -58,7 +61,7 @@ object AzaharScreenLayouts {
             Mode.FILL -> Layout(fourByThreeBox(w, h), Rect(w, 0, otherW, H))
             Mode.FILL_PIP -> {
                 val box = fourByThreeBox(w, h)
-                Layout(box, Rect(maxOf(0, box.x + box.width - otherW - PIP_GAP), box.y + PIP_GAP, otherW, H))
+                Layout(box, Rect(maxOf(0, box.x + box.width - otherW - PIP_GAP), if (pipAtBottom) box.y + box.height - H - PIP_GAP else box.y + PIP_GAP, otherW, H))
             }
             Mode.STACKED -> {
                 val k = minOf(w / bigW, (h - H) / H)

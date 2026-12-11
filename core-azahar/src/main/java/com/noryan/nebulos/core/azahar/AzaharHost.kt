@@ -61,7 +61,7 @@ object AzaharHost {
         if (on) AzaharFourThree.setPipEnabled(store(ctx), gameKey, pip)
     }
     /** The layout in force for this game. */
-    fun currentMode(ctx: Context) = AzaharFourThree.effectiveMode(fillOn, AzaharScreenLayouts.loadMode(ctx), pipOn)
+    fun currentMode(ctx: Context) = AzaharScreenLayouts.Mode.FILL_PIP
 
     // ---- before Activity.onCreate: directory + layout configuration --------------------------------------------
     fun prepare(a: EmulationActivity) {
@@ -89,8 +89,10 @@ object AzaharHost {
         sixtySpec = AzaharSixtyFps.specFor(titleId)
         sixtySpec?.let { AzaharSixtyFps.apply(it, AzaharSixtyFps.isEnabled(store(a), gameKey)) } ?: AzaharSixtyFps.clear()
         val (sw, sh) = windowSize(a)
-        fillOn = AzaharFourThree.isEnabled(store(a), gameKey, titleId, sw, sh)
-        pipOn = fillOn && AzaharFourThree.isPipEnabled(store(a), gameKey, titleId, sw, sh)
+        // Always the Nebulos view (4:3 Fill + the small second screen); there is no layout choice any more.
+        fillOn = true
+        pipOn = true
+        AzaharScreenLayouts.pipAtBottom = AzaharFourThree.pipAtBottom(titleId)
 
         val first = a.getSharedPreferences("nebulos_azahar_state", Context.MODE_PRIVATE)
         if (!first.getBoolean("defaults_v1", false)) {

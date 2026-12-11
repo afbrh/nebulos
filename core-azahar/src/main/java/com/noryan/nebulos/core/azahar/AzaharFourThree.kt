@@ -33,6 +33,9 @@ object AzaharFourThree {
     /** Tri Force Heroes (USA, EUR): its HUD sits low under 4:3 Fill, so HUD elements are pulled to 70% of their distance from the edge. */
     private val HUD_PULL = setOf("0004000000176F00", "0004000000177000")
 
+    /** Tri Force Heroes (USA, EUR): the small second screen sits in the lower right corner instead of the upper right (its own HUD fills the top). */
+    fun pipAtBottom(titleId: String?): Boolean = titleId?.uppercase() in HUD_PULL
+
     fun hudPull(titleId: String?): Float = if (titleId?.uppercase() in HUD_PULL) 0.7f else 1f
 
     /** The same games composite a rendered scene with a full-screen quad, so 2D draws use the edge-lock mapping instead of the smooth pin. */
