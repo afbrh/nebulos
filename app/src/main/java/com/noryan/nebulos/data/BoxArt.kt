@@ -47,10 +47,11 @@ object BoxArt {
 
         fun load(ctx: Context, g: GameEntity): ImageBitmap? {
             val f = fileFor(ctx, g) ?: return null
-            cache.get(f.path)?.let { return it }
+            val key = f.path + "@" + f.lastModified()      // a card pushed over the old file is a new key, so it shows without restarting the app
+            cache.get(key)?.let { return it }
             val bmp = runCatching { BitmapFactory.decodeFile(f.path) }.getOrNull() ?: return null
             val img = bmp.asImageBitmap()
-            cache.put(f.path, img)
+            cache.put(key, img)
             return img
         }
     }
