@@ -716,7 +716,7 @@ private val TIMELINE_NODES = listOf(
     TimelineNode(listOf("twilight princess"), 5f, 2), TimelineNode(emptyList(), 6f, 2) /* Four Swords Adventures */,
     // on from A Link to the Past
     TimelineNode(listOf("awakening"), 5f, 1), TimelineNode(listOf("oracle of ages", "oracle of seasons"), 6f, 1) /* a stack */, TimelineNode(listOf("a link between worlds"), 7f, 1),
-    TimelineNode(emptyList(), 8f, 1) /* Triforce Heroes */, TimelineNode(listOf("echoes of wisdom"), 9f, 1), TimelineNode(listOf("=the legend of zelda"), 10f, 1), TimelineNode(listOf("adventure of link"), 11f, 1),
+    TimelineNode(listOf("triforce heroes", "tri force heroes"), 8f, 1), TimelineNode(listOf("echoes of wisdom"), 9f, 1), TimelineNode(listOf("=the legend of zelda"), 10f, 1), TimelineNode(listOf("adventure of link"), 11f, 1),
     // a separate line, two tiles of space after Zelda II
     TimelineNode(listOf("breath of the wild"), 12.43f, 1), TimelineNode(listOf("tears of the kingdom"), 13.43f, 1),
 )
