@@ -202,6 +202,9 @@ val LocalListIndent = androidx.compose.runtime.compositionLocalOf { 0.dp }
  * centered; [sub] adds a smaller second line (a row's current value). [onAlt] = X / Y / Menu / long press.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** True inside the game sheet (tap or select a game): the option buttons use white instead of the orange accent. */
+val LocalMonoMenu = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 fun OptionButton(
     text: String, modifier: Modifier = Modifier, selected: Boolean = false, small: Boolean = false, flat: Boolean = false,
@@ -210,17 +213,19 @@ fun OptionButton(
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val shape = RoundedCornerShape(8.dp)
+    val mono = LocalMonoMenu.current
+    val accent = if (mono) Color.White else Color(0xFFFF6B4A)
     val alpha = if (dim && !focused) 0.45f else 1f
-    val label = when { focused -> Color(0xFF14080A); selected -> Color(0xFFFF6B4A); else -> Color(0xFFE6E6EA) }.copy(alpha = alpha)
+    val label = when { focused -> Color(0xFF14080A); selected -> accent; else -> Color(0xFFE6E6EA) }.copy(alpha = alpha)
     val subInk = (if (focused) Color(0xFF14080A) else Color(0xFF8A8A93)).copy(alpha = alpha)
     val ul = if (focused) androidx.compose.ui.text.style.TextDecoration.Underline else androidx.compose.ui.text.style.TextDecoration.None
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (focused) Color(0xFFFF6B4A) else if (flat) Color.Transparent else Color(0xFF0B0B0E))
+            .background(if (focused) accent else if (flat) Color.Transparent else Color(0xFF0B0B0E))
             .border(BorderStroke(if (focused) 3.dp else 2.dp,
-                if (focused) Color.White else if (flat) Color.Transparent else if (selected) Color(0xFF8A3A28) else Color(0xFF2A2A31)), shape)
+                if (focused) Color.White else if (flat) Color.Transparent else if (selected) (if (mono) Color(0xFFB0B0B8) else Color(0xFF8A3A28)) else Color(0xFF2A2A31)), shape)
             .altKeys(onAlt)
             .combinedClickable(interactionSource = src, indication = null, onClick = onClick, onLongClick = onAlt)
             .padding(horizontal = 12.dp, vertical = if (small) 8.dp else 11.dp),

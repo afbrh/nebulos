@@ -68,6 +68,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** "art", "list" or "timeline" (Settings > VIEW); Nebulos always opens in Art. */
     val viewMode = MutableStateFlow("art")
     fun setViewMode(m: String) { viewMode.value = m }
+    /** The Art view's collection tabs (key to label), shown in the top HUD bar; [artSel] is the selected key. The game list publishes them and clears them when it leaves. */
+    val artTabs = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    val artSel = MutableStateFlow<String?>(null)
     /** Settings > DEPTH EFFECT: the covers (Art view and Timeline view) float their logo over the art as the device tilts. Remembered. */
     val depthEffect = MutableStateFlow(prefs.depthView)
     fun setDepthEffect(on: Boolean) { depthEffect.value = on; prefs.depthView = on }
