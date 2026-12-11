@@ -451,12 +451,12 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     val viewMode = vm.viewMode.collectAsStateWithLifecycle().value
     val boxMode = viewMode == "art" || viewMode == "timeline"
     // Art view: one tab per collection, in the HUD bar; L1 / R1 step them. A collection's own games only are in the grid.
-    val artKeys = remember(rows) { rows.map { collectionOf(it.g) }.distinct() }
+    val artKeys = remember(rows) { rows.map { groupOf(it.g) }.distinct() }      // Metroid and Metroid Prime are one tab
     val artSel by vm.artSel.collectAsStateWithLifecycle()
-    val artKey = artKeys.firstOrNull { it == artSel } ?: artKeys.firstOrNull()
     val artOn = viewMode == "art"
-    // The Timeline has one tab per collection that has a timeline: only Zelda so far.
-    val tabKeys = if (viewMode == "timeline") artKeys.filter { it == "The Legend of Zelda" } else artKeys
+    // The Timeline has one tab per collection that has a timeline (see [TIMELINE_SPECS]).
+    val tabKeys = if (viewMode == "timeline") artKeys.filter { it in TIMELINE_SPECS } else artKeys
+    val artKey = tabKeys.firstOrNull { it == artSel } ?: tabKeys.firstOrNull()
     androidx.compose.runtime.DisposableEffect(boxMode, tabKeys) {
         vm.artTabs.value = if (boxMode) tabKeys.map { it to artLabel(it) } else emptyList()
         onDispose { vm.artTabs.value = emptyList() }
@@ -465,13 +465,13 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     LaunchedEffect(catStep) {
         if (catStep.second == artStepSeen[0]) return@LaunchedEffect
         artStepSeen[0] = catStep.second
-        if (!artOn) return@LaunchedEffect
-        val i = artKeys.indexOf(artKey)
+        if (!boxMode) return@LaunchedEffect
+        val i = tabKeys.indexOf(artKey)
         if (i < 0) return@LaunchedEffect
-        val to = (i + catStep.first).coerceIn(0, artKeys.lastIndex)
-        if (to != i) { launchFor = null; expanded = null; addOpen = null; coreOpen = null; vm.artSel.value = artKeys[to] }
+        val to = (i + catStep.first).coerceIn(0, tabKeys.lastIndex)
+        if (to != i) { launchFor = null; expanded = null; addOpen = null; coreOpen = null; vm.artSel.value = tabKeys[to] }
     }
-    val artRows = if (artOn && artKey != null) rows.filter { collectionOf(it.g) == artKey } else rows
+    val artRows = if (artOn && artKey != null) rows.filter { groupOf(it.g) == artKey } else rows
     val depthOn = vm.depthEffect.collectAsStateWithLifecycle().value
     val tileFocus = remember { HashMap<Long, FocusRequester>() }
     var lastTile by remember { mutableStateOf<Long?>(null) }
@@ -479,7 +479,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     LaunchedEffect(artKey) {
         if (!artOn) return@LaunchedEffect
         focusedTitle = null
-        rows.firstOrNull { collectionOf(it.g) == artKey }?.let { r -> kotlinx.coroutines.delay(120); runCatching { tileFocus[r.g.id]?.requestFocus() } }
+        rows.firstOrNull { groupOf(it.g) == artKey }?.let { r -> kotlinx.coroutines.delay(120); runCatching { tileFocus[r.g.id]?.requestFocus() } }
     }
     val sheetOpen = launchFor != null || expanded != null
     LaunchedEffect(sheetOpen) {
@@ -503,7 +503,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     // Pull the list down (touch) to reload the game list; the spinner shows while the scan runs.
     PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.rescan() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
-    if (viewMode == "timeline") TimelineView(games, tick, tileFocus, focusedTitle, depthOn, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) else
+    if (viewMode == "timeline") androidx.compose.runtime.key(artKey) { TimelineView(TIMELINE_SPECS[artKey] ?: ZELDA_TIMELINE, games, tick, tileFocus, focusedTitle, depthOn, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) } else
     if (boxMode) androidx.compose.runtime.key(artKey) { BoxArtGrid(artRows, tick, launching, tileFocus, focusedTitle, depthOn, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) } else
     LazyColumn(Modifier.fillMaxSize()) {
         if (launching) item { Text("PREPARING ROM...", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
@@ -709,7 +709,7 @@ private fun HealingGlow(fade: Float) {
  */
 private class TimelineNode(val keys: List<String>, val col: Float, val row: Int)
 
-private val TIMELINE_NODES = listOf(
+private val ZELDA_NODES = listOf(
     TimelineNode(listOf("skyward sword"), 0f, 1), TimelineNode(listOf("minish cap"), 1f, 1), TimelineNode(emptyList(), 2f, 1) /* Four Swords */, TimelineNode(listOf("ocarina of time"), 3f, 1),
     TimelineNode(listOf("wind waker"), 4f, 0), TimelineNode(listOf("a link to the past"), 4f, 1), TimelineNode(listOf("majora"), 4f, 2),     // the split after Ocarina of Time: up, straight on, down (same column)
     TimelineNode(listOf("phantom hourglass"), 5f, 0), TimelineNode(listOf("spirit tracks"), 6f, 0),
@@ -720,9 +720,28 @@ private val TIMELINE_NODES = listOf(
     // a separate line, two tiles of space after Zelda II
     TimelineNode(listOf("breath of the wild"), 12.43f, 1), TimelineNode(listOf("tears of the kingdom"), 13.43f, 1),
 )
+/** One collection's Timeline: its places, the lines between them (indexes into [nodes], earlier game to later) and which games belong to it. */
+private class TimelineSpec(val nodes: List<TimelineNode>, val edges: List<Pair<Int, Int>>, val owns: (GameEntity) -> Boolean)
+
+private val ZELDA_TIMELINE_OWNS: (GameEntity) -> Boolean = { it.title.startsWith("the legend of zelda", ignoreCase = true) }
 /** Lines between nodes (indexes into [TIMELINE_NODES], from the earlier game to the later one). */
-private val TIMELINE_EDGES = listOf(0 to 1, 1 to 2, 2 to 3, 3 to 4, 3 to 5, 3 to 6, 4 to 7, 7 to 8, 6 to 9, 9 to 10,
+private val ZELDA_EDGES = listOf(0 to 1, 1 to 2, 2 to 3, 3 to 4, 3 to 5, 3 to 6, 4 to 7, 7 to 8, 6 to 9, 9 to 10,
     5 to 11, 11 to 12, 12 to 13, 13 to 14, 14 to 15, 15 to 16, 16 to 17, 18 to 19)
+
+private val ZELDA_TIMELINE = TimelineSpec(ZELDA_NODES, ZELDA_EDGES, ZELDA_TIMELINE_OWNS)
+
+/** Metroid, in the order the user chose: Metroid / Zero Mission (a stack), Prime, Prime 2, Prime 3, Metroid II / Samus Returns (a stack), Super Metroid, Other M, Prime 4, Fusion, Dread. One line. */
+private val METROID_TIMELINE = TimelineSpec(
+    listOf(
+        TimelineNode(listOf("=metroid", "zero mission"), 0f, 1), TimelineNode(listOf("=metroid prime"), 1f, 1), TimelineNode(listOf("prime 2"), 2f, 1), TimelineNode(listOf("prime 3"), 3f, 1),
+        TimelineNode(listOf("return of samus", "samus returns"), 4f, 1), TimelineNode(listOf("super metroid"), 5f, 1), TimelineNode(listOf("other m"), 6f, 1),
+        TimelineNode(listOf("prime 4"), 7f, 1), TimelineNode(listOf("fusion"), 8f, 1), TimelineNode(listOf("dread"), 9f, 1),
+    ),
+    (0..8).map { it to it + 1 },
+    { it.title.contains("metroid", ignoreCase = true) })
+
+/** The collections that have a Timeline, by tab key (see [groupOf]). */
+private val TIMELINE_SPECS = mapOf("The Legend of Zelda" to ZELDA_TIMELINE, "Metroid" to METROID_TIMELINE)
 
 /**
  * The Timeline view (Zelda games only for now): the games in the order of the Zelda timeline from left to right, joined by white lines (one tile long) that draw outward,
@@ -753,19 +772,19 @@ private fun SpaceBackdrop(scroll: androidx.compose.foundation.ScrollState) {
 }
 
 @Composable
-private fun TimelineView(games: List<GameEntity>, tick: Int, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, depth: Boolean, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
+private fun TimelineView(spec: TimelineSpec, games: List<GameEntity>, tick: Int, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, depth: Boolean, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
     val ctx = LocalContext.current
-    val zelda = remember(games) { games.filter { it.title.startsWith("the legend of zelda", ignoreCase = true) } }
+    val zelda = remember(games) { games.filter(spec.owns) }
     // For each place the games that fit its fragments (the shortest title for a fragment: the original, not its 3D / HD remake)
     val found = remember(zelda) {
-        TIMELINE_NODES.map { n ->
+        spec.nodes.map { n ->
             n.keys.mapNotNull { k ->
                 if (k.startsWith("=")) zelda.firstOrNull { it.title.lowercase() == k.substring(1) }
                 else zelda.filter { it.title.lowercase().contains(k) }.minByOrNull { it.title.length }
             }
         }
     }
-    val stages = remember { TIMELINE_EDGES.maxOf { TIMELINE_NODES[it.first].col }.toInt() + 1 }
+    val stages = remember { spec.edges.maxOf { spec.nodes[it.first].col }.toInt() + 1 }
     val draw = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { draw.animateTo(1f, androidx.compose.animation.core.tween(stages * 380, easing = androidx.compose.animation.core.LinearEasing)) }
     // Take focus for the first game as soon as its tile exists (a cold start composes the strip before the tiles can be focused, so retry a few times).
@@ -777,14 +796,14 @@ private fun TimelineView(games: List<GameEntity>, tick: Int, tileFocus: HashMap<
         }
     }
     val tilt = if (depth) rememberTilt() else null     // the depth effect: the sensor runs only while it is on
-    var selected by remember { mutableStateOf(0) }      // the focused place (index into TIMELINE_NODES)
+    var selected by remember { mutableStateOf(0) }      // the focused place (index into spec.nodes)
     val scroll = rememberScrollState()
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val tile = minOf(maxWidth / 5.2f, maxHeight / 4.1f) * 1.1f
         val vgap = tile * 0.26f
         val sidePad = (maxWidth - tile) / 2f          // room on both ends so even the first and last game can sit in the middle of the screen
-        val stripW = tile * 25.5f
+        val stripW = tile * (spec.nodes.maxOf { it.col } * 1.75f + 2f)
         val contentW = sidePad * 2 + stripW
         val contentH = tile * 3f + vgap * 2f
         val top = ((maxHeight - contentH) / 2f).coerceAtLeast(0.dp)
@@ -792,17 +811,17 @@ private fun TimelineView(games: List<GameEntity>, tick: Int, tileFocus: HashMap<
         fun yOf(row: Int) = top + (tile + vgap) * row.toFloat()
         // The focused game is kept in the middle of the screen sideways. Up and down it stays put (the middle line is already centred); only when a game on the top or
         // bottom branch grows (it gets 50 % bigger) is the strip nudged just far enough that the game is not cut off.
-        LaunchedEffect(selected, scroll.maxValue) { scroll.animateScrollTo((xOf(TIMELINE_NODES[selected].col) + tile / 2f - maxWidth / 2f).let { with(density) { it.roundToPx() } }.coerceIn(0, scroll.maxValue)) }
+        LaunchedEffect(selected, scroll.maxValue) { scroll.animateScrollTo((xOf(spec.nodes[selected].col) + tile / 2f - maxWidth / 2f).let { with(density) { it.roundToPx() } }.coerceIn(0, scroll.maxValue)) }
         val grow = tile * 0.25f
-        val shiftTarget = when (TIMELINE_NODES[selected].row) { 0 -> (grow - top).coerceAtLeast(0.dp); 2 -> -(grow - (maxHeight - top - contentH)).coerceAtLeast(0.dp); else -> 0.dp }
+        val shiftTarget = when (spec.nodes[selected].row) { 0 -> (grow - top).coerceAtLeast(0.dp); 2 -> -(grow - (maxHeight - top - contentH)).coerceAtLeast(0.dp); else -> 0.dp }
         val shift by androidx.compose.animation.core.animateDpAsState(shiftTarget, androidx.compose.animation.core.tween(200), label = "shift")
         SpaceBackdrop(scroll)
         Box(Modifier.fillMaxSize().horizontalScroll(scroll)) {
             Box(Modifier.width(contentW).fillMaxHeight().offset(y = shift)) {
                 androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                     val stroke = 4.dp.toPx()
-                    TIMELINE_EDGES.forEach { (a, b) ->
-                        val from = TIMELINE_NODES[a]; val to = TIMELINE_NODES[b]
+                    spec.edges.forEach { (a, b) ->
+                        val from = spec.nodes[a]; val to = spec.nodes[b]
                         val p = (draw.value * stages - from.col.toInt()).coerceIn(0f, 1f)
                         if (p > 0f) {
                             val start = androidx.compose.ui.geometry.Offset((xOf(from.col) + tile).toPx(), (yOf(from.row) + tile / 2f).toPx())
@@ -811,7 +830,7 @@ private fun TimelineView(games: List<GameEntity>, tick: Int, tileFocus: HashMap<
                         }
                     }
                 }
-                TIMELINE_NODES.forEachIndexed { i, n ->
+                spec.nodes.forEachIndexed { i, n ->
                     val here = found[i]
                     val isSel = i == selected
                     val sc by androidx.compose.animation.core.animateFloatAsState(if (isSel) 1.5f else 1f, androidx.compose.animation.core.tween(170), label = "grow")
