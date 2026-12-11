@@ -119,7 +119,15 @@ class AzaharSession(private val activity: Activity) : CoreSession, StateSlotProv
             Pad.L2 -> B.BUTTON_ZL; Pad.R2 -> B.BUTTON_ZR // New 3DS ZL/ZR
             Pad.START -> B.BUTTON_START; Pad.SELECT -> B.BUTTON_SELECT
             Pad.DPAD_UP -> B.DPAD_UP; Pad.DPAD_DOWN -> B.DPAD_DOWN; Pad.DPAD_LEFT -> B.DPAD_LEFT; Pad.DPAD_RIGHT -> B.DPAD_RIGHT
-            else -> return // L3/R3 have no 3DS counterpart; HOME opens the Nebulos menu
+            Pad.R3 -> { // no 3DS counterpart; Tri Force Heroes uses it to switch Doppels
+                if (pressed && TriforceDoppel.applies(AzaharHost.titleIdOrNull())) {
+                    val (w, h) = AzaharHost.windowSize(activity)
+                    val l = AzaharScreenLayouts.compute(layoutMode, bottomFocus, w, h)
+                    activity.runOnUiThread { TriforceDoppel.cycle(if (!AzaharHost.customLayout) null else if (bottomFocus) l.topSlot else l.bottomSlot) }
+                }
+                return
+            }
+            else -> return // L3 has no 3DS counterpart; HOME opens the Nebulos menu
         }
         NativeLibrary.onGamePadEvent(NativeLibrary.TOUCHSCREEN_DEVICE, id,
             if (pressed) NativeLibrary.ButtonState.PRESSED else NativeLibrary.ButtonState.RELEASED)

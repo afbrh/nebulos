@@ -1,0 +1,140 @@
+From bb904f041e61758b0465adcff20431370aafea32 Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 07:26:44 -0600
+Subject: [PATCH] Nebulos 4:3 Fill: HUD edge pull (setFourThreeHudPull) for
+ games whose HUD is drawn with the depth test off
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ .../java/org/citra/citra_emu/NativeLibrary.kt     |  1 +
+ src/android/app/src/main/jni/native.cpp           |  7 +++++++
+ src/video_core/four_three.h                       |  4 ++++
+ src/video_core/rasterizer_accelerated.cpp         |  8 ++++++++
+ .../shader/generator/glsl_shader_gen.cpp          | 15 ++++++++++++++-
+ src/video_core/shader/generator/shader_uniforms.h |  5 +++--
+ 6 files changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/src/android/app/src/main/java/org/citra/citra_emu/NativeLibrary.kt b/src/android/app/src/main/java/org/citra/citra_emu/NativeLibrary.kt
+index acb60bf64..a79462be3 100644
+--- a/src/android/app/src/main/java/org/citra/citra_emu/NativeLibrary.kt
++++ b/src/android/app/src/main/java/org/citra/citra_emu/NativeLibrary.kt
+@@ -255,6 +255,7 @@ object NativeLibrary {
+     external fun setFourThreeFill(on: Boolean)
+     external fun setFourThreeAnchor2D(on: Boolean)
+     external fun setFourThreeFadeEdges(on: Boolean)
++    external fun setFourThreeHudPull(pull: Float)
+ 
+     /**
+      * Per-frame guest-memory patch set (the "60 FPS" patch). [on] / [off] are (address, word) pairs, [once] pairs are written a single
+diff --git a/src/android/app/src/main/jni/native.cpp b/src/android/app/src/main/jni/native.cpp
+index 9a5f9ce03..750f22858 100644
+--- a/src/android/app/src/main/jni/native.cpp
++++ b/src/android/app/src/main/jni/native.cpp
+@@ -1411,6 +1411,13 @@ void Java_org_citra_citra_1emu_NativeLibrary_setFourThreeAnchor2D([[maybe_unused
+     LOG_INFO(Frontend, "Nebulos 4:3 fill smooth 2D pin: {}", on != JNI_FALSE);
+ }
+ 
++void Java_org_citra_citra_1emu_NativeLibrary_setFourThreeHudPull([[maybe_unused]] JNIEnv* env,
++                                                                 [[maybe_unused]] jobject obj,
++                                                                 jfloat pull) {
++    VideoCore::g_four_three_hud_pull = pull;
++    LOG_INFO(Frontend, "Nebulos 4:3 fill HUD edge pull: {}", pull);
++}
++
+ void Java_org_citra_citra_1emu_NativeLibrary_setFramePatch(JNIEnv* env,
+                                                            [[maybe_unused]] jobject obj,
+                                                            jint flag_addr, jintArray j_on,
+diff --git a/src/video_core/four_three.h b/src/video_core/four_three.h
+index 0e009d73a..9f91ba904 100644
+--- a/src/video_core/four_three.h
++++ b/src/video_core/four_three.h
+@@ -21,4 +21,8 @@ inline std::atomic<bool> g_four_three_fade_edges{true};
+ /// quad (Ocarina of Time 3D): the quad is already widened, and the smooth mapping warps it and the text.
+ inline std::atomic<bool> g_four_three_anchor_2d{true};
+ 
++/// 2D (HUD) distance from the screen edge is multiplied by this in the smooth pin: 1 (default) = unchanged, <1 pulls HUD elements
++/// closer to the top/bottom edges (Tri Force Heroes: hearts closer to the top of the screen).
++inline std::atomic<float> g_four_three_hud_pull{1.f};
++
+ } // namespace VideoCore
+diff --git a/src/video_core/rasterizer_accelerated.cpp b/src/video_core/rasterizer_accelerated.cpp
+index dbb58512c..7699bdb34 100644
+--- a/src/video_core/rasterizer_accelerated.cpp
++++ b/src/video_core/rasterizer_accelerated.cpp
+@@ -186,6 +186,14 @@ void RasterizerAccelerated::SyncDrawUniforms() {
+         vs_data_dirty = true;
+     }
+ 
++    // Draws with the depth test off in the top screen (HUD) get the host's HUD pull; everything else is marked 2.0 (= not HUD).
++    const f32 hud_pull = VideoCore::g_four_three_hud_pull.load(std::memory_order_relaxed);
++    const f32 hud = (hud_pull != 1.f && four_three < 1.f && regs.framebuffer.output_merger.depth_test_enable == 0) ? hud_pull : 2.f;
++    if (vs_data.four_three_hud != hud) {
++        vs_data.four_three_hud = hud;
++        vs_data_dirty = true;
++    }
++
+     // Sync clip plane uniforms
+     if (dirty.CheckClipping()) {
+         const auto raw_clip_coef = regs.rasterizer.GetClipCoef();
+diff --git a/src/video_core/shader/generator/glsl_shader_gen.cpp b/src/video_core/shader/generator/glsl_shader_gen.cpp
+index ed66a2d2a..ccb7338ed 100644
+--- a/src/video_core/shader/generator/glsl_shader_gen.cpp
++++ b/src/video_core/shader/generator/glsl_shader_gen.cpp
+@@ -37,6 +37,7 @@ layout (binding = 1, std140) uniform vs_data {
+     bool flip_viewport;
+     float four_three_3d;
+     float four_three_scale;
++    float four_three_hud;
+     vec4 clip_coef;
+ )"
+ #ifdef ENABLE_FREECAM
+@@ -74,8 +75,20 @@ vec4 ApplyFourThree(vec4 pos) {
+             float a = abs(pos.x);
+             float edge = sign(pos.x) * smoothstep(0.5, 0.7, a);
+             pos.x = k * pos.x + (1.0 - k) * edge;
++            // Host-requested pull of HUD elements near the edge closer to it (four_three_hud < 1).
++            pos.x = mix(pos.x, sign(pos.x) * (1.0 - (1.0 - abs(pos.x)) * min(four_three_hud, 1.0)), abs(edge));
+         } else {
+-            pos.x *= four_three_3d; // k, or 1.0 when the game widens its own camera
++            if (four_three_hud <= 1.0 && abs(pos.w) > 0.0001) {
++                // HUD drawn through a perspective-style projection (Tri Force Heroes): map its NDC like a 2D draw, pulled to the edge.
++                float nx = pos.x / pos.w;
++                float na = abs(nx);
++                float ne = sign(nx) * smoothstep(0.5, 0.7, na);
++                nx = k * nx + (1.0 - k) * ne;
++                nx = mix(nx, sign(nx) * (1.0 - (1.0 - abs(nx)) * four_three_hud), abs(ne));
++                pos.x = nx * pos.w;
++            } else {
++                pos.x *= four_three_3d; // k, or 1.0 when the game widens its own camera
++            }
+         }
+     }
+     return pos;
+diff --git a/src/video_core/shader/generator/shader_uniforms.h b/src/video_core/shader/generator/shader_uniforms.h
+index 89df4bd0f..cba0c2398 100644
+--- a/src/video_core/shader/generator/shader_uniforms.h
++++ b/src/video_core/shader/generator/shader_uniforms.h
+@@ -74,6 +74,7 @@ struct VSUniformData {
+     u32 flip_viewport;
+     f32 four_three_3d{1.f}; // NEBULOS: scale for 3D draws: four_three_scale, or 1 when the game widens its own camera (code patch)
+     f32 four_three_scale{1.f}; // NEBULOS: <1 widens the field of view of the top screen's (rotated) vertical axis
++    f32 four_three_hud{1.f}; // NEBULOS: HUD distance-from-edge factor (g_four_three_hud_pull)
+     alignas(16) Common::Vec4f clip_coef;
+ #ifdef ENABLE_FREECAM
+     alignas(16) std::array<Common::Vec4f, 4> freecam_matrix{
+@@ -86,10 +87,10 @@ struct VSUniformData {
+ #endif
+ };
+ #ifdef ENABLE_FREECAM
+-static_assert(sizeof(VSUniformData) == 112,
++static_assert(sizeof(VSUniformData) == 128,
+               "The size of the VSUniformData does not match the structure in the shader");
+ #else
+-static_assert(sizeof(VSUniformData) == 32,
++static_assert(sizeof(VSUniformData) == 48,
+               "The size of the VSUniformData does not match the structure in the shader");
+ #endif
+ static_assert(sizeof(VSUniformData) < 16384,
+-- 
+2.54.0 (Apple Git-157)
+

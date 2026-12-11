@@ -57,6 +57,7 @@ GAMES = {
     "The Legend of Zelda - A Link Between Worlds.cci": ("N3DS", "albw", "rom"),
     "The Legend of Zelda - Ocarina of Time 3D.cci": ("N3DS", "azahar", "rom"),
     "The Legend of Zelda - Majora's Mask 3D.cci": ("N3DS", "azahar", "rom"),
+    "The Legend of Zelda - Triforce Heroes.cci": ("N3DS", "azahar", "rom"),
 }
 
 # More games, each run by its own core. Their cores were cut for a while on 2026-12-01 and are back (git tag pre-scope-cut-2026-12-01 is
@@ -219,6 +220,8 @@ IDS = {
     "3ds:CTR-P-BZLE": "The Legend of Zelda - A Link Between Worlds.cci",
     "3ds:CTR-P-AQEE": "The Legend of Zelda - Ocarina of Time 3D.cci",
     "3ds:CTR-P-AJRE": "The Legend of Zelda - Majora's Mask 3D.cci",
+    "3ds:CTR-P-EA3E": "The Legend of Zelda - Triforce Heroes.cci",
+    "3ds:CTR-P-EA3P": "The Legend of Zelda - Triforce Heroes.cci",
     "disc:G2ME01": "Metroid Prime 2 - Echoes.ciso",
     "disc:RM3E01": "Metroid Prime 3 - Corruption.rvz",
     "disc:R3OE01": "Metroid - Other M.rvz",
