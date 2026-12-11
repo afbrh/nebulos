@@ -677,6 +677,12 @@ private fun HealingGlow(fade: Float) {
     val tr = androidx.compose.animation.core.rememberInfiniteTransition(label = "glow")
     val drift by tr.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(7000, easing = androidx.compose.animation.core.LinearEasing)), label = "drift")
     val pulse by tr.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(3200, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse")
+    // Every selection draws its own random flecks (this composable enters the composition each time a game is selected): where each one starts on the tile's edge,
+    // when in its life it begins, how fast it goes (whole loops, so the 7 s cycle has no jump) and how big it is.
+    val flecks = remember {
+        val r = java.util.Random()
+        List(9) { floatArrayOf(r.nextFloat(), r.nextFloat() * 6.2832f, (1 + r.nextInt(2)).toFloat(), 0.85f + r.nextFloat() * 0.3f, r.nextFloat()) }   // phase, angle, speed, edge distance, size
+    }
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
         val w = size.width; val h = size.height
         val glow = (0.55f + 0.4f * pulse) * fade
@@ -688,13 +694,13 @@ private fun HealingGlow(fade: Float) {
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx() + grow), alpha = glow * 0.6f * (1f - t) * (1f - t), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx()))
         }
         // Flecks: each starts on the edge of the tile, drifts up and outward, and fades in and out over its life (whole loops, so the 7 s cycle has no jump)
-        for (i in 0 until 9) {
-            val life = (drift * (1 + i % 2) + i * 0.618f) % 1f
-            val a = i * 2.399f
-            val x = w / 2f + kotlin.math.cos(a) * w * 0.52f + kotlin.math.cos(a) * life * w * 0.18f
-            val y = h / 2f + kotlin.math.sin(a) * h * 0.52f - life * h * 0.30f + kotlin.math.sin(a) * life * h * 0.08f
+        for (f in flecks) {
+            val life = (drift * f[2] + f[0]) % 1f
+            val a = f[1]
+            val x = w / 2f + kotlin.math.cos(a) * w * 0.52f * f[3] + kotlin.math.cos(a) * life * w * 0.18f
+            val y = h / 2f + kotlin.math.sin(a) * h * 0.52f * f[3] - life * h * 0.30f + kotlin.math.sin(a) * life * h * 0.08f
             val alpha = (kotlin.math.sin(Math.PI * life).toFloat()).let { it * it } * 0.95f * fade
-            val r = (1.4f + (i % 3) * 0.7f).dp.toPx()
+            val r = (1.4f + f[4] * 1.4f).dp.toPx()
             drawCircle(Color.White, r, androidx.compose.ui.geometry.Offset(x, y), alpha = alpha)
         }
     }
