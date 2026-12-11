@@ -65,8 +65,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val selectedTab = MutableStateFlow(prefs.selectedTab)
     /** "list" or "boxart" (Settings > VIEW). */
     /** Nebulos always opens in the Art view; List can be picked in Settings, for that visit only. */
-    val viewMode = MutableStateFlow("art")
-    fun setViewMode(m: String) { viewMode.value = m }
+    /** "art", "list" or "depth" (Art with the tilt parallax). Opens in Depth only if Depth was the view chosen last. */
+    val viewMode = MutableStateFlow(if (prefs.depthView) "depth" else "art")
+    fun setViewMode(m: String) { viewMode.value = m; prefs.depthView = m == "depth" }
     /** The Settings screen replaces the games area while true. */
     val settingsOpen = MutableStateFlow(false)
     /** Shoulder-button presses for the game list's category tabs: (direction -1/+1, press count). The count keeps repeated presses distinct. */

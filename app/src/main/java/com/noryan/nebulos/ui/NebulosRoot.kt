@@ -441,7 +441,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     // The View setting: the same games as names in a list, or as box art in a grid. The launch panel and the options then open in a sheet over the grid.
     val viewMode = vm.viewMode.collectAsStateWithLifecycle().value
-    val boxMode = viewMode == "art"
+    val boxMode = viewMode == "art" || viewMode == "depth"
     val tileFocus = remember { HashMap<Long, FocusRequester>() }
     var lastTile by remember { mutableStateOf<Long?>(null) }
     var focusedTitle by remember { mutableStateOf<String?>(null) }
@@ -467,7 +467,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     // Pull the list down (touch) to reload the game list; the spinner shows while the scan runs.
     PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.rescan() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
-    if (boxMode) BoxArtGrid(rows, tick, launching, tileFocus, focusedTitle, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) else
+    if (boxMode) BoxArtGrid(rows, tick, launching, tileFocus, focusedTitle, viewMode == "depth", onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) else
     LazyColumn(Modifier.fillMaxSize()) {
         if (launching) item { Text("PREPARING ROM...", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
         if (collectionId != null && games.isEmpty()) item(key = "empty") {
@@ -597,13 +597,14 @@ private fun OptionsPanel(
     }
 }
 
-/** The Art view: the games as square covers (the CLEAN set: no system marking), five across; the focused game's name floats over the bottom edge. */
+/** The Art view: the games as square covers (the CLEAN set: no system marking), four across; the focused game's name floats over the bottom edge. */
 @Composable
-private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
+private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, depth: Boolean, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
     val ctx = LocalContext.current
+    val tilt = if (depth) rememberTilt() else null     // the sensor runs only while the Depth view is on screen
     // The grid fills the whole area down to the screen edge; the focused game's name floats over its bottom edge.
     Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(GridCells.Fixed(5), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 40.dp),
+        LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (launching) item(span = { GridItemSpan(maxLineSpan) }) { Text("PREPARING ROM...", Modifier.padding(4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
             // Same order as the list (collections, each in release order). A new collection starts on a new line; a bigger gap separates the groups of collections.
@@ -626,7 +627,9 @@ private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileF
                     val g = row.g
                     // The clean square; a game without one falls back to the marked square, then the plain cover.
                     val art = remember(g.id, tick) { BoxArt.loadCleanSquare(ctx, g) ?: BoxArt.loadSquare(ctx, g) ?: BoxArt.load(ctx, g) }
-                    CoverTile(g, art, Modifier.focusRequester(tileFocus.getOrPut(g.id) { FocusRequester() }), { onFocused(g) }, { onOpen(g) })
+                    // Depth view: a game with both layers floats its logo over its art as the Nova tilts; any other game shows its flat cover.
+                    val layers = if (depth) remember(g.id, tick) { BoxArt.loadDepth(ctx, g) } else null
+                    CoverTile(g, art, Modifier.focusRequester(tileFocus.getOrPut(g.id) { FocusRequester() }), { onFocused(g) }, { onOpen(g) }, layers, tilt)
                 }
             }
         }
@@ -635,9 +638,58 @@ private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileF
     }
 }
 
+private const val DEPTH_BACK_SCALE = 1.50f     // the art layer is drawn this much larger than its tile (25 % spare edge on each side)
+private const val DEPTH_BACK_SHIFT = 0.15f     // how far the art layer slides at full tilt, as a fraction of the tile (must stay under the 25 % spare edge)
+
+/**
+ * The Nova's tilt for the Depth view, as an offset in -1..1 on each axis (right/down edge lowered = positive), read from the accelerometer (the gravity sensor lags) and turned to the screen's own
+ * axes. It is smoothed, and the neutral position follows the way the Nova is held (slowly), so the covers settle back to rest when the angle stops changing. The sensor is
+ * registered only while this screen is shown and the app is in front.
+ */
+@Composable
+private fun rememberTilt(): State<androidx.compose.ui.geometry.Offset> {
+    val ctx = LocalContext.current
+    val tilt = remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val sm = ctx.getSystemService(android.hardware.SensorManager::class.java)
+        val sensor = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: sm?.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)
+        var sx = 0f; var sy = 0f; var bx = 0f; var by = 0f; var first = true; var lastT = 0L
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                val gx = e.values[0]; val gy = e.values[1]
+                // device axes -> screen axes for the current rotation
+                val rot = (ctx.getSystemService(android.view.WindowManager::class.java)?.defaultDisplay?.rotation) ?: 0
+                val (x, y) = when (rot) { android.view.Surface.ROTATION_90 -> -gy to gx; android.view.Surface.ROTATION_180 -> -gx to -gy; android.view.Surface.ROTATION_270 -> gy to -gx; else -> gx to gy }
+                // Smoothing by time, not by sample (the sensor runs at a few hundred Hz): a small change is smoothed hard (that is the twitch), a quick change gets through almost at once.
+                val t = e.timestamp
+                val dt = if (first) 0f else ((t - lastT) / 1e9f).coerceIn(0f, 0.1f)
+                lastT = t
+                if (first) { sx = x; sy = y; bx = x; by = y; first = false }
+                fun gain(delta: Float): Float { val tau = 0.10f - 0.085f * (kotlin.math.abs(delta) / 0.7f).coerceIn(0f, 1f); return 1f - kotlin.math.exp(-dt / tau) }
+                sx += (x - sx) * gain(x - sx); sy += (y - sy) * gain(y - sy)
+                val drift = 1f - kotlin.math.exp(-dt / 3f)                // the neutral drifts to the way the Nova is held (about 3 s)
+                bx += (sx - bx) * drift; by += (sy - by) * drift
+                val full = 2.5f                                          // about 15 degrees from neutral = full tilt (components are in m/s2)
+                tilt.value = androidx.compose.ui.geometry.Offset(((sx - bx) / full).coerceIn(-1f, 1f), ((sy - by) / full).coerceIn(-1f, 1f))
+            }
+            override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+        }
+        fun start() { first = true; if (sensor != null) sm.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_FASTEST) }
+        fun stop() { sm?.unregisterListener(listener); tilt.value = androidx.compose.ui.geometry.Offset.Zero }
+        val ob = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) start() else if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) stop()
+        }
+        owner.lifecycle.addObserver(ob)
+        if (owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) start()
+        onDispose { owner.lifecycle.removeObserver(ob); stop() }
+    }
+    return tilt
+}
+
 /** One cover of the Art grid (a square). Controller focus shows as an orange border; A / tap opens the game's launch sheet. No art: the game's name on the tile. */
 @Composable
-private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit) {
+private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit, layers: Pair<ImageBitmap, ImageBitmap>? = null, tilt: State<androidx.compose.ui.geometry.Offset>? = null) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocused() }
@@ -649,6 +701,14 @@ private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFo
             .clickable(interactionSource = src, indication = null, onClick = onOpen),
         contentAlignment = Alignment.Center,
     ) {
+        if (layers != null && tilt != null) {
+            // The art sits behind the screen (drawn 8% larger so its edge never shows) and slides against the tilt; the logo layer stays fixed on the tile.
+            Image(layers.first, g.title, Modifier.fillMaxSize().graphicsLayer {
+                scaleX = DEPTH_BACK_SCALE; scaleY = DEPTH_BACK_SCALE
+                translationX = -tilt.value.x * size.width * DEPTH_BACK_SHIFT; translationY = -tilt.value.y * size.height * DEPTH_BACK_SHIFT
+            }, contentScale = ContentScale.Fit)
+            Image(layers.second, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        } else
         if (art != null) Image(art, g.title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         else Text(g.title, Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, maxLines = 6)
     }
@@ -714,7 +774,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
         }
         item {
             val mode by vm.viewMode.collectAsStateWithLifecycle()
-            SegmentedRow("VIEW", listOf("LIST", "ART"), if (mode == "art") 1 else 0) { vm.setViewMode(if (it == 1) "art" else "list") }
+            SegmentedRow("VIEW", listOf("LIST", "ART", "DEPTH"), when (mode) { "list" -> 0; "depth" -> 2; else -> 1 }) { vm.setViewMode(when (it) { 0 -> "list"; 2 -> "depth"; else -> "art" }) }
         }
         item {
             val isHome by rememberIsHomeApp()

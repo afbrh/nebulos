@@ -58,6 +58,8 @@ object BoxArt {
     private val covers = Set(null)
     private val squares = Set("square")
     private val cleanSquares = Set("square_clean")
+    private val depthBack = Set("depth_bg")
+    private val depthFront = Set("depth_fg")
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
@@ -69,6 +71,13 @@ object BoxArt {
 
     /** The same squares with the system marking (PlayStation 2 bar, GAME BOY spine, ...) left off (`square_clean`), or null when it has none. */
     fun loadCleanSquare(ctx: Context, g: GameEntity): ImageBitmap? = cleanSquares.load(ctx, g)
+
+    /** The Depth view's two layers (the art alone; the logo with its halo and shadow on transparent), or null when the game has not got both. */
+    fun loadDepth(ctx: Context, g: GameEntity): Pair<ImageBitmap, ImageBitmap>? {
+        val back = depthBack.load(ctx, g) ?: return null
+        val front = depthFront.load(ctx, g) ?: return null
+        return back to front
+    }
 
     fun has(ctx: Context): Boolean = covers.files(ctx).isNotEmpty()
 }

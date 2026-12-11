@@ -27,6 +27,10 @@ class Prefs(ctx: Context) {
     var viewMode: String
         get() = if (sp.getString("view_mode", "art") == "list") "list" else "art"
         set(v) { sp.edit().putString("view_mode", v).apply() }
+    /** The Depth view (tilt parallax on the covers) was the last view chosen: Nebulos then opens in it. It costs battery, so Art stays the default. */
+    var depthView: Boolean
+        get() = sp.getBoolean("depth_view", false)
+        set(v) { sp.edit().putBoolean("depth_view", v).apply() }
     /** Selected content tab: 0 = GAMES, else a collection id. Resolved against the live collections on use (never trusted blindly). */
     var selectedTab: Long
         get() = sp.getLong("selected_tab", 0L)
