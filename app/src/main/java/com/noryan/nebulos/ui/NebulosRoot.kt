@@ -1127,7 +1127,7 @@ private fun InfoBar(vm: MainViewModel) {
         read(ctx.registerReceiver(rx, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
         onDispose { runCatching { ctx.unregisterReceiver(rx) } }
     }
-    // The time follows the system's 12 / 24 hour setting and the clock ticks every minute (and on a time or zone change).
+    // The clock is always 24-hour and ticks every minute (and on a time or zone change).
     var time by remember { mutableStateOf(clockText(ctx)) }
     androidx.compose.runtime.DisposableEffect(ctx) {
         val rx = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context?, i: Intent?) { time = clockText(ctx) } }
@@ -1169,13 +1169,9 @@ private fun InfoBar(vm: MainViewModel) {
         val tabs by vm.artTabs.collectAsStateWithLifecycle()
         val sel by vm.artSel.collectAsStateWithLifecycle()
         HudTabs(tabs, sel ?: tabs.firstOrNull()?.first, px, Modifier.weight(1f).padding(horizontal = 14.dp)) { vm.artSel.value = it }
-        if (net == -1) Text("ETH", style = MaterialTheme.typography.labelMedium.copy(fontFamily = px), color = col, maxLines = 1)
-        else WifiIcon(net, col, hud)
-        pct?.let { p ->
-            Spacer(Modifier.width(14.dp))
-            BatteryIcon(p, charging, col, hud)
-            Text("$p%", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium.copy(fontFamily = px), color = col, maxLines = 1)
-        }
+        if (net == -1) { Text("ETH", style = MaterialTheme.typography.labelMedium.copy(fontFamily = px), color = col, maxLines = 1); Spacer(Modifier.width(12.dp)) }
+        else if (net > 0) { WifiIcon(net, col, hud); Spacer(Modifier.width(12.dp)) }      // no Wi-Fi: nothing is drawn
+        pct?.let { p -> BatteryIcon(p, charging, col, px) }
     }
 }
 
@@ -1189,7 +1185,6 @@ private fun HudTabs(tabs: List<Pair<String, String>>, sel: String?, font: androi
     LaunchedEffect(sel, viewW, tabs) { pos[sel]?.let { (l, w) -> scroll.animateScrollTo((l + w / 2 - viewW / 2).coerceAtLeast(0)) } }
     val dim = Color(0xFF8A8D9C)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        if (tabs.size > 1) Text("L1", style = MaterialTheme.typography.labelSmall.copy(fontFamily = font), color = dim, maxLines = 1)
         Row(Modifier.weight(1f, fill = false).onSizeChanged { viewW = it.width }.horizontalScroll(scroll).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             tabs.forEach { (key, label) ->
                 val on = key == sel
@@ -1200,11 +1195,10 @@ private fun HudTabs(tabs: List<Pair<String, String>>, sel: String?, font: androi
                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = font, letterSpacing = 1.sp), color = if (on) Color.White else dim, maxLines = 1, softWrap = false)
             }
         }
-        if (tabs.size > 1) Text("R1", style = MaterialTheme.typography.labelSmall.copy(fontFamily = font), color = dim, maxLines = 1)
     }
 }
 
-private fun clockText(ctx: android.content.Context): String = android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date())
+private fun clockText(ctx: android.content.Context): String = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())   // 24-hour, whatever the system setting says
 
 /** Wi-Fi as four rising square pixel bars, [bars] (0..4) lit in the HUD colour; 0 = offline: all dim with a slash. */
 @Composable
@@ -1219,17 +1213,15 @@ private fun WifiIcon(bars: Int, color: Color, accent: Color) {
     }
 }
 
-/** Battery as a pixel cell: five square white charge segments. */
+/** Battery: a plain outlined cell at the far right with the percentage written inside it. */
 @Composable
-private fun BatteryIcon(pct: Int, charging: Boolean, color: Color, accent: Color) {
-    androidx.compose.foundation.Canvas(Modifier.size(width = 30.dp, height = 14.dp)) {
-        val nub = 3.dp.toPx(); val stroke = 2.dp.toPx(); val body = size.width - nub
-        val fill = when { else -> accent }
-        drawRect(color, size = androidx.compose.ui.geometry.Size(body, size.height), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-        drawRect(color, androidx.compose.ui.geometry.Offset(body, size.height * 0.3f), androidx.compose.ui.geometry.Size(nub, size.height * 0.4f))
-        val lit = ((pct.coerceIn(0, 100) + 19) / 20).coerceIn(if (pct > 0) 1 else 0, 5)
-        val pad = stroke + 1.dp.toPx(); val gap = 1.dp.toPx()
-        val cell = (body - pad * 2 - gap * 4) / 5f
-        for (i in 0 until lit) drawRect(fill, androidx.compose.ui.geometry.Offset(pad + i * (cell + gap), pad), androidx.compose.ui.geometry.Size(cell, size.height - pad * 2))
+private fun BatteryIcon(pct: Int, charging: Boolean, color: Color, font: androidx.compose.ui.text.font.FontFamily) {
+    Box(Modifier.size(width = 64.dp, height = 24.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val nub = 3.dp.toPx(); val stroke = 2.dp.toPx()
+            drawRect(color, size = androidx.compose.ui.geometry.Size(size.width - nub, size.height), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            drawRect(color, androidx.compose.ui.geometry.Offset(size.width - nub, size.height * 0.3f), androidx.compose.ui.geometry.Size(nub, size.height * 0.4f))
+        }
+        Text("$pct%", Modifier.padding(end = 3.dp), style = MaterialTheme.typography.labelSmall.copy(fontFamily = font), color = Color.White, maxLines = 1, softWrap = false)
     }
 }
