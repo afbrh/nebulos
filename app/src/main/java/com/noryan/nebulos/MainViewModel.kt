@@ -66,7 +66,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** "list" or "boxart" (Settings > VIEW). */
     /** Nebulos always opens in the Art view; List can be picked in Settings, for that visit only. */
     /** "art", "list" or "timeline" (Settings > VIEW); Nebulos always opens in Art. */
-    val viewMode = MutableStateFlow("art")
+    val viewMode = MutableStateFlow("timeline")
     fun setViewMode(m: String) { viewMode.value = m }
     /** The Art view's collection tabs (key to label), shown in the top HUD bar; [artSel] is the selected key. The game list publishes them and clears them when it leaves. */
     val artTabs = MutableStateFlow<List<Pair<String, String>>>(emptyList())

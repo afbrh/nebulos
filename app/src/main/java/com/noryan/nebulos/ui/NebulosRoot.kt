@@ -729,7 +729,7 @@ private val TIMELINE_EDGES = listOf(0 to 1, 1 to 2, 2 to 3, 3 to 4, 3 to 5, 3 to
  * left to right, when the view opens. After Ocarina of Time the line splits into three (Wind Waker up, A Link to the Past straight on, Majora's Mask down), all three
  * in one column. The strip is wider than the screen: it scrolls sideways as the focus moves. A stack of games shares one place: up / down flips through it.
  */
-/** Deep-space backdrop for the Timeline: dark gradient, soft nebula clouds and three layers of stars that drift slower than the strip (parallax) and twinkle. */
+/** Deep-space backdrop for the Timeline: pure black and three layers of stars that drift slower than the strip (parallax) and twinkle. */
 @Composable
 private fun SpaceBackdrop(scroll: androidx.compose.foundation.ScrollState) {
     val stars = remember {
@@ -738,24 +738,16 @@ private fun SpaceBackdrop(scroll: androidx.compose.foundation.ScrollState) {
     }
     val tw by androidx.compose.animation.core.rememberInfiniteTransition(label = "stars").animateFloat(0f, 6.2832f,
         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(6000, easing = androidx.compose.animation.core.LinearEasing)), label = "tw")
-    val tints = remember { listOf(Color.White, Color(0xFFCFE3FF), Color(0xFFFFF1CF), Color(0xFFE2D4FF), Color.White) }
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF02020A), Color(0xFF050309))))
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black, Color.Black, Color.Black)))
         val w = size.width; val h = size.height
         val sx = scroll.value.toFloat()
-        // Nebula clouds (soft radial blobs), drifting at a tenth of the scroll
-        fun cloud(cx: Float, cy: Float, rad: Float, c: Color) {
-            val x = (((cx * w * 3f - sx * 0.10f) % (w * 3f)) + w * 3f) % (w * 3f) - w * 0.5f
-            drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(c, Color.Transparent), center = androidx.compose.ui.geometry.Offset(x, cy * h), radius = rad), rad, androidx.compose.ui.geometry.Offset(x, cy * h))
-        }
-        cloud(0.20f, 0.30f, h * 0.9f, Color(0x1A5B3FBF)); cloud(0.55f, 0.75f, h * 0.8f, Color(0x163A6FD0))
-        cloud(0.80f, 0.25f, h * 0.7f, Color(0x14B0407F)); cloud(0.40f, 0.10f, h * 0.6f, Color(0x1040B0C0))
         val speeds = floatArrayOf(0.06f, 0.14f, 0.26f)
         stars.forEach { s ->
             val layer = s[3].toInt()
             val x = (((s[0] * w - sx * speeds[layer]) % w) + w) % w
             val a = (0.45f + 0.55f * (0.5f + 0.5f * kotlin.math.sin(tw * (1 + layer) + s[4]))) * (0.5f + 0.25f * layer)
-            drawCircle(tints[s[5].toInt()].copy(alpha = a.coerceIn(0f, 1f)), s[2] * (0.6f + 0.3f * layer) * density, androidx.compose.ui.geometry.Offset(x, s[1] * h))
+            drawCircle(Color.White.copy(alpha = a.coerceIn(0f, 1f)), s[2] * (0.6f + 0.3f * layer) * density, androidx.compose.ui.geometry.Offset(x, s[1] * h))
         }
     }
 }

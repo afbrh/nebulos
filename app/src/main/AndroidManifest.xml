@@ -12,6 +12,8 @@
     <!-- Wi-Fi and Bluetooth screens (Settings > SYSTEM). In kiosk mode Nebulos is the device owner and grants itself these; none of them is the network permission. -->
     <!-- The in-game menu's Brightness row writes the screen brightness (Accreator allows it at install: appops WRITE_SETTINGS). -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- Kiosk mode: the Refresh rate row pins the screen's 60 / 120 Hz (the keys are secure settings; granted with: adb shell pm grant <pkg> android.permission.WRITE_SECURE_SETTINGS). -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
