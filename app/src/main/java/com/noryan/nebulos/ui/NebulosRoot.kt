@@ -1216,12 +1216,12 @@ private fun WifiIcon(bars: Int, color: Color, accent: Color) {
 /** Battery: a plain outlined cell at the far right with the percentage written inside it. */
 @Composable
 private fun BatteryIcon(pct: Int, charging: Boolean, color: Color, font: androidx.compose.ui.text.font.FontFamily) {
-    Box(Modifier.size(width = 64.dp, height = 24.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(width = 44.dp, height = 17.dp), contentAlignment = Alignment.Center) {
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val nub = 3.dp.toPx(); val stroke = 2.dp.toPx()
+            val nub = 2.dp.toPx(); val stroke = 1.5.dp.toPx()
             drawRect(color, size = androidx.compose.ui.geometry.Size(size.width - nub, size.height), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
             drawRect(color, androidx.compose.ui.geometry.Offset(size.width - nub, size.height * 0.3f), androidx.compose.ui.geometry.Size(nub, size.height * 0.4f))
         }
-        Text("$pct%", Modifier.padding(end = 3.dp), style = MaterialTheme.typography.labelSmall.copy(fontFamily = font), color = Color.White, maxLines = 1, softWrap = false)
+        Text("$pct%", Modifier.padding(end = 2.dp), style = MaterialTheme.typography.labelSmall.copy(fontFamily = font, fontSize = 9.sp), color = Color.White, maxLines = 1, softWrap = false)
     }
 }
