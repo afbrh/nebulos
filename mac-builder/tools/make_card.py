@@ -53,7 +53,7 @@ def load(path):
     return Image.open(p).convert("RGBA")
 
 
-def build(bg, logo, ax, ay, zoom=1.0, light=False, inset=0, dy=0.0, scale=1.0, fzoom=1.0, fcx=0.5, fcy=0.5, flat=False):
+def build(bg, logo, ax, ay, zoom=1.0, light=False, inset=0, dy=0.0, scale=1.0, fzoom=1.0, fcx=0.5, fcy=0.5, flat=False, light_below=None):
     if inset:
         bg = bg.crop((inset, inset, bg.width - inset, bg.height - inset))
     side = round(min(bg.size) * zoom)
@@ -68,14 +68,23 @@ def build(bg, logo, ax, ay, zoom=1.0, light=False, inset=0, dy=0.0, scale=1.0, f
     alpha = Image.new("L", (S, S), 0)
     alpha.paste(logo.getchannel("A"), (x, y))
     grow = max(1, round(S * HALO_GROW)) | 1                       # MaxFilter wants an odd size
-    halo = alpha.filter(ImageFilter.MaxFilter(grow)).filter(ImageFilter.GaussianBlur(S * HALO_BLUR)).point(lambda v: int(v * HALO_OPACITY))
-    shadow = ImageChops.offset(alpha, round(S * SHADOW_DX), round(S * SHADOW_DY)).filter(ImageFilter.GaussianBlur(S * SHADOW_BLUR)).point(lambda v: int(v * SHADOW_OPACITY))
-    black = Image.new("RGBA", (S, S), (255, 255, 255, 255) if light else (0, 0, 0, 255))   # light = white halo and shadow, for dark logos
+    dark, white = (0, 0, 0, 255), (255, 255, 255, 255)
+    main_color = white if light else dark                          # light = white halo and shadow, for dark logos
+    parts = [(alpha, main_color)]
+    if light_below is not None:      # the lower part of the logo gets the other colour (white if the rest is black, and the other way round): e.g. a logo whose top words are light and bottom word is black
+        cut = y + round(h * light_below)
+        upper = alpha.copy(); upper.paste(0, (0, cut, S, S))
+        lower = alpha.copy(); lower.paste(0, (0, 0, S, cut))
+        parts = [(upper, main_color), (lower, dark if light else white)]
     fg = Image.new("RGBA", (S, S), (0, 0, 0, 0))      # the logo with its halo and shadow on a transparent square (the depth view's front layer)
-    for m in (() if flat else (halo, shadow)):
-        layer = black.copy()
-        layer.putalpha(m)
-        fg.alpha_composite(layer)
+    if not flat:
+        for part, color in parts:
+            halo = part.filter(ImageFilter.MaxFilter(grow)).filter(ImageFilter.GaussianBlur(S * HALO_BLUR)).point(lambda v: int(v * HALO_OPACITY))
+            shadow = ImageChops.offset(part, round(S * SHADOW_DX), round(S * SHADOW_DY)).filter(ImageFilter.GaussianBlur(S * SHADOW_BLUR)).point(lambda v: int(v * SHADOW_OPACITY))
+            for m in (halo, shadow):
+                layer = Image.new("RGBA", (S, S), color)
+                layer.putalpha(m)
+                fg.alpha_composite(layer)
     fg.alpha_composite(logo, (x, y))
     back = card.copy()                                 # the art alone (the depth view's back layer)
     card.alpha_composite(fg)
@@ -104,6 +113,7 @@ def main():
     ap.add_argument("--anchor-y", type=float, default=1.0)
     ap.add_argument("--zoom", type=float, default=1.0, help="crop in: the square is this fraction of the shorter side (0.75 = closer in); default 1")
     ap.add_argument("--light", action="store_true", help="white halo and shadow instead of black (for logos with dark lettering)")
+    ap.add_argument("--light-below", type=float, default=None, help="from this fraction of the logo's height down, the halo and shadow take the other colour (white if the rest is black, black if --light)")
     ap.add_argument("--inset", type=int, default=0, help="pixels to trim off every edge of the background first (a poster's white border)")
     ap.add_argument("--logo-scale", type=float, default=1.0, help="make the logo larger (>1) or smaller (<1) than the standard 92% width; default 1")
     ap.add_argument("--final-zoom", type=float, default=1.0, help="zoom the finished card (art and logo together) in by this factor, about --final-cx/--final-cy (fractions of the card, default the centre)")
@@ -115,7 +125,7 @@ def main():
     ap.add_argument("--preview", help="write only the master PNG here and stop (nothing installed)")
     a = ap.parse_args()
 
-    card, back, fg = build(load(a.background), load(a.logo), a.anchor_x, a.anchor_y, a.zoom, a.light, a.inset, a.logo_dy, a.logo_scale, a.final_zoom, a.final_cx, a.final_cy, a.flat)
+    card, back, fg = build(load(a.background), load(a.logo), a.anchor_x, a.anchor_y, a.zoom, a.light, a.inset, a.logo_dy, a.logo_scale, a.final_zoom, a.final_cx, a.final_cy, a.flat, a.light_below)
     if a.preview:
         card.save(a.preview)
         print("preview:", a.preview, card.size)
