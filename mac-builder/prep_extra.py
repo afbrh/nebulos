@@ -1088,6 +1088,13 @@ def _prepare_fsw(rom, ctx, log):
         log("  fsw: building the recompiler ...")
         _sh([cm, "-S", src / "gbarecomp", "-B", src / "gbarecomp/build", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release"], work / "tool-configure.log", "configuring the recompiler")
         _sh([cm, "--build", src / "gbarecomp/build", "--target", "gba_recompile"], work / "tool-build.log", "building the recompiler")
+    # the engine's local patches (pedestal-src/patches/gbarecomp): applied once, skipped when already in
+    for patch in sorted((src / "patches/gbarecomp").glob("*.patch")):
+        if subprocess.run(["git", "-C", str(src / "gbarecomp"), "apply", "--reverse", "--check", str(patch)], capture_output=True).returncode == 0:
+            continue
+        r = subprocess.run(["git", "-C", str(src / "gbarecomp"), "apply", str(patch)], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"error: engine patch {patch.name} does not apply:\n{r.stderr[-500:]}")
     # the game's code and the replacement BIOS's code, made from the ROM on this Mac (never committed; see pedestal-src/CLAUDE.md)
     shim = work / "bin"
     shim.mkdir()
