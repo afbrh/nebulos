@@ -74,6 +74,7 @@ MORE_GAMES = {
     "The Legend of Zelda - Ocarina of Time.z64": ("N64", "shipwright", "data"),
     "The Legend of Zelda - Oracle of Ages.gbc": ("GBC", "oracles", "rom"),
     "The Legend of Zelda - Oracle of Seasons.gbc": ("GBC", "oracles", "rom"),
+    "The Legend of Zelda - Four Swords.gba": ("GBA", "fsw", "rom"),   # the GBA cartridge "A Link to the Past & Four Swords" (USA), run by Pedestal
     "The Legend of Zelda - Phantom Hourglass.nds": ("NDS", "ph", "rom"),
     "The Legend of Zelda - Spirit Tracks.nds": ("NDS", "st", "rom"),
     "The Legend of Zelda II - The Adventure of Link.nes": ("NES", "zelda2", "rom"),
@@ -201,6 +202,7 @@ IDS = {
     "gba:BMXE": "Metroid - Zero Mission.gba",
     "gba:AMTE": "Metroid - Fusion.gba",
     "gba:BZME": "The Legend of Zelda - The Minish Cap.gba",
+    "gba:AZLE": "The Legend of Zelda - Four Swords.gba",
     "gba:BPEE": "Pokemon - Emerald Version.gba",
     "gba:AXVE": "Pokemon - Ruby Version.gba",
     "gba:BPRE": "Pokemon - FireRed Version.gba",

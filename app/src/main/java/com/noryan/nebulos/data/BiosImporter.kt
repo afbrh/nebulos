@@ -74,6 +74,9 @@ object BiosImporter {
             }
         }
 
+        // ---- DS / DSi BIOS, firmware and NAND -> WatermelonDS
+        lines += CoreSetup.dsBiosImport(ctx, all).also { if (it.any { l -> "IMPORTED" in l }) changed = true }
+
         return Result(lines, changed)
     }
 

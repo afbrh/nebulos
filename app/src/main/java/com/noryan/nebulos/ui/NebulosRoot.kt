@@ -758,7 +758,7 @@ private class TimelineNode(val keys: List<String>, val col: Float, val row: Int)
 private class TimelinePlace(val node: TimelineNode, val sec: Int)
 
 private val ZELDA_NODES = listOf(
-    TimelineNode(listOf("skyward sword"), 0f, 1), TimelineNode(listOf("minish cap"), 1f, 1), TimelineNode(emptyList(), 2f, 1) /* Four Swords */, TimelineNode(listOf("ocarina of time"), 3f, 1),
+    TimelineNode(listOf("skyward sword"), 0f, 1), TimelineNode(listOf("minish cap"), 1f, 1), TimelineNode(listOf("=the legend of zelda - four swords"), 2f, 1) /* Four Swords (Anniversary Edition, DSiWare) */, TimelineNode(listOf("ocarina of time"), 3f, 1),
     // After Ocarina of Time the three branches run side by side, one game per column, in release order across all of them: Majora's Mask, Twilight Princess, Wind Waker, Phantom Hourglass,
     // Spirit Tracks, Four Swords Adventures, then A Link to the Past and what follows it. Each game stays on its own branch's line (top, middle or bottom).
     TimelineNode(listOf("wind waker"), 6f, 0), TimelineNode(listOf("a link to the past"), 10f, 1), TimelineNode(listOf("majora"), 4f, 2),
@@ -865,10 +865,9 @@ private fun TimelineView(showArt: Boolean, specs: List<TimelineSpec>, games: Lis
         val sidePad = (maxWidth - tile) / 2f          // room on both ends so even the first and last game can sit in the middle of the screen
         val stripW = tile * (places.maxOf { it.node.col } * 1.375f + 2f)
         val contentW = sidePad * 2 + stripW
-        val blockH = tile + (tile + vgap) * 2f          // one timeline: three lines
-        val blockGap = tile * 1.1f                       // empty space between one timeline and the next
+        val secStep = tile * 2.15f       // how far one timeline's middle line is from the next one's: just under the lower line of the timeline above (a tile and a bit below it), so the next timeline peeks into the bottom of the screen
         fun xOf(col: Float) = sidePad + tile * (col * 1.375f)
-        fun yOf(sec: Int, row: Int) = (blockH + blockGap) * sec.toFloat() + (tile + vgap) * row.toFloat()
+        fun yOf(sec: Int, row: Int) = secStep * sec.toFloat() + (tile + vgap) * row.toFloat()
         // The focused game is kept in the middle of the screen sideways. Up and down it stays put (the middle line is already centred); only when a game on the top or
         // bottom branch grows (it gets 50 % bigger) is the strip nudged just far enough that the game is not cut off.
         LaunchedEffect(selected, scroll.maxValue) {

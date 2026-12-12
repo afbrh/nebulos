@@ -12,6 +12,7 @@
 # The embedded engines are reached from native code (JNI FindClass/GetMethodID by exact name) and through reflection / manifest
 # class names. R8 in the release build renamed or removed them, which crashed the engine; debug builds kept the names, which hid it.
 # Keep every engine package whole (APK size is dominated by the native libraries, so this costs little).
+-keep class me.magnum.** { *; }
 -keep class org.citra.** { *; }
 -keep class org.ini4j.** { *; }
 -keepclassmembers class * implements org.ini4j.spi.* { <init>(...); }

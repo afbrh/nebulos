@@ -1,0 +1,98 @@
+From 3c0feabe1dd8a62b0e1427a381f518fd7f467021 Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 09:35:02 -0600
+Subject: [PATCH] Nebulos: DSi mode needs only the DSi dumps (DS BIOS falls
+ back to FreeBIOS, DS dir not required); log openNand
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ app/src/main/cpp/EmulatorArgsBuilder.cpp         | 16 ++++++++--------
+ .../services/ConfigurationDirectoryVerifier.kt   |  4 ++--
+ .../magnum/melonds/impl/AndroidDSiNandManager.kt |  2 ++
+ 3 files changed, 12 insertions(+), 10 deletions(-)
+
+diff --git a/app/src/main/cpp/EmulatorArgsBuilder.cpp b/app/src/main/cpp/EmulatorArgsBuilder.cpp
+index f5fe5647..c9daa735 100644
+--- a/app/src/main/cpp/EmulatorArgsBuilder.cpp
++++ b/app/src/main/cpp/EmulatorArgsBuilder.cpp
+@@ -30,8 +30,8 @@ std::unique_ptr<ARM9BIOSImage> loadARM9BIOS(const EmulatorConfiguration& configu
+ 
+     if (!hasConfiguredPath(configuration.dsBios9Path))
+     {
+-        Log(Warn, "ARM9 BIOS path is not configured\n");
+-        return nullptr;
++        Log(Warn, "ARM9 BIOS path is not configured, using FreeBIOS\n");
++        return std::make_unique<ARM9BIOSImage>(bios_arm9_bin);
+     }
+ 
+     std::string path = configuration.dsBios9Path;
+@@ -46,8 +46,8 @@ std::unique_ptr<ARM9BIOSImage> loadARM9BIOS(const EmulatorConfiguration& configu
+         return bios;
+     }
+ 
+-    Log(Warn, "ARM9 BIOS not found\n");
+-    return nullptr;
++    Log(Warn, "ARM9 BIOS not found, using FreeBIOS\n");
++    return std::make_unique<ARM9BIOSImage>(bios_arm9_bin);
+ }
+ 
+ std::unique_ptr<ARM7BIOSImage> loadARM7BIOS(const EmulatorConfiguration& configuration) noexcept
+@@ -59,8 +59,8 @@ std::unique_ptr<ARM7BIOSImage> loadARM7BIOS(const EmulatorConfiguration& configu
+ 
+     if (!hasConfiguredPath(configuration.dsBios7Path))
+     {
+-        Log(Warn, "ARM7 BIOS path is not configured\n");
+-        return nullptr;
++        Log(Warn, "ARM7 BIOS path is not configured, using FreeBIOS\n");
++        return std::make_unique<ARM7BIOSImage>(bios_arm7_bin);
+     }
+ 
+     std::string path = configuration.dsBios7Path;
+@@ -74,8 +74,8 @@ std::unique_ptr<ARM7BIOSImage> loadARM7BIOS(const EmulatorConfiguration& configu
+         return bios;
+     }
+ 
+-    Log(Warn, "ARM7 BIOS not found\n");
+-    return nullptr;
++    Log(Warn, "ARM7 BIOS not found, using FreeBIOS\n");
++    return std::make_unique<ARM7BIOSImage>(bios_arm7_bin);
+ }
+ 
+ bool parseMacAddress(std::string mac, void* data)
+diff --git a/app/src/main/java/me/magnum/melonds/domain/services/ConfigurationDirectoryVerifier.kt b/app/src/main/java/me/magnum/melonds/domain/services/ConfigurationDirectoryVerifier.kt
+index 5be080f3..ad66e51d 100644
+--- a/app/src/main/java/me/magnum/melonds/domain/services/ConfigurationDirectoryVerifier.kt
++++ b/app/src/main/java/me/magnum/melonds/domain/services/ConfigurationDirectoryVerifier.kt
+@@ -11,9 +11,9 @@ abstract class ConfigurationDirectoryVerifier(val settingsRepository: SettingsRe
+     }
+ 
+     fun checkDsiConfigurationDirectory(): ConfigurationDirResult {
+-        // DSi requires the DS custom BIOS and firmware to be configured
++        // Nebulos: DSi mode runs on the user's DSi dumps alone; the DS BIOS files fall back to the built-in FreeBIOS (EmulatorArgsBuilder.cpp).
+         val dsiConfigurationResult = checkDsiConfigurationDirectory(settingsRepository.getDsiBiosDirectory())
+-        return if (dsiConfigurationResult.status != ConfigurationDirResult.Status.VALID) {
++        return if (dsiConfigurationResult.status != ConfigurationDirResult.Status.VALID || me.magnum.melonds.nebulos.NebulosBridge.active) {
+             dsiConfigurationResult
+         } else {
+             checkDsConfigurationDirectory()
+diff --git a/app/src/main/java/me/magnum/melonds/impl/AndroidDSiNandManager.kt b/app/src/main/java/me/magnum/melonds/impl/AndroidDSiNandManager.kt
+index e386ed29..9eace5c4 100644
+--- a/app/src/main/java/me/magnum/melonds/impl/AndroidDSiNandManager.kt
++++ b/app/src/main/java/me/magnum/melonds/impl/AndroidDSiNandManager.kt
+@@ -48,11 +48,13 @@ class AndroidDSiNandManager(
+                 return OpenDSiNandResult.NAND_ALREADY_OPEN
+             }
+             val dsiDirectoryStatus = biosDirectoryVerifier.checkDsiConfigurationDirectory()
++            Log.i("NebulosDsi", "openNand: dsi dir status=${dsiDirectoryStatus.status} files=${dsiDirectoryStatus.fileResults.joinToString { "${it.first}:${it.second}" }} dsiUri=${settingsRepository.getDsiBiosDirectory()}")
+             if (dsiDirectoryStatus.status != ConfigurationDirResult.Status.VALID) {
+                 return OpenDSiNandResult.INVALID_DSI_SETUP
+             }
+ 
+             val result = MelonDSiNand.openNand(settingsRepository.getEmulatorConfiguration())
++            Log.i("NebulosDsi", "openNand: native result=$result")
+             mapOpenNandReturnCodeToResult(result).also {
+                 if (!it.isFailure()) {
+                     if (nandUsageCount.getAndIncrement() == 0) {
+-- 
+2.54.0 (Apple Git-157)
+

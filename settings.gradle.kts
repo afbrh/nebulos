@@ -17,6 +17,14 @@ fun want(id: String) = if (wantedCores == null) id !in parkedCores else id in wa
 // Java layer package-relocated into this module. See core-dolphin/README-dolphin.md.
 if (want("dolphin")) include(":core-dolphin")
 
+// :core-watermelonds (Nintendo DS/DSi). WatermelonDS (melonDS-android fork) consumed as a composite build; its :app is a library.
+// Local patches (NebulosBridge seam, JDK17/arm64-only) live in ../watermelonds-src (local commits, never pushed upstream).
+if (want("watermelonds")) include(":core-watermelonds")
+if (want("watermelonds")) includeBuild("../watermelonds-src") {
+    name = "watermelonds"
+    dependencySubstitution { substitute(module("me.magnum:app")).using(project(":app")) }
+}
+
 // :core-azahar (3DS). Azahar (Citra lineage, GPL-2.0-only): ../azahar-src/src/android (:app already a library) as a composite build.
 if (want("azahar")) include(":core-azahar")
 if (want("azahar")) includeBuild("../azahar-src/src/android") {
@@ -175,6 +183,8 @@ if (want("msr")) include(":recomp-common", ":core-msr")
 // nebulos-local, never pushed). No game data in them; read from the user's ROM at run time.
 if (want("mzm")) include(":recomp-common", ":core-mzm")
 if (want("mfusion")) include(":recomp-common", ":core-mfusion")
+// :core-fsw (GBA, Four Swords): Pedestal (../pedestal-src, local, never published; the library holds code recompiled from the ROM). Library built on the Mac.
+if (want("fsw")) include(":recomp-common", ":core-fsw")
 
 // :core-nsmbu (Switch, New Super Mario Bros. U Deluxe, 32-bit): the port in ../nsmbud-research/trial32 (local, never published: the shared Switch runtime
 // built for armv7); no game code in it. Its 32-bit program is built outside Gradle first (trial32/build.sh). See core-nsmbu/README-nsmbu.md.
