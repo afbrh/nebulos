@@ -8,11 +8,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.animation.core.animateFloat
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -457,8 +459,8 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     // The Timeline has one tab per collection that has a timeline (see [TIMELINE_SPECS]).
     val tabKeys = if (viewMode == "timeline") artKeys.filter { it in TIMELINE_SPECS } else artKeys
     val artKey = tabKeys.firstOrNull { it == artSel } ?: tabKeys.firstOrNull()
-    androidx.compose.runtime.DisposableEffect(boxMode, tabKeys) {
-        vm.artTabs.value = if (boxMode) tabKeys.map { it to artLabel(it) } else emptyList()
+    androidx.compose.runtime.DisposableEffect(boxMode, tabKeys, viewMode) {
+        vm.artTabs.value = if (boxMode && viewMode != "timeline") tabKeys.map { it to artLabel(it) } else emptyList()
         onDispose { vm.artTabs.value = emptyList() }
     }
     val artStepSeen = remember { intArrayOf(catStep.second) }
@@ -472,7 +474,9 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
         if (to != i) { launchFor = null; expanded = null; addOpen = null; coreOpen = null; vm.artSel.value = tabKeys[to] }
     }
     val artRows = if (artOn && artKey != null) rows.filter { groupOf(it.g) == artKey } else rows
-    val depthOn = vm.depthEffect.collectAsStateWithLifecycle().value
+    val depthMode = vm.depthMode.collectAsStateWithLifecycle().value
+    val showArt = vm.showArt.collectAsStateWithLifecycle().value
+    val depthOn = true      // the layered, zoomed covers always show; the tilt (ON) is the only difference
     val tileFocus = remember { HashMap<Long, FocusRequester>() }
     var lastTile by remember { mutableStateOf<Long?>(null) }
     var focusedTitle by remember { mutableStateOf<String?>(null) }
@@ -503,8 +507,8 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     // Pull the list down (touch) to reload the game list; the spinner shows while the scan runs.
     PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.rescan() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
-    if (viewMode == "timeline") androidx.compose.runtime.key(artKey) { TimelineView(TIMELINE_SPECS[artKey] ?: ZELDA_TIMELINE, games, tick, tileFocus, focusedTitle, depthOn, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) } else
-    if (boxMode) androidx.compose.runtime.key(artKey) { BoxArtGrid(artRows, tick, launching, tileFocus, focusedTitle, depthOn, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) } else
+    if (viewMode == "timeline") androidx.compose.runtime.key(artKey) { androidx.compose.runtime.CompositionLocalProvider(LocalDepthIdleOnly provides (depthMode == 0)) { TimelineView(showArt, TIMELINE_SPECS.filterKeys { it in tabKeys }.values.toList().ifEmpty { listOf(ZELDA_TIMELINE) }, games, tick, tileFocus, focusedTitle, depthOn && showArt, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) } } else
+    if (boxMode) androidx.compose.runtime.key(artKey) { androidx.compose.runtime.CompositionLocalProvider(LocalDepthIdleOnly provides (depthMode == 0)) { BoxArtGrid(artRows, tick, launching, tileFocus, focusedTitle, depthOn, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) } } else
     LazyColumn(Modifier.fillMaxSize()) {
         if (launching) item { Text("PREPARING ROM...", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
         if (collectionId != null && games.isEmpty()) item(key = "empty") {
@@ -640,7 +644,7 @@ private fun OptionsPanel(
 @Composable
 private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, depth: Boolean, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
     val ctx = LocalContext.current
-    val tilt = if (depth) rememberTilt() else null     // the sensor runs only while the Depth view is on screen
+    val tilt = if (!LocalDepthIdleOnly.current) rememberTilt() else remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }     // the sensor runs only while the Depth view is on screen
     // The grid fills the whole area down to the screen edge; the focused game's name floats over its bottom edge.
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 40.dp),
@@ -671,9 +675,37 @@ private fun BoxArtGrid(rows: List<ListRow>, tick: Int, launching: Boolean, tileF
     }
 }
 
-/** The focused Timeline game's halo: a soft white glow (rings, each wider and fainter) that slowly breathes, and a few small white flecks that rise and fade out of it now and then. */
+/**
+ * Like a TV's ambient backlight: the colours along the cover's edge, as nine stops round it clockwise from the right-hand edge (right, bottom-right, bottom, bottom-left, left, top-left, top,
+ * top-right, right again), each brightened so it glows. Null (a plain white halo) when the game has no art.
+ */
+private fun edgeColors(art: ImageBitmap?): List<Color>? {
+    val src = art?.asAndroidBitmap() ?: return null
+    val n = 24
+    val bm = android.graphics.Bitmap.createScaledBitmap(src.copy(android.graphics.Bitmap.Config.ARGB_8888, false), n, n, true)
+    fun avg(cx: Int, cy: Int): Color {
+        var r = 0f; var g = 0f; var b = 0f; var c = 0
+        for (y in cy - 3..cy + 3) for (x in cx - 3..cx + 3) {
+            if (x !in 0 until n || y !in 0 until n) continue
+            if (x in 3 until n - 3 && y in 3 until n - 3) continue      // only the outer band
+            val p = bm.getPixel(x, y)
+            if (android.graphics.Color.alpha(p) < 40) continue
+            r += android.graphics.Color.red(p); g += android.graphics.Color.green(p); b += android.graphics.Color.blue(p); c++
+        }
+        if (c == 0) return Color.White
+        val hsv = FloatArray(3)
+        android.graphics.Color.RGBToHSV((r / c).toInt(), (g / c).toInt(), (b / c).toInt(), hsv)
+        hsv[1] = (hsv[1] * 1.15f).coerceAtMost(1f); hsv[2] = hsv[2].coerceIn(0.8f, 1f)
+        return Color(android.graphics.Color.HSVToColor(hsv))
+    }
+    val m = n / 2; val e = n - 1
+    val right = avg(e, m); val br = avg(e, e); val bottom = avg(m, e); val bl = avg(0, e); val left = avg(0, m); val tl = avg(0, 0); val top = avg(m, 0); val tr = avg(e, 0)
+    return listOf(right, br, bottom, bl, left, tl, top, tr, right)
+}
+
+/** The focused Timeline game's halo: a soft white glow (rings, each wider and fainter) that slowly breathes, and small flecks, each in the colour of the border where it starts, that rise (some behind the cover, some in front of it) and fade out of it now and then. */
 @Composable
-private fun HealingGlow(fade: Float) {
+private fun HealingGlow(fade: Float, edge: List<Color>?, front: Boolean = false) {
     val tr = androidx.compose.animation.core.rememberInfiniteTransition(label = "glow")
     val drift by tr.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(7000, easing = androidx.compose.animation.core.LinearEasing)), label = "drift")
     val pulse by tr.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(3200, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse")
@@ -681,16 +713,17 @@ private fun HealingGlow(fade: Float) {
     // when in its life it begins, how fast it goes (whole loops, so the 7 s cycle has no jump) and how big it is.
     val flecks = remember {
         val r = java.util.Random()
-        List(9) { floatArrayOf(r.nextFloat(), r.nextFloat() * 6.2832f, (1 + r.nextInt(2)).toFloat(), 0.85f + r.nextFloat() * 0.3f, r.nextFloat()) }   // phase, angle, speed, edge distance, size
+        List(if (front) 8 else 10) { floatArrayOf(r.nextFloat(), r.nextFloat() * 6.2832f, (1 + r.nextInt(2)).toFloat(), if (front) 0.55f + r.nextFloat() * 0.45f else 0.85f + r.nextFloat() * 0.3f, r.nextFloat()) }   // phase, angle, speed, edge distance, size
     }
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
         val w = size.width; val h = size.height
         val glow = (0.55f + 0.4f * pulse) * fade
-        val steps = 46
+        val steps = if (front) 0 else 46      // the front layer is only flecks (the glow itself stays behind the cover)
         for (k in 1..steps) {
             val t = k / steps.toFloat()
             val grow = 0.62.dp.toPx() * k
-            drawRoundRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset(-grow, -grow), size = androidx.compose.ui.geometry.Size(w + grow * 2, h + grow * 2),
+            val ring = if (edge == null) androidx.compose.ui.graphics.SolidColor(Color.White) else androidx.compose.ui.graphics.Brush.sweepGradient(*edge.mapIndexed { n, c -> n / (edge.size - 1f) to c }.toTypedArray(), center = androidx.compose.ui.geometry.Offset(w / 2f, h / 2f))
+            drawRoundRect(ring, topLeft = androidx.compose.ui.geometry.Offset(-grow, -grow), size = androidx.compose.ui.geometry.Size(w + grow * 2, h + grow * 2),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx() + grow), alpha = glow * 0.6f * (1f - t) * (1f - t), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx()))
         }
         // Flecks: each starts on the edge of the tile, drifts up and outward, and fades in and out over its life (whole loops, so the 7 s cycle has no jump)
@@ -700,28 +733,42 @@ private fun HealingGlow(fade: Float) {
             val x = w / 2f + kotlin.math.cos(a) * w * 0.52f * f[3] + kotlin.math.cos(a) * life * w * 0.18f
             val y = h / 2f + kotlin.math.sin(a) * h * 0.52f * f[3] - life * h * 0.30f + kotlin.math.sin(a) * life * h * 0.08f
             val alpha = (kotlin.math.sin(Math.PI * life).toFloat()).let { it * it } * 0.95f * fade
-            val r = (1.4f + f[4] * 1.4f).dp.toPx()
-            drawCircle(Color.White, r, androidx.compose.ui.geometry.Offset(x, y), alpha = alpha)
+            val r = (0.7f + f[4] * 0.7f).dp.toPx()
+            // the colour of the part of the border the fleck leaves from: the same clockwise stops as the halo (angle 0 = right)
+            val col = if (edge == null) Color.White else {
+                val pos = (((a / 6.2832f) % 1f) + 1f) % 1f * (edge.size - 1)
+                val i0 = pos.toInt().coerceAtMost(edge.size - 2)
+                androidx.compose.ui.graphics.lerp(edge[i0], edge[i0 + 1], pos - i0)
+            }
+            if (front) {      // a fleck in front of the cover gets a soft drop shadow (two dark discs, a little down and right, the wider one fainter)
+                drawCircle(Color.Black, r * 2.2f, androidx.compose.ui.geometry.Offset(x + 1.2.dp.toPx(), y + 1.8.dp.toPx()), alpha = alpha * 0.22f)
+                drawCircle(Color.Black, r * 1.5f, androidx.compose.ui.geometry.Offset(x + 0.8.dp.toPx(), y + 1.2.dp.toPx()), alpha = alpha * 0.45f)
+            }
+            drawCircle(col, r, androidx.compose.ui.geometry.Offset(x, y), alpha = alpha)
         }
     }
 }
 
 /**
  * One place on the Zelda timeline: [keys] are fragments of the game titles that sit here (a leading "=" = the whole title; empty = a blank placeholder for a game that is not in the
- * library yet; two or more = a stack of games the user flips through with up / down); [col]/[row] its cell (columns are 1.75 tiles apart, the line runs through the 0.75-tile gap).
+ * library yet; two or more = a stack of games the user flips through with up / down); [col]/[row] its cell (columns are 1.375 tiles apart, the line runs through the 0.375-tile gap).
  */
 private class TimelineNode(val keys: List<String>, val col: Float, val row: Int)
+/** A [TimelineNode] with the number of the timeline it is on (0 = the top one). */
+private class TimelinePlace(val node: TimelineNode, val sec: Int)
 
 private val ZELDA_NODES = listOf(
     TimelineNode(listOf("skyward sword"), 0f, 1), TimelineNode(listOf("minish cap"), 1f, 1), TimelineNode(emptyList(), 2f, 1) /* Four Swords */, TimelineNode(listOf("ocarina of time"), 3f, 1),
-    TimelineNode(listOf("wind waker"), 4f, 0), TimelineNode(listOf("a link to the past"), 4f, 1), TimelineNode(listOf("majora"), 4f, 2),     // the split after Ocarina of Time: up, straight on, down (same column)
-    TimelineNode(listOf("phantom hourglass"), 5f, 0), TimelineNode(listOf("spirit tracks"), 6f, 0),
-    TimelineNode(listOf("twilight princess"), 5f, 2), TimelineNode(emptyList(), 6f, 2) /* Four Swords Adventures */,
+    // After Ocarina of Time the three branches run side by side, one game per column, in release order across all of them: Majora's Mask, Twilight Princess, Wind Waker, Phantom Hourglass,
+    // Spirit Tracks, Four Swords Adventures, then A Link to the Past and what follows it. Each game stays on its own branch's line (top, middle or bottom).
+    TimelineNode(listOf("wind waker"), 6f, 0), TimelineNode(listOf("a link to the past"), 10f, 1), TimelineNode(listOf("majora"), 4f, 2),
+    TimelineNode(listOf("phantom hourglass"), 7f, 0), TimelineNode(listOf("spirit tracks"), 8f, 0),
+    TimelineNode(listOf("twilight princess"), 5f, 2), TimelineNode(listOf("four swords adventures"), 9f, 2),
     // on from A Link to the Past
-    TimelineNode(listOf("awakening"), 5f, 1), TimelineNode(listOf("oracle of ages", "oracle of seasons"), 6f, 1) /* a stack */, TimelineNode(listOf("a link between worlds"), 7f, 1),
-    TimelineNode(listOf("triforce heroes", "tri force heroes"), 8f, 1), TimelineNode(listOf("echoes of wisdom"), 9f, 1), TimelineNode(listOf("=the legend of zelda"), 10f, 1), TimelineNode(listOf("adventure of link"), 11f, 1),
+    TimelineNode(listOf("awakening"), 11f, 1), TimelineNode(listOf("oracle of ages", "oracle of seasons"), 12f, 1) /* a stack */, TimelineNode(listOf("a link between worlds"), 13f, 1),
+    TimelineNode(listOf("triforce heroes", "tri force heroes"), 14f, 1), TimelineNode(listOf("echoes of wisdom"), 15f, 1), TimelineNode(listOf("=the legend of zelda"), 16f, 1), TimelineNode(listOf("adventure of link"), 17f, 1),
     // a separate line, two tiles of space after Zelda II
-    TimelineNode(listOf("breath of the wild"), 12.43f, 1), TimelineNode(listOf("tears of the kingdom"), 13.43f, 1),
+    TimelineNode(listOf("breath of the wild"), 18.43f, 1), TimelineNode(listOf("tears of the kingdom"), 19.43f, 1),
 )
 /** One collection's Timeline: its places, the lines between them (indexes into [nodes], earlier game to later) and which games belong to it. */
 private class TimelineSpec(val nodes: List<TimelineNode>, val edges: List<Pair<Int, Int>>, val owns: (GameEntity) -> Boolean)
@@ -753,18 +800,18 @@ private val TIMELINE_SPECS = mapOf("The Legend of Zelda" to ZELDA_TIMELINE, "Met
  */
 /** Deep-space backdrop for the Timeline: pure black and three layers of stars that drift slower than the strip (parallax) and twinkle. */
 @Composable
-private fun SpaceBackdrop(scroll: androidx.compose.foundation.ScrollState) {
+private fun SpaceBackdrop(scroll: androidx.compose.foundation.ScrollState, extraTop: androidx.compose.ui.unit.Dp = 0.dp) {
     val stars = remember {
         val r = java.util.Random(7)
         List(110) { floatArrayOf(r.nextFloat(), r.nextFloat(), 0.5f + r.nextFloat() * 1.3f, r.nextInt(3).toFloat(), r.nextFloat() * 6.28f, r.nextInt(5).toFloat()) }
     }
     val tw by androidx.compose.animation.core.rememberInfiniteTransition(label = "stars").animateFloat(0f, 6.2832f,
         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(6000, easing = androidx.compose.animation.core.LinearEasing)), label = "tw")
-    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().fillMaxHeight().layout { m, c -> val extra = extraTop.roundToPx(); val pl = m.measure(c.copy(maxHeight = c.maxHeight + extra, minHeight = c.maxHeight + extra)); layout(pl.width, pl.height - extra) { pl.place(0, -extra) } }) {
         drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black, Color.Black, Color.Black)))
         val w = size.width; val h = size.height
         val sx = scroll.value.toFloat()
-        val speeds = floatArrayOf(0.06f, 0.14f, 0.26f)
+        val speeds = floatArrayOf(0.03f, 0.07f, 0.13f)      // how far each star layer follows the scroll (halved)
         stars.forEach { s ->
             val layer = s[3].toInt()
             val x = (((s[0] * w - sx * speeds[layer]) % w) + w) % w
@@ -774,94 +821,159 @@ private fun SpaceBackdrop(scroll: androidx.compose.foundation.ScrollState) {
     }
 }
 
+/** The game the Timeline last had selected: kept outside the screen so coming back from Settings (or a game) opens on the same place. */
+private var lastTimelineGame: Long? = null
+
 @Composable
-private fun TimelineView(spec: TimelineSpec, games: List<GameEntity>, tick: Int, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, depth: Boolean, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
+private fun TimelineView(showArt: Boolean, specs: List<TimelineSpec>, games: List<GameEntity>, tick: Int, tileFocus: HashMap<Long, FocusRequester>, focusedTitle: String?, depth: Boolean, onFocused: (GameEntity) -> Unit, onOpen: (GameEntity) -> Unit) {
     val ctx = LocalContext.current
-    val zelda = remember(games) { games.filter(spec.owns) }
+    // All the timelines are on one screen, one below the other (the first spec on top). Every place gets a global index; [Place.sec] is the timeline it belongs to.
+    val places = remember(specs) { specs.flatMapIndexed { si, sp -> sp.nodes.map { TimelinePlace(it, si) } } }
+    val edges = remember(specs) { var off = 0; specs.flatMap { sp -> sp.edges.map { (a, b) -> (a + off) to (b + off) }.also { off += sp.nodes.size } } }
+    val owned = remember(specs, games) { specs.map { sp -> games.filter(sp.owns) } }
     // For each place the games that fit its fragments (the shortest title for a fragment: the original, not its 3D / HD remake)
-    val found = remember(zelda) {
-        spec.nodes.map { n ->
-            n.keys.mapNotNull { k ->
-                if (k.startsWith("=")) zelda.firstOrNull { it.title.lowercase() == k.substring(1) }
-                else zelda.filter { it.title.lowercase().contains(k) }.minByOrNull { it.title.length }
+    val found = remember(owned) {
+        places.map { pl ->
+            val mine = owned[pl.sec]
+            pl.node.keys.mapNotNull { k ->
+                if (k.startsWith("=")) mine.firstOrNull { it.title.lowercase() == k.substring(1) }
+                else mine.filter { it.title.lowercase().contains(k) }.minByOrNull { it.title.length }
             }
         }
     }
-    val stages = remember { spec.edges.maxOf { spec.nodes[it.first].col }.toInt() + 1 }
+    val stages = remember { edges.maxOf { places[it.first].node.col }.toInt() + 1 }
     val draw = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) { draw.animateTo(1f, androidx.compose.animation.core.tween(stages * 380, easing = androidx.compose.animation.core.LinearEasing)) }
+    LaunchedEffect(Unit) { draw.animateTo(1f, androidx.compose.animation.core.tween(stages * 260, easing = androidx.compose.animation.core.LinearEasing)) }
     // Take focus for the first game as soon as its tile exists (a cold start composes the strip before the tiles can be focused, so retry a few times).
     LaunchedEffect(found) {
-        val g = found.firstOrNull { it.isNotEmpty() }?.first() ?: return@LaunchedEffect
+        val back = lastTimelineGame
+        val g = found.firstOrNull { l -> back != null && l.any { it.id == back } }?.first() ?: found.firstOrNull { it.isNotEmpty() }?.first() ?: return@LaunchedEffect
         repeat(30) {
             kotlinx.coroutines.delay(80)
             if (runCatching { tileFocus[g.id]?.requestFocus() }.getOrNull() == true) return@LaunchedEffect
         }
     }
-    val tilt = if (depth) rememberTilt() else null     // the depth effect: the sensor runs only while it is on
-    var selected by remember { mutableStateOf(0) }      // the focused place (index into spec.nodes)
+    val tilt = if (!LocalDepthIdleOnly.current) rememberTilt() else remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }     // the depth effect: the sensor runs only while it is on
+    var selected by remember { mutableStateOf(found.indexOfFirst { l -> lastTimelineGame != null && l.any { it.id == lastTimelineGame } }.coerceAtLeast(0)) }      // the focused place (index into places); starts on the game that was selected before
+    var grown by remember { mutableStateOf(-1) }     // the place shown at the selected size: set once the camera has centred it     // false until a tile takes focus: until then every tile shows at the unselected size, so the selected one grows (with its art zoom) when it is focused
     val scroll = rememberScrollState()
+    val firstScroll = remember { booleanArrayOf(true) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val tile = minOf(maxWidth / 5.2f, maxHeight / 4.1f) * 1.1f
-        val vgap = tile * 0.26f
+        val vgap = -tile * 0.4f      // negative: the top and bottom lines sit 0.6 of a tile from the middle one, closer than a tile (the games are spread along the line instead)
         val sidePad = (maxWidth - tile) / 2f          // room on both ends so even the first and last game can sit in the middle of the screen
-        val stripW = tile * (spec.nodes.maxOf { it.col } * 1.75f + 2f)
+        val stripW = tile * (places.maxOf { it.node.col } * 1.375f + 2f)
         val contentW = sidePad * 2 + stripW
-        val contentH = tile * 3f + vgap * 2f
-        val top = ((maxHeight - contentH) / 2f).coerceAtLeast(0.dp)
-        fun xOf(col: Float) = sidePad + tile * (col * 1.75f)
-        fun yOf(row: Int) = top + (tile + vgap) * row.toFloat()
+        val blockH = tile + (tile + vgap) * 2f          // one timeline: three lines
+        val blockGap = tile * 1.1f                       // empty space between one timeline and the next
+        fun xOf(col: Float) = sidePad + tile * (col * 1.375f)
+        fun yOf(sec: Int, row: Int) = (blockH + blockGap) * sec.toFloat() + (tile + vgap) * row.toFloat()
         // The focused game is kept in the middle of the screen sideways. Up and down it stays put (the middle line is already centred); only when a game on the top or
         // bottom branch grows (it gets 50 % bigger) is the strip nudged just far enough that the game is not cut off.
-        LaunchedEffect(selected, scroll.maxValue) { scroll.animateScrollTo((xOf(spec.nodes[selected].col) + tile / 2f - maxWidth / 2f).let { with(density) { it.roundToPx() } }.coerceIn(0, scroll.maxValue)) }
-        val grow = tile * 0.25f
-        val shiftTarget = when (spec.nodes[selected].row) { 0 -> (grow - top).coerceAtLeast(0.dp); 2 -> -(grow - (maxHeight - top - contentH)).coerceAtLeast(0.dp); else -> 0.dp }
+        LaunchedEffect(selected, scroll.maxValue) {
+            val target = (xOf(places[selected].node.col) + tile / 2f - maxWidth / 2f).let { with(density) { it.roundToPx() } }.coerceIn(0, scroll.maxValue)
+            // The camera moves first; only when it has arrived does the selected game grow (the old one shrinks at once). Moving quickly, the camera keeps up and the growing waits for a pause.
+            if (firstScroll[0] && scroll.maxValue > 0) { firstScroll[0] = false; scroll.scrollTo(target); grown = selected; return@LaunchedEffect }      // coming back: no sweep from the start
+            grown = -1
+            scroll.animateScrollTo(target, androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            firstScroll[0] = false
+            grown = selected
+        }
+        // The whole strip slides up or down so the selected game is always in the middle of the screen (the middle line is already there).
+        val shiftTarget = maxHeight / 2f - (yOf(places[selected].sec, places[selected].node.row) + tile / 2f)
         val shift by androidx.compose.animation.core.animateDpAsState(shiftTarget, androidx.compose.animation.core.tween(200), label = "shift")
-        SpaceBackdrop(scroll)
-        Box(Modifier.fillMaxSize().horizontalScroll(scroll)) {
+        SpaceBackdrop(scroll, 64.dp)      // reaches up behind the HUD bar, which has no background of its own
+        // Moving between places: left / right go to the previous / next game in time within the current timeline, whichever line it is on (every place has its own column, so the columns are the
+        // order). Up / down go to the timeline above / below (the nearest game by column); on a stack they flip it first and leave it only past its first / last game. Places with no game are skipped.
+        fun hop(down: Boolean): Boolean {
+            val cur = places[selected]
+            val sec = cur.sec + if (down) 1 else -1
+            val to = places.indices.filter { places[it].sec == sec && found[it].isNotEmpty() }
+                .minWithOrNull(compareBy({ kotlin.math.abs(places[it].node.col - cur.node.col) }, { places[it].node.col })) ?: return false
+            runCatching { tileFocus[found[to][0].id]?.requestFocus() }
+            return true
+        }
+        fun neighbour(key: Key): Int? {
+            val cur = places[selected]
+            val idx = places.indices.filter { found[it].isNotEmpty() && it != selected && places[it].sec == cur.sec }
+            return when (key) {
+                Key.DirectionRight -> idx.filter { places[it].node.col > cur.node.col }.minByOrNull { places[it].node.col }
+                Key.DirectionLeft -> idx.filter { places[it].node.col < cur.node.col }.maxByOrNull { places[it].node.col }
+                else -> null
+            }
+        }
+        val nav = Modifier.onPreviewKeyEvent { e ->
+            val up = e.key == Key.DirectionUp; val down = e.key == Key.DirectionDown
+            if (!(e.key == Key.DirectionLeft || e.key == Key.DirectionRight || up || down)) return@onPreviewKeyEvent false
+            if ((up || down) && found[selected].size > 1) return@onPreviewKeyEvent false      // a stack's own handler flips it, or calls hop() at its ends
+            if (up || down) { if (e.type == KeyEventType.KeyDown) hop(down); return@onPreviewKeyEvent true }
+            val to = neighbour(e.key)
+            if (e.type == KeyEventType.KeyDown && to != null) runCatching { tileFocus[found[to][0].id]?.requestFocus() }
+            true
+        }
+        Box(Modifier.fillMaxSize().then(nav).horizontalScroll(scroll)) {
             Box(Modifier.width(contentW).fillMaxHeight().offset(y = shift)) {
                 androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                     val stroke = 4.dp.toPx()
-                    spec.edges.forEach { (a, b) ->
-                        val from = spec.nodes[a]; val to = spec.nodes[b]
+                    edges.forEach { (a, b) ->
+                        val pf = places[a]; val pt = places[b]; val from = pf.node; val to = pt.node
                         val p = (draw.value * stages - from.col.toInt()).coerceIn(0f, 1f)
                         if (p > 0f) {
-                            val start = androidx.compose.ui.geometry.Offset((xOf(from.col) + tile).toPx(), (yOf(from.row) + tile / 2f).toPx())
-                            val end = androidx.compose.ui.geometry.Offset(xOf(to.col).toPx(), (yOf(to.row) + tile / 2f).toPx())
-                            drawLine(Color.White, start, start + (end - start) * p, strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            // A line to another row leaves along its own row after a short slant just past the first tile, then runs flat to the next game.
+                            val x0 = (xOf(from.col) + tile).toPx(); val y0 = (yOf(pf.sec, from.row) + tile / 2f).toPx()
+                            val x2 = xOf(to.col).toPx(); val y2 = (yOf(pt.sec, to.row) + tile / 2f).toPx()
+                            val pts = if (from.row == to.row) listOf(androidx.compose.ui.geometry.Offset(x0, y0), androidx.compose.ui.geometry.Offset(x2, y2))
+                            else listOf(androidx.compose.ui.geometry.Offset(x0, y0), androidx.compose.ui.geometry.Offset(minOf(x0 + (tile * 0.375f).toPx(), x2), y2), androidx.compose.ui.geometry.Offset(x2, y2))
+                            val lens = pts.zipWithNext { a, b -> (b - a).getDistance() }
+                            var left = lens.sum() * p
+                            for (k in lens.indices) {
+                                if (left <= 0f) break
+                                val take = minOf(left, lens[k]); val f = if (lens[k] > 0f) take / lens[k] else 0f
+                                drawLine(Color.White, pts[k], pts[k] + (pts[k + 1] - pts[k]) * f, strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                left -= take
+                            }
                         }
                     }
                 }
-                spec.nodes.forEachIndexed { i, n ->
+                places.forEachIndexed { i, pl ->
+                    val n = pl.node
                     val here = found[i]
                     val isSel = i == selected
-                    val sc by androidx.compose.animation.core.animateFloatAsState(if (isSel) 1.5f else 1f, androidx.compose.animation.core.tween(170), label = "grow")
-                    Box(Modifier.offset(xOf(n.col), yOf(n.row)).size(tile).zIndex(if (isSel) 5f else 0f).graphicsLayer { scaleX = sc; scaleY = sc }) {
+                    val sc by androidx.compose.animation.core.animateFloatAsState(if (i == grown) 1.5f else 1f, androidx.compose.animation.core.tween(170), label = "grow")
+                    Box(Modifier.offset(xOf(n.col), yOf(pl.sec, n.row)).size(tile).zIndex(if (isSel) 5f else 0f).graphicsLayer { scaleX = sc; scaleY = sc }) {
                         if (here.isEmpty()) {
                             val shape = RoundedCornerShape(6.dp)
                             Box(Modifier.fillMaxSize().clip(shape).background(Color(0xFF15151A)).border(androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2A2A31)), shape))
                         } else {
-                            var shown by remember(here) { mutableStateOf(0) }
+                            var shown by remember(here) { mutableStateOf(here.indexOfFirst { it.id == lastTimelineGame }.coerceAtLeast(0)) }
                             val g = here[shown]
-                            fun artOf(x: GameEntity) = BoxArt.loadCleanSquare(ctx, x) ?: BoxArt.loadSquare(ctx, x) ?: BoxArt.load(ctx, x)
+                            fun artOf(x: GameEntity) = if (!showArt) null else BoxArt.loadCleanSquare(ctx, x) ?: BoxArt.loadSquare(ctx, x) ?: BoxArt.load(ctx, x)
                             // The focused game glows like magical healing energy: a soft white glow that breathes, with small flecks of colour drifting up through it
-                            if (sc > 1.02f) HealingGlow(((sc - 1f) * 2f).coerceIn(0f, 1f))
+                            val art = remember(g.id, tick) { artOf(g) }
+                            // The halo belongs to the selected game from the moment of the key press (it rides along while the camera moves and the tile grows); the one left behind fades out quickly.
+                            val halo by androidx.compose.animation.core.animateFloatAsState(if (isSel) 1f else 0f, androidx.compose.animation.core.tween(if (isSel) 0 else 120), label = "halo")
+                            val haloColors = remember(art) { edgeColors(art) }
+                            if (halo > 0.01f) HealingGlow(halo, haloColors)
                             // A stack: the next game peeks out behind the front one, two dots show which of them is in front; up / down flips
                             if (here.size > 1) {
                                 val back = here[(shown + 1) % here.size]
                                 val backArt = remember(back.id, tick) { artOf(back) }
                                 if (backArt != null) Image(backArt, null, Modifier.fillMaxSize().offset(10.dp, (-10).dp).clip(RoundedCornerShape(6.dp)).graphicsLayer { alpha = 0.55f }, contentScale = ContentScale.Fit)
                             }
-                            val art = remember(g.id, tick) { artOf(g) }
                             val flip = Modifier.onPreviewKeyEvent { e ->
                                 if (here.size > 1 && (e.key == Key.DirectionUp || e.key == Key.DirectionDown)) {
-                                    if (e.type == KeyEventType.KeyDown) { shown = (shown + if (e.key == Key.DirectionDown) 1 else here.size - 1) % here.size; onFocused(here[shown]) }
+                                    if (e.type == KeyEventType.KeyDown) {
+                                        val next = shown + if (e.key == Key.DirectionDown) 1 else -1
+                                        if (next in here.indices) { shown = next; lastTimelineGame = here[shown].id; onFocused(here[shown]) } else hop(e.key == Key.DirectionDown)      // past the last / first game: on to the next timeline
+                                    }
                                     true
                                 } else false
                             }
                             val layers = if (depth) remember(g.id, tick) { BoxArt.loadDepth(ctx, g) } else null
-                            CoverTile(g, art, flip.focusRequester(tileFocus.getOrPut(here[0].id) { FocusRequester() }), { selected = i; onFocused(g) }, { onOpen(g) }, layers, tilt, focusBorder = false)
+                            CoverTile(g, art, flip.focusRequester(tileFocus.getOrPut(here[0].id) { FocusRequester() }), { selected = i; lastTimelineGame = g.id; onFocused(g) }, { onOpen(g) }, layers, tilt, focusBorder = false, big = i == grown)
+                            // some of the flecks drift in front of the cover too, so it looks surrounded by them
+                            if (halo > 0.01f) HealingGlow(halo, haloColors, front = true)
                             if (here.size > 1) Column(Modifier.align(Alignment.CenterEnd).padding(end = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 here.indices.forEach { d -> Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (d == shown) Color.White else Color.White.copy(alpha = 0.35f))) }
                             }
@@ -922,9 +1034,12 @@ private fun rememberTilt(): State<androidx.compose.ui.geometry.Offset> {
     return tilt
 }
 
+/** True in the Depth effect's "unselected" mode: the selected (focused) game shows its normal static card, the others float. */
+private val LocalDepthIdleOnly = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** One cover of the Art grid (a square). Controller focus shows as an orange border; A / tap opens the game's launch sheet. No art: the game's name on the tile. */
 @Composable
-private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit, layers: Pair<ImageBitmap, ImageBitmap>? = null, tilt: State<androidx.compose.ui.geometry.Offset>? = null, focusBorder: Boolean = true) {
+private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit, layers: Pair<ImageBitmap, ImageBitmap>? = null, tilt: State<androidx.compose.ui.geometry.Offset>? = null, focusBorder: Boolean = true, big: Boolean? = null) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocused() }
@@ -937,9 +1052,12 @@ private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFo
         contentAlignment = Alignment.Center,
     ) {
         if (layers != null && tilt != null) {
+            // OFF mode: the selected game's art eases from the zoomed look to its flat card, at the same pace as the tile grows.
+            val still = (big ?: focused) && LocalDepthIdleOnly.current
+            val zoom by androidx.compose.animation.core.animateFloatAsState(if (still) 1f else DEPTH_BACK_SCALE, androidx.compose.animation.core.tween(170), label = "artZoom")
             // The art sits behind the screen (drawn 8% larger so its edge never shows) and slides against the tilt; the logo layer stays fixed on the tile.
             Image(layers.first, g.title, Modifier.fillMaxSize().graphicsLayer {
-                scaleX = DEPTH_BACK_SCALE; scaleY = DEPTH_BACK_SCALE
+                scaleX = zoom; scaleY = zoom
                 translationX = -tilt.value.x * size.width * DEPTH_BACK_SHIFT; translationY = -tilt.value.y * size.height * DEPTH_BACK_SHIFT
             }, contentScale = ContentScale.Fit)
             Image(layers.second, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -1008,12 +1126,16 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
             SegmentedRow("MENU SOUNDS", listOf("OFF", "ON"), if (sounds) 1 else 0) { sounds = it == 1; com.noryan.nebulos.system.Sfx.setEnabled(ctx, sounds) }
         }
         item {
-            val mode by vm.viewMode.collectAsStateWithLifecycle()
-            SegmentedRow("VIEW", listOf("LIST", "ART", "TIMELINE"), when (mode) { "list" -> 0; "timeline" -> 2; else -> 1 }) { vm.setViewMode(when (it) { 0 -> "list"; 2 -> "timeline"; else -> "art" }) }
+            val tl by vm.timelineView.collectAsStateWithLifecycle()
+            SegmentedRow("TIMELINE VIEW", listOf("OFF", "ON"), if (tl) 1 else 0) { vm.setTimelineView(it == 1) }
         }
         item {
-            val depth by vm.depthEffect.collectAsStateWithLifecycle()
-            SegmentedRow("DEPTH EFFECT", listOf("OFF", "ON"), if (depth) 1 else 0) { vm.setDepthEffect(it == 1) }
+            val art by vm.showArt.collectAsStateWithLifecycle()
+            SegmentedRow("ART", listOf("OFF", "ON"), if (art) 1 else 0) { vm.setShowArt(it == 1) }
+        }
+        item {
+            val depth by vm.depthMode.collectAsStateWithLifecycle()
+            SegmentedRow("DEPTH EFFECT", listOf("OFF", "ON"), depth) { vm.setDepthMode(it) }
         }
         item {
             val isHome by rememberIsHomeApp()
@@ -1158,13 +1280,12 @@ private fun InfoBar(vm: MainViewModel) {
         runCatching { cm.registerDefaultNetworkCallback(cb) }
         onDispose { runCatching { cm.unregisterNetworkCallback(cb) } }
     }
-    // HUD look: solid black bar, pixel font, square white pixel icons, no rule under it.
+    // HUD look: fully transparent bar (the Timeline's stars show behind it), pixel font, square white pixel icons, no rule under it.
     val hud = Color.White
     val col = Color(0xFFD9DCEA)
     val px = com.noryan.nebulos.ui.theme.Silkscreen
     Row(
-        Modifier.fillMaxWidth()
-            .background(Color.Black)
+        Modifier.fillMaxWidth().zIndex(1f)      // above the starfield, which reaches up behind it
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -66,14 +66,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** "list" or "boxart" (Settings > VIEW). */
     /** Nebulos always opens in the Art view; List can be picked in Settings, for that visit only. */
     /** "art", "list" or "timeline" (Settings > VIEW); Nebulos always opens in Art. */
-    val viewMode = MutableStateFlow("timeline")
-    fun setViewMode(m: String) { viewMode.value = m }
+    // Two switches decide the view: TIMELINE VIEW on = the timeline (with names instead of covers when ART is off); off = the cover grid when ART is on, else the plain text list.
+    val timelineView = MutableStateFlow(prefs.timelineView)
+    val showArt = MutableStateFlow(prefs.showArt)
+    private fun modeOf() = if (timelineView.value) "timeline" else if (showArt.value) "art" else "list"
+    val viewMode = MutableStateFlow(modeOf())
+    fun setTimelineView(on: Boolean) { timelineView.value = on; prefs.timelineView = on; viewMode.value = modeOf() }
+    fun setShowArt(on: Boolean) { showArt.value = on; prefs.showArt = on; viewMode.value = modeOf() }
     /** The Art view's collection tabs (key to label), shown in the top HUD bar; [artSel] is the selected key. The game list publishes them and clears them when it leaves. */
     val artTabs = MutableStateFlow<List<Pair<String, String>>>(emptyList())
     val artSel = MutableStateFlow<String?>(null)
     /** Settings > DEPTH EFFECT: the covers (Art view and Timeline view) float their logo over the art as the device tilts. Remembered. */
-    val depthEffect = MutableStateFlow(prefs.depthView)
-    fun setDepthEffect(on: Boolean) { depthEffect.value = on; prefs.depthView = on }
+    val depthMode = MutableStateFlow(prefs.depthMode)      // 0 off, 1 on, 2 only the games that are not selected
+    fun setDepthMode(m: Int) { depthMode.value = m; prefs.depthMode = m }
     /** The Settings screen replaces the games area while true. */
     val settingsOpen = MutableStateFlow(false)
     /** Shoulder-button presses for the game list's category tabs: (direction -1/+1, press count). The count keeps repeated presses distinct. */

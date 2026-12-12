@@ -47,4 +47,23 @@ object DeviceSettings {
         brightness(activity, 50); volume(activity, 0); refreshRate(activity, 120, activity)
         sp.edit().putBoolean("applied_v1", true).apply()
     }
+
+    /** The chosen rate: the pinned system-wide ceiling (60 when unset). */
+    fun chosenRate(ctx: Context): Int = runCatching { Settings.Secure.getFloat(ctx.contentResolver, "peak_refresh_rate") }.getOrDefault(60f).let { if (it > 90f) 120 else 60 }
+
+    /** Every start: the screen is asked for the chosen rate again (a fresh process otherwise comes up at 60 Hz even with the setting pinned). */
+    fun applyChosenRate(activity: Activity) {
+        val rate = chosenRate(activity).toFloat()
+        val d = activity.display ?: return
+        val mode = d.supportedModes.firstOrNull { kotlin.math.abs(it.refreshRate - rate) < 1f && it.physicalWidth == d.mode.physicalWidth }
+        activity.window.attributes = activity.window.attributes.also { it.preferredDisplayModeId = mode?.modeId ?: 0; it.preferredRefreshRate = rate }
+    }
+
+    /** 120 Hz is the default: once more on devices that were set up before it worked (the first try could not write the setting), then the user's choice stands. */
+    fun applyRefreshDefaultOnce(activity: Activity) {
+        val sp = activity.getSharedPreferences("device_defaults", Context.MODE_PRIVATE)
+        if (sp.getBoolean("hz_v2", false)) return
+        refreshRate(activity, 120, activity)
+        sp.edit().putBoolean("hz_v2", true).apply()
+    }
 }

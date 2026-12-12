@@ -31,6 +31,17 @@ class Prefs(ctx: Context) {
     var depthView: Boolean
         get() = sp.getBoolean("depth_view", false)
         set(v) { sp.edit().putBoolean("depth_view", v).apply() }
+    /** The two view switches: TIMELINE VIEW (the Zelda / Metroid timeline instead of the grid or list) and ART (cover art instead of plain names). */
+    var timelineView: Boolean
+        get() = sp.getBoolean("timeline_view", true)
+        set(v) { sp.edit().putBoolean("timeline_view", v).apply() }
+    var showArt: Boolean
+        get() = sp.getBoolean("show_art", true)
+        set(v) { sp.edit().putBoolean("show_art", v).apply() }
+    /** The depth effect: 0 = off (the covers keep their zoomed layered look but do not move, and the selected game shows its static card), 1 = on (they follow the tilt). */
+    var depthMode: Int
+        get() = sp.getInt("depth_mode", if (depthView) 1 else 0).let { if (it == 1) 1 else 0 }
+        set(v) { sp.edit().putInt("depth_mode", v).apply() }
     /** Selected content tab: 0 = GAMES, else a collection id. Resolved against the live collections on use (never trusted blindly). */
     var selectedTab: Long
         get() = sp.getLong("selected_tab", 0L)

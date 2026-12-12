@@ -162,7 +162,7 @@ internal fun KioskSettings() {
     }
 }
 
-/** Kiosk mode hides Android's own settings, so Nebulos carries the three it needs: screen brightness, media volume and the screen's refresh rate (60 / 120 Hz). */
+/** Kiosk mode hides Android's own settings, so Nebulos carries the two it needs: screen brightness and the screen's refresh rate (60 / 120 Hz). Volume is the device's own volume keys. */
 @Composable
 private fun DeviceControls() {
     val ctx = LocalContext.current
@@ -172,18 +172,12 @@ private fun DeviceControls() {
     // Brightness (the manual level; auto-brightness is switched off so the level sticks)
     var bright by remember { mutableIntStateOf(nearest(runCatching { Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128) * 100 / 255, steps)) }
     SegmentedRow("BRIGHTNESS", steps.map { "$it" }, bright) { i -> bright = i; com.noryan.nebulos.system.DeviceSettings.brightness(ctx, steps[i]) }
-    // Media volume (the stream games play on)
-    val am = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager }
-    val vsteps = listOf(0, 25, 50, 75, 100)
-    val vmax = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-    var vol by remember { mutableIntStateOf(nearest(am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) * 100 / vmax, vsteps)) }
-    SegmentedRow("VOLUME", vsteps.map { if (it == 0) "MUTE" else "$it" }, vol) { i -> vol = i; com.noryan.nebulos.system.DeviceSettings.volume(ctx, vsteps[i]) }
     // Refresh rate: the system-wide floor and ceiling are pinned to the chosen rate (games included); this screen switches at once too.
     val display = ctx.activity()?.display ?: ctx.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(0)
     val modes = remember { display.supportedModes.map { it.refreshRate.toInt() }.distinct().filter { it in listOf(60, 120) }.sorted() }
     if (modes.size > 1) {
-        var hz by remember { mutableIntStateOf(if (display.refreshRate > 90f) 1 else 0) }
-        SegmentedRow("REFRESH RATE", listOf("60 HZ", "120 HZ"), hz) { i ->
+        var hz by remember { mutableIntStateOf(if (com.noryan.nebulos.system.DeviceSettings.chosenRate(ctx) == 120) 1 else 0) }
+        SegmentedRow("120HZ REFRESH RATE", listOf("OFF", "ON"), hz) { i ->
             hz = i
             com.noryan.nebulos.system.DeviceSettings.refreshRate(ctx, if (i == 1) 120 else 60, ctx.activity())
         }

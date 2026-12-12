@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
         setContent { NebulosTheme { NebulosRoot(vm) } }
         watchForAccessGrant()
         com.noryan.nebulos.system.DeviceSettings.applyDefaultsOnce(this)
+        com.noryan.nebulos.system.DeviceSettings.applyRefreshDefaultOnce(this)
+        com.noryan.nebulos.system.DeviceSettings.applyChosenRate(this)
     }
 
     /**
