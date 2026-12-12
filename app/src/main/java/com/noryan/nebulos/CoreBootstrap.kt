@@ -11,7 +11,7 @@ import com.noryan.nebulos.api.CoreRegistry
  */
 object CoreBootstrap {
     private const val TAG = "CoreBootstrap"
-    val CORE_IDS = listOf("azahar", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "gow", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "swsh", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "metroid1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "emerald", "ruby", "firered", "gb", "smb3", "zelda2", "sly", "nsmbw", "tww")
+    val CORE_IDS = listOf("dolphin", "azahar", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "gow", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "swsh", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "metroid1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "emerald", "ruby", "firered", "gb", "smb3", "zelda2", "sly", "nsmbw", "tww")
 
     private val DISPLAY_CASE = mapOf(
         "firered" to listOf("FireRed"),
@@ -78,6 +78,7 @@ object CoreBootstrap {
 
     /** Engine revisions of the local source trees the cores are built from (for cores that don't report one). */
     private val FALLBACK_VERSION = mapOf(
+        "dolphin" to "Dolphin mainline d57e268 (nebulos patches)",
         "mm3d" to "Majora ReMasked (Azahar fork, nebulos-core)",
         "azahar" to "Azahar 6b4e7f2 (nebulos patches)",
         "dusklight" to "Dusklight b245c6b (nebulos patches)",

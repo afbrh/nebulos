@@ -13,6 +13,10 @@ val parkedCores = setOf("mm3d")
 fun want(id: String) = if (wantedCores == null) id !in parkedCores else id in wantedCores
 // Each core agent adds its own line here when its module first builds:
 
+// :core-dolphin (GameCube/Wii). Mainline Dolphin: native code from ../dolphin-src (CMake, branch `nebulos`),
+// Java layer package-relocated into this module. See core-dolphin/README-dolphin.md.
+if (want("dolphin")) include(":core-dolphin")
+
 // :core-azahar (3DS). Azahar (Citra lineage, GPL-2.0-only): ../azahar-src/src/android (:app already a library) as a composite build.
 if (want("azahar")) include(":core-azahar")
 if (want("azahar")) includeBuild("../azahar-src/src/android") {

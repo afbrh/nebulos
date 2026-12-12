@@ -89,7 +89,7 @@ dependencies {
     // CoreBootstrap.kt finds and registers them reflectively, so nothing here is referenced from code directly.
     // Override with -Pnebulos.cores=none or -Pnebulos.cores=azahar,ph to link a subset (e.g. while a core is mid-work).
     val wanted = (findProperty("nebulos.cores") as String?)?.split(",")?.map { it.trim() }
-    listOf("azahar", "mm3d", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "gow", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "swsh", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "metroid1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "emerald", "ruby", "firered", "gb", "smb3", "zelda2", "sly", "nsmbw", "tww").forEach { id ->
+    listOf("dolphin", "azahar", "mm3d", "dusklight", "shipwright", "twoship", "wwhd", "jak", "sotc", "gow", "botw", "totk", "darkcloud", "darkchronicle", "ico", "smo", "galaxy", "sunshine", "echoes", "corruption", "tphd", "longshot", "dread", "mp4", "sshd", "swsh", "sm64", "wonder", "sm3dw", "las", "eow", "zelda3", "supermetroid", "smw", "smg2", "zelda1", "smb1", "metroid1", "albw", "msr", "mzm", "mfusion", "nsmbu", "otherm", "ph", "mpr", "st", "oracles", "tmc", "emerald", "ruby", "firered", "gb", "smb3", "zelda2", "sly", "nsmbw", "tww").forEach { id ->
         if ((wanted == null || id in wanted) && rootProject.findProject(":core-$id") != null) implementation(project(":core-$id"))
     }
 

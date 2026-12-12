@@ -4,6 +4,7 @@
     <!-- Release only: drop the debug test activity and un-export the game activities the cores leave exported for the
          adb debug drivers (the shell starts them explicitly from inside the app). -->
     <application>
+        <activity android:name="com.noryan.nebulos.core.dolphin.DolphinActivity" android:exported="false" tools:node="merge" tools:replace="android:exported" />
         <activity android:name="com.noryan.nebulos.api.menu.debug.MenuTestActivity" tools:node="remove" />
     </application>
 </manifest>

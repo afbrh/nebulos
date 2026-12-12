@@ -70,6 +70,7 @@ MORE_GAMES = {
     "Metroid - Other M.rvz": ("WII", "otherm", "data"),
     "Super Mario Sunshine.ciso": ("GAMECUBE", "sunshine", "rom"),
     "The Legend of Zelda - Twilight Princess (GameCube).ciso": ("GAMECUBE", "dusklight", "rom"),
+    "The Legend of Zelda - Four Swords Adventures.ciso": ("GAMECUBE", "dolphin", "rom"),
     "The Legend of Zelda - Ocarina of Time.z64": ("N64", "shipwright", "data"),
     "The Legend of Zelda - Oracle of Ages.gbc": ("GBC", "oracles", "rom"),
     "The Legend of Zelda - Oracle of Seasons.gbc": ("GBC", "oracles", "rom"),
@@ -231,4 +232,7 @@ IDS = {
     "disc:GZ2E01": "The Legend of Zelda - Twilight Princess (GameCube).ciso",
     "disc:GZ2P01": "The Legend of Zelda - Twilight Princess (GameCube).ciso",
     "disc:GZ2J01": "The Legend of Zelda - Twilight Princess (GameCube).ciso",
+    "disc:G4SE01": "The Legend of Zelda - Four Swords Adventures.ciso",
+    "disc:G4SP01": "The Legend of Zelda - Four Swords Adventures.ciso",
+    "disc:G4SJ01": "The Legend of Zelda - Four Swords Adventures.ciso",
 }

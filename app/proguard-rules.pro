@@ -16,6 +16,7 @@
 -keep class org.ini4j.** { *; }
 -keepclassmembers class * implements org.ini4j.spi.* { <init>(...); }
 -keep class org.libsdl.** { *; }
+-keep class org.dolphinemu.** { *; }
 -keep class dev.twilitrealm.** { *; }
 -keep class dev.encounter.** { *; }
 -keep class com.dishii.** { *; }   # Ship of Harkinian (core-shipwright): JNI looks these up by name
