@@ -169,7 +169,7 @@ internal fun AndroidSettingsRow(modifier: Modifier) {
 @Composable
 internal fun BrightnessRow() {
     val ctx = LocalContext.current
-    val steps = listOf(10, 25, 50, 75, 100)
+    val steps = listOf(10, 50, 90)
     fun nearest(pct: Int, list: List<Int>) = list.indices.minByOrNull { kotlin.math.abs(list[it] - pct) } ?: 0
     val cr = ctx.contentResolver
     // Brightness (the manual level; auto-brightness is switched off so the level sticks)
