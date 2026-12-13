@@ -65,6 +65,7 @@ fun NebulosMenuContent(model: MenuModel, modifier: Modifier = Modifier) {
     if (!model.isOpen) return
     Box(modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(enabled = false) {}) {
         MenuPanelContent(model)
+        Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) { com.noryan.nebulos.api.ui.StatusCluster() }
     }
 }
 
@@ -77,7 +78,7 @@ private fun MenuPanelContent(model: MenuModel) {
     // Composition restarts on every open (NebulosMenuContent returns early while closed), so the slide plays each time.
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     // Comes out of the bottom-right corner (slides in from the right edge); Close Game on top, Save / Load State at the bottom.
-    BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.BottomEnd) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 16.dp), contentAlignment = Alignment.BottomEnd) {
         AnimatedVisibility(shown, enter = slideInHorizontally(tween(180)) { it } + fadeIn(tween(120)), exit = fadeOut(tween(80))) {
             LazyColumn(
                 state = listState,

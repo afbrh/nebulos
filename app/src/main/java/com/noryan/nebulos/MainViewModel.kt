@@ -76,9 +76,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The Art view's collection tabs (key to label), shown in the top HUD bar; [artSel] is the selected key. The game list publishes them and clears them when it leaves. */
     val artTabs = MutableStateFlow<List<Pair<String, String>>>(emptyList())
     val artSel = MutableStateFlow<String?>(null)
-    /** Settings > DEPTH EFFECT: the covers (Art view and Timeline view) float their logo over the art as the device tilts. Remembered. */
-    val depthMode = MutableStateFlow(prefs.depthMode)      // 0 off, 1 on, 2 only the games that are not selected
-    fun setDepthMode(m: Int) { depthMode.value = m; prefs.depthMode = m }
+    /** The depth (tilt) effect on the covers: off, and there is no setting for it. */
+    val depthMode = MutableStateFlow(0)
     /** The Settings screen replaces the games area while true. */
     val settingsOpen = MutableStateFlow(false)
     /** Shoulder-button presses for the game list's category tabs: (direction -1/+1, press count). The count keeps repeated presses distinct. */

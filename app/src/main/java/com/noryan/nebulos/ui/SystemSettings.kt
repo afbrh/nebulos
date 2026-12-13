@@ -143,28 +143,31 @@ internal fun BluetoothSettings(expanded: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-internal fun KioskSettings() {
+internal fun KioskSettings(onChange: () -> Unit) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     val owner = remember(tick) { Kiosk.isOwner(ctx) }
     var confirm by remember { mutableStateOf(false) }
     // An OFF/ON switch like the other two-value settings. OFF asks for a second press; ON cannot be set here (a computer sets it up).
     SegmentedRow("KIOSK MODE", listOf("OFF", "ON"), if (owner) 1 else 0) { v ->
-        if (v == 0 && owner) { if (!confirm) confirm = true else { ctx.activity()?.let { Kiosk.exit(it) }; confirm = false; tick++ } }
+        if (v == 0 && owner) { if (!confirm) confirm = true else { ctx.activity()?.let { Kiosk.exit(it) }; confirm = false; tick++; onChange() } }
         else if (v == 1 && !owner) confirm = true
         else confirm = false
     }
     if (confirm && owner) Note("PRESS OFF AGAIN TO LEAVE KIOSK MODE. THE ANDROID SCREENS COME BACK.")
     else if (confirm) Note("KIOSK MODE IS SET UP FROM A COMPUTER: ACCRETOR DOES IT WHEN IT INSTALLS NEBULOS ON A DEVICE WITH NO ACCOUNTS. OR RUN: ${Kiosk.SETUP_COMMAND}")
-    if (owner) {
-        DeviceControls()
-        FocusLine("OPEN ANDROID SETTINGS") { openAndroid(ctx, Settings.ACTION_SETTINGS) }
-    }
+}
+
+/** The way into Android's own settings while kiosk mode hides them. */
+@Composable
+internal fun AndroidSettingsRow(modifier: Modifier) {
+    val ctx = LocalContext.current
+    FocusLine("OPEN ANDROID SETTINGS", modifier) { openAndroid(ctx, Settings.ACTION_SETTINGS) }
 }
 
 /** Kiosk mode hides Android's own settings, so Nebulos carries the two it needs: screen brightness and the screen's refresh rate (60 / 120 Hz). Volume is the device's own volume keys. */
 @Composable
-private fun DeviceControls() {
+internal fun BrightnessRow() {
     val ctx = LocalContext.current
     val steps = listOf(10, 25, 50, 75, 100)
     fun nearest(pct: Int, list: List<Int>) = list.indices.minByOrNull { kotlin.math.abs(list[it] - pct) } ?: 0
@@ -172,6 +175,11 @@ private fun DeviceControls() {
     // Brightness (the manual level; auto-brightness is switched off so the level sticks)
     var bright by remember { mutableIntStateOf(nearest(runCatching { Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128) * 100 / 255, steps)) }
     SegmentedRow("BRIGHTNESS", steps.map { "$it" }, bright) { i -> bright = i; com.noryan.nebulos.system.DeviceSettings.brightness(ctx, steps[i]) }
+}
+
+@Composable
+internal fun RefreshRateRow() {
+    val ctx = LocalContext.current
     // Refresh rate: the system-wide floor and ceiling are pinned to the chosen rate (games included); this screen switches at once too.
     val display = ctx.activity()?.display ?: ctx.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(0)
     val modes = remember { display.supportedModes.map { it.refreshRate.toInt() }.distinct().filter { it in listOf(60, 120) }.sorted() }
@@ -185,12 +193,12 @@ private fun DeviceControls() {
 }
 
 @Composable
-internal fun UpdateSettings(expanded: Boolean, onToggle: () -> Unit) {
+internal fun UpdateSettings(expanded: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     val pending = remember(tick, expanded) { SelfUpdate.pending(ctx) }
     var message by remember { mutableStateOf<String?>(null) }
-    SettingRow("SOFTWARE UPDATE", if (pending != null) "VERSION ${pending.versionName} READY" else "UP TO DATE", expanded, onToggle) {
+    SettingRow("SOFTWARE UPDATE", if (pending != null) "VERSION ${pending.versionName} READY" else "UP TO DATE", expanded, onToggle, modifier = modifier) {
         if (pending != null) {
             Note("A newer Nebulos (version ${pending.versionName}, ${pending.bytes / 1_000_000} MB) was sent from Accreator. Installing restarts Nebulos; games, saves and settings stay.")
             FocusLine("INSTALL VERSION ${pending.versionName}") { message = SelfUpdate.install(ctx) ?: "INSTALLING ... NEBULOS RESTARTS WHEN DONE" }

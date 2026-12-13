@@ -1,0 +1,67 @@
+diff --git a/src/runtime/host_window.cpp b/src/runtime/host_window.cpp
+index 124d374..28d9ddb 100644
+--- a/src/runtime/host_window.cpp
++++ b/src/runtime/host_window.cpp
+@@ -1584,6 +1584,16 @@ PresentationLayout current_presentation_layout(Backend* b, int* out_w, int* out_
+             ? compute_adaptive_presentation_layout(drawable_w, drawable_h, b->base_w, b->base_h)
+             : compute_presentation_layout(drawable_w, drawable_h, b->base_w, b->base_h);
+     }
++#endif
++    // Nebulos: whole-number pixel scale (5x on the Nova's 1280x960), so the LCD grid is even. NEBULOS_INTEGER_SCALE=0 turns it off.
++#if defined(__ANDROID__)
++    {
++        static const bool neb_int = [] { const char* e = std::getenv("NEBULOS_INTEGER_SCALE"); return !(e && e[0] == '0'); }();
++        if (neb_int && !b->integer_scale && layout.width > 0 && b->base_w > 0 && b->base_h > 0) {
++            const auto il = compute_integer_presentation_layout(drawable_w, drawable_h, b->base_w, b->base_h);
++            if (il.width > 0 && il.height > 0) layout = il;
++        }
++    }
+ #endif
+     if (b->integer_scale)
+         layout = compute_integer_presentation_layout(drawable_w, drawable_h, b->base_w, b->base_h);
+@@ -2844,6 +2854,45 @@ void HostWindow::present(const uint8_t* rgb888, unsigned sampled_w, unsigned sam
+         SDL_SetRenderDrawBlendMode(b->renderer, SDL_BLENDMODE_NONE);
+         SDL_RenderSetLogicalSize(b->renderer, logical_w, logical_h);
+     }
++    // Nebulos: the GBA's LCD pixel grid. Each game pixel is a lit cell with a
++    // dark gap on its right and bottom edge, as on the handheld's screen.
++    // Default on (Android); NEBULOS_LCD_GRID=0 turns it off. Skipped when the
++    // cell is under 3 device pixels (the gap would swallow the pixel).
++    {
++        static const int lcd_grid = [] {
++            const char* e = std::getenv("NEBULOS_LCD_GRID");
++#if defined(__ANDROID__)
++            return (e && e[0] == '0') ? 0 : 1;
++#else
++            return (e && e[0] == '1') ? 1 : 0;
++#endif
++        }();
++        int tw = 0, th = 0;
++        if (lcd_grid && !gbarecomp::capture::requested() && frame_texture &&
++            SDL_QueryTexture(frame_texture, nullptr, nullptr, &tw, &th) == 0 &&
++            tw > 0 && th > 0 && layout.width >= tw * 3 && layout.height >= th * 3) {
++            int logical_w = 0, logical_h = 0;
++            SDL_RenderGetLogicalSize(b->renderer, &logical_w, &logical_h);
++            SDL_RenderSetLogicalSize(b->renderer, 0, 0);
++            SDL_RenderSetViewport(b->renderer, nullptr);
++            SDL_SetRenderDrawBlendMode(b->renderer, SDL_BLENDMODE_BLEND);
++            SDL_SetRenderDrawColor(b->renderer, 0, 0, 0, 84);
++            const int gap = std::max(1, layout.height / th / 7);
++            std::vector<SDL_Rect> bands;
++            bands.reserve(std::size_t(tw) + std::size_t(th));
++            for (int y = 1; y <= th; ++y) {
++                const int bottom = layout.y + y * layout.height / th;
++                bands.push_back({layout.x, bottom - gap, layout.width, gap});
++            }
++            for (int x = 1; x <= tw; ++x) {
++                const int right = layout.x + x * layout.width / tw;
++                bands.push_back({right - gap, layout.y, gap, layout.height});
++            }
++            SDL_RenderFillRects(b->renderer, bands.data(), int(bands.size()));
++            SDL_SetRenderDrawBlendMode(b->renderer, SDL_BLENDMODE_NONE);
++            SDL_RenderSetLogicalSize(b->renderer, logical_w, logical_h);
++        }
++    }
+     if (!gbarecomp::capture::requested()) render_host_layers(b);
+     // Unattended capture: read back exactly what a window of this size shows.
+     const bool cap_frame = gbarecomp::capture::requested();

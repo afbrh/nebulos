@@ -288,13 +288,37 @@ private fun MainScreen(vm: MainViewModel, pickSave: () -> Unit) {
             else -> vm.toggleSettings()
         }
     }
+    // Bottom bar: [GAMES] [+] and the collection tabs (they scroll when there are many; focus
+    // scrolls them into view). Visual order matches the L1/R1 cycle. B (Back) opens Settings, X and Y do nothing on a tab; a long press on a collection
+    // tab (touch) still opens that collection's own options.
+    val newOpen = editor != null && editor?.collectionId == null
+    val showSel = !settingsOpen && !newOpen
+    val bottomTabs: @Composable (Modifier) -> Unit = { m -> if (cols.isNotEmpty() || scanning) Row(m.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).onFocusChanged { tabsFocused = it.hasFocus }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                cols.forEach { c ->
+                    TabButton(CollectionRules.tabLabel(c.name), selected = showSel && tab == c.id,
+                        modifier = Modifier.focusRequester(focusOf(c.id)).widthIn(min = 90.dp, max = 200.dp),
+                        onLongPress = { tabOpts = if (tabOpts?.id == c.id) null else TabOptions(c.id, TabOptions.Mode.MENU) }) {
+                        tabOpts = null; vm.selectTab(c.id)
+                    }
+                }
+            }
+        }
+        if (scanning) Text("SCANNING $n", Modifier.padding(start = 18.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
+    } }
+    // The Timeline has the whole screen, so the selected game sits in its exact centre: what would take a slice off the top or bottom floats over it instead.
+    val viewMode by vm.viewMode.collectAsStateWithLifecycle()
+    val timelineShowing = viewMode == "timeline" && editor == null && !settingsOpen
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             focusSeen.value = true
             false
         }
     ) {
-        InfoBar(vm)
+        TopTabs(vm)
         val notice by vm.crashNotice.collectAsStateWithLifecycle()
         notice?.let { (title, hint) ->
             Column {
@@ -306,34 +330,17 @@ private fun MainScreen(vm: MainViewModel, pickSave: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when {
                     editor != null -> CollectionEditorScreen(vm)
-                    settingsOpen -> SettingsTab(vm, pickSave)
+                    settingsOpen -> Box(Modifier.fillMaxSize().padding(top = 28.dp)) { SettingsTab(vm, pickSave) }   // under the status cluster
                     tab == CollectionRules.GAMES_TAB -> GameList(vm, null)
                     else -> GameList(vm, tab)
                 }
             }
         }
         tabOpts?.let { o -> cols.firstOrNull { it.id == o.id }?.let { c -> CollectionOptions(vm, c, o.mode, { tabOpts = o.copy(mode = it) }, { tabOpts = null }) } }
-        // Bottom bar: [GAMES] [+] and the collection tabs (they scroll when there are many; focus
-        // scrolls them into view). Visual order matches the L1/R1 cycle. B (Back) opens Settings, X and Y do nothing on a tab; a long press on a collection
-        // tab (touch) still opens that collection's own options.
-        val newOpen = editor != null && editor?.collectionId == null
-        val showSel = !settingsOpen && !newOpen
-        if (cols.isNotEmpty() || scanning) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).onFocusChanged { tabsFocused = it.hasFocus }, verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    cols.forEach { c ->
-                        TabButton(CollectionRules.tabLabel(c.name), selected = showSel && tab == c.id,
-                            modifier = Modifier.focusRequester(focusOf(c.id)).widthIn(min = 90.dp, max = 200.dp),
-                            onLongPress = { tabOpts = if (tabOpts?.id == c.id) null else TabOptions(c.id, TabOptions.Mode.MENU) }) {
-                            tabOpts = null; vm.selectTab(c.id)
-                        }
-                    }
-                }
-            }
-            if (scanning) Text("SCANNING $n", Modifier.padding(start = 18.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
-        }
-
+        if (!timelineShowing) bottomTabs(Modifier)
+    }
+    if (timelineShowing) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()) { bottomTabs(Modifier) }
+    if (settingsOpen) Box(Modifier.align(Alignment.TopCenter).zIndex(2f).padding(8.dp)) { com.noryan.nebulos.api.ui.StatusCluster() }
     }
 }
 
@@ -498,7 +505,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-    if (cats.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (cats.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         cats.forEach { c ->
             TabButton(c.label, selected = c === cat, modifier = Modifier.widthIn(min = 70.dp, max = 220.dp)) {
                 launchFor = null; expanded = null; addOpen = null; coreOpen = null; catSel = c.name
@@ -579,7 +586,7 @@ private fun LaunchPanel(resume: Boolean, launchFocus: FocusRequester, onResume: 
 @Composable
 internal fun SegmentedRow(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val pill = RoundedCornerShape(8.dp)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = SettingRowHeight).padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Row(Modifier.clip(pill).background(Color(0xFF1B1B20)).border(androidx.compose.foundation.BorderStroke(2.dp, Color(0xFF2A2A31)), pill)) {
             options.forEachIndexed { i, text ->
@@ -860,12 +867,12 @@ private fun TimelineView(showArt: Boolean, specs: List<TimelineSpec>, games: Lis
     val firstScroll = remember { booleanArrayOf(true) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        val tile = minOf(maxWidth / 5.2f, maxHeight / 4.1f) * 1.1f
+        val tile = minOf(maxWidth / 5.2f, (maxHeight - 74.dp) / 4.1f) * 1.32f
         val vgap = -tile * 0.4f      // negative: the top and bottom lines sit 0.6 of a tile from the middle one, closer than a tile (the games are spread along the line instead)
         val sidePad = (maxWidth - tile) / 2f          // room on both ends so even the first and last game can sit in the middle of the screen
         val stripW = tile * (places.maxOf { it.node.col } * 1.375f + 2f)
         val contentW = sidePad * 2 + stripW
-        val secStep = tile * 2.15f       // how far one timeline's middle line is from the next one's: just under the lower line of the timeline above (a tile and a bit below it), so the next timeline peeks into the bottom of the screen
+        val secStep = maxOf(tile * 2.15f, (maxHeight + tile) / 2f + 8.dp)       // from one timeline's middle line to the next one's: far enough that the next middle line stays off the screen
         fun xOf(col: Float) = sidePad + tile * (col * 1.375f)
         fun yOf(sec: Int, row: Int) = secStep * sec.toFloat() + (tile + vgap) * row.toFloat()
         // The focused game is kept in the middle of the screen sideways. Up and down it stays put (the middle line is already centred); only when a game on the top or
@@ -1114,9 +1121,12 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
     var open by remember { mutableStateOf<String?>(null) }
     fun toggle(k: String) { open = if (open == k) null else k }
     val apps = remember { launchableApps(ctx) }   // re-read each time Settings opens
+    var owner by remember { mutableStateOf(com.noryan.nebulos.system.Kiosk.isOwner(ctx)) }   // kiosk mode hides Android's own settings, so some are here
+    val row = Modifier.heightIn(min = SettingRowHeight)     // every row is as tall as a switch row, so they are evenly spaced
     // A plain list: each setting's name on the left, its value on the right. A row that is open folds its options down under it, indented.
-    Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+    Column(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
+        item { if (owner) BrightnessRow() }
         item {
             if (!com.noryan.nebulos.system.Kiosk.inLockTask(ctx)) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppIconRow(apps) { launchApp(ctx, it) } }
         }
@@ -1133,18 +1143,15 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
             SegmentedRow("ART", listOf("OFF", "ON"), if (art) 1 else 0) { vm.setShowArt(it == 1) }
         }
         item {
-            val depth by vm.depthMode.collectAsStateWithLifecycle()
-            SegmentedRow("DEPTH EFFECT", listOf("OFF", "ON"), depth) { vm.setDepthMode(it) }
-        }
-        item {
             val isHome by rememberIsHomeApp()
             // (Android decides the home app: either choice opens its home-app screen, where it is changed)
             SegmentedRow("NEBULOS SET AS HOME LAUNCHER", listOf("OFF", "ON"), if (isHome) 1 else 0) { if ((it == 1) != isHome) openHomeAppSettings(ctx) }
         }
-        item { Column { KioskSettings() } }
+        item { Column { KioskSettings { owner = com.noryan.nebulos.system.Kiosk.isOwner(ctx) } } }
+        item { if (owner) RefreshRateRow() }
         item {
             val saveName = if (saveWarning != null) "APP STORAGE (WARNING)" else saveInfo?.path?.let(::friendlyPath) ?: "NOT SET UP YET"
-            SettingRow("SAVE DATA FOLDER", saveName, open == "save", { toggle("save") }) {
+            SettingRow("SAVE DATA FOLDER", saveName, open == "save", { toggle("save") }, modifier = row) {
                 if (saveWarning != null) Note("WARNING: $saveWarning")
                 saveInfo?.let { i -> Note("${i.dataFiles}${if (i.capped) "+" else ""} save files, ${com.noryan.nebulos.api.save.SaveRoot.sizeLabel(i.bytes)}, last changed ${saveDate(i.lastModified)}") }
                 FocusLine("SEARCH AGAIN", right = "AUTO-FIND") { vm.searchSaveAgain() }
@@ -1155,11 +1162,16 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
             }
         }
         if (saveWarning != null && open != "save") item { Note("WARNING: $saveWarning") }
-        item { UpdateSettings(open == "update") { toggle("update") } }
-        item { Note("Nebulos ${BuildConfig.VERSION_NAME} - GPLv3. Embedded emulator cores keep their own licenses.") }
+        item { UpdateSettings(open == "update", row) { toggle("update") } }
+        item { if (owner) AndroidSettingsRow(row) }
     }
+    Text("Nebulos ${BuildConfig.VERSION_NAME} - GPLv3. Embedded emulator cores keep their own licenses.", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
+
+/** The height of one Settings row. */
+internal val SettingRowHeight = 39.dp
 
 /**
  * One Settings row. Closed: a menu-style button (name, with [value] under it). Open: the same button becomes the header of a single
@@ -1234,67 +1246,14 @@ internal fun friendlyPath(path: String): String {
 }
 
 
-/** The bar across the top of the home screen: the time on the left; the network (Wi-Fi bars, "ETH" for a cable, a slashed Wi-Fi when offline) and the battery on the right. */
+/** The Art view's collection tabs across the top; nothing (and no height) when there are none. */
 @Composable
-private fun InfoBar(vm: MainViewModel) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var pct by remember { mutableStateOf<Int?>(null) }
-    var charging by remember { mutableStateOf(false) }
-    androidx.compose.runtime.DisposableEffect(ctx) {
-        fun read(i: Intent?) {
-            val level = i?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val scale = i?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
-            if (level >= 0 && scale > 0) pct = level * 100 / scale
-            charging = (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
-        }
-        val rx = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context?, i: Intent?) = read(i) }
-        read(ctx.registerReceiver(rx, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
-        onDispose { runCatching { ctx.unregisterReceiver(rx) } }
-    }
-    // The clock is always 24-hour and ticks every minute (and on a time or zone change).
-    var time by remember { mutableStateOf(clockText(ctx)) }
-    androidx.compose.runtime.DisposableEffect(ctx) {
-        val rx = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context?, i: Intent?) { time = clockText(ctx) } }
-        val f = android.content.IntentFilter().apply { addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED) }
-        ctx.registerReceiver(rx, f)
-        onDispose { runCatching { ctx.unregisterReceiver(rx) } }
-    }
-    // Network: 0 = offline, -1 = wired, 1..4 = Wi-Fi bars (4 when the signal level is not reported).
-    var net by remember { mutableStateOf(0) }
-    androidx.compose.runtime.DisposableEffect(ctx) {
-        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
-        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
-            override fun onCapabilitiesChanged(n: android.net.Network, c: android.net.NetworkCapabilities) {
-                net = when {
-                    c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> -1
-                    c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> {
-                        val rssi = c.signalStrength
-                        if (rssi == Int.MIN_VALUE || rssi == 0) 4 else (android.net.wifi.WifiManager.calculateSignalLevel(rssi, 5) .coerceIn(0, 4)).coerceAtLeast(1)
-                    }
-                    else -> 4
-                }
-            }
-            override fun onLost(n: android.net.Network) { net = 0 }
-        }
-        runCatching { cm.registerDefaultNetworkCallback(cb) }
-        onDispose { runCatching { cm.unregisterNetworkCallback(cb) } }
-    }
-    // HUD look: fully transparent bar (the Timeline's stars show behind it), pixel font, square white pixel icons, no rule under it.
-    val hud = Color.White
-    val col = Color(0xFFD9DCEA)
-    val px = com.noryan.nebulos.ui.theme.Silkscreen
-    Row(
-        Modifier.fillMaxWidth().zIndex(1f)      // above the starfield, which reaches up behind it
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(time.uppercase(), style = MaterialTheme.typography.labelLarge.copy(fontFamily = px, letterSpacing = 1.sp), color = Color.White, maxLines = 1)
-        val tabs by vm.artTabs.collectAsStateWithLifecycle()
-        val sel by vm.artSel.collectAsStateWithLifecycle()
-        HudTabs(tabs, sel ?: tabs.firstOrNull()?.first, px, Modifier.weight(1f).padding(horizontal = 14.dp)) { vm.artSel.value = it }
-        if (net == -1) { Text("ETH", style = MaterialTheme.typography.labelMedium.copy(fontFamily = px), color = col, maxLines = 1); Spacer(Modifier.width(12.dp)) }
-        else if (net > 0) { WifiIcon(net, col, hud); Spacer(Modifier.width(12.dp)) }      // no Wi-Fi: nothing is drawn
-        pct?.let { p -> BatteryIcon(p, charging, col, px) }
+private fun TopTabs(vm: MainViewModel) {
+    val tabs by vm.artTabs.collectAsStateWithLifecycle()
+    val sel by vm.artSel.collectAsStateWithLifecycle()
+    if (tabs.isEmpty()) return
+    Row(Modifier.fillMaxWidth().zIndex(1f).padding(16.dp)) {
+        HudTabs(tabs, sel ?: tabs.firstOrNull()?.first, com.noryan.nebulos.ui.theme.Silkscreen, Modifier.weight(1f)) { vm.artSel.value = it }
     }
 }
 
@@ -1319,25 +1278,4 @@ private fun HudTabs(tabs: List<Pair<String, String>>, sel: String?, font: androi
             }
         }
     }
-}
-
-private fun clockText(ctx: android.content.Context): String = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())   // 24-hour, whatever the system setting says
-
-/** Wi-Fi as four rising square pixel bars, [bars] (0..4) lit in the HUD colour; 0 = offline: all dim with a slash. */
-@Composable
-private fun WifiIcon(bars: Int, color: Color, accent: Color) {
-    androidx.compose.foundation.Canvas(Modifier.size(width = 22.dp, height = 14.dp)) {
-        val bw = 4.dp.toPx(); val gap = 1.5.dp.toPx(); val unit = size.height / 4f
-        for (i in 1..4) {
-            val h = unit * i
-            drawRect(if (bars >= i) (if (bars >= 3) accent else color) else color.copy(alpha = 0.22f), androidx.compose.ui.geometry.Offset((i - 1) * (bw + gap), size.height - h), androidx.compose.ui.geometry.Size(bw, h))
-        }
-        if (bars == 0) drawLine(Color.White, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, 0f), 2.dp.toPx())
-    }
-}
-
-/** Battery: just the percentage, at the far right (no icon). */
-@Composable
-private fun BatteryIcon(pct: Int, charging: Boolean, color: Color, font: androidx.compose.ui.text.font.FontFamily) {
-    Text("$pct%", style = MaterialTheme.typography.labelMedium.copy(fontFamily = font), color = color, maxLines = 1, softWrap = false)
 }
