@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
@@ -420,17 +421,14 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     val tick by vm.prefsTick.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val launching by vm.launching.collectAsStateWithLifecycle()
-    var expanded by remember(collectionId) { mutableStateOf<Long?>(null) }
-    val optFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(expanded) { if (expanded != null) runCatching { optFocus.requestFocus() } }
-    var addOpen by remember(collectionId) { mutableStateOf<Long?>(null) }
-    var coreOpen by remember(collectionId) { mutableStateOf<Long?>(null) }
-    // A / tap on a game opens its launch panel (RESUME GAME when it has a save state, START GAME, GAME OPTIONS) instead of launching at once.
+    // A / tap on a game shows START (and RESUME when it has a save state) over its cover instead of launching at once.
     var launchFor by remember(collectionId) { mutableStateOf<Long?>(null) }
     var launchResume by remember(collectionId) { mutableStateOf(false) }
     val launchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(launchFor) { if (launchFor != null) runCatching { launchFocus.requestFocus() } }
-    BackHandler(enabled = launchFor != null || expanded != null) { launchFor = null; expanded = null; addOpen = null; coreOpen = null }
+    BackHandler(enabled = launchFor != null) { launchFor = null }
+    // Where each cover is on screen: the buttons are drawn over the opened game's.
+    val tileCoords = remember { HashMap<Long, LayoutCoordinates>() }
     // A game no installed core can run is not listed at all (the list shows only what can be played).
     val games = (if (collectionId == null) all else CollectionRules.gamesOf(all, members[collectionId].orEmpty())).filter { vm.coreFor(it) != null }
     val cols = collections.orEmpty()
@@ -447,7 +445,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
         val i = cats.indexOfFirst { it === cat }
         if (i < 0) return@LaunchedEffect
         val to = (i + catStep.first).coerceIn(0, cats.lastIndex)
-        if (to != i) { launchFor = null; expanded = null; addOpen = null; coreOpen = null; catSel = cats[to].name }
+        if (to != i) { launchFor = null; catSel = cats[to].name }
     }
     if (collectionId == null && games.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -478,7 +476,7 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
         val i = tabKeys.indexOf(artKey)
         if (i < 0) return@LaunchedEffect
         val to = (i + catStep.first).coerceIn(0, tabKeys.lastIndex)
-        if (to != i) { launchFor = null; expanded = null; addOpen = null; coreOpen = null; vm.artSel.value = tabKeys[to] }
+        if (to != i) { launchFor = null; vm.artSel.value = tabKeys[to] }
     }
     val artRows = if (artOn && artKey != null) rows.filter { groupOf(it.g) == artKey } else rows
     val depthMode = vm.depthMode.collectAsStateWithLifecycle().value
@@ -492,27 +490,27 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
         focusedTitle = null
         rows.firstOrNull { groupOf(it.g) == artKey }?.let { r -> kotlinx.coroutines.delay(120); runCatching { tileFocus[r.g.id]?.requestFocus() } }
     }
-    val sheetOpen = launchFor != null || expanded != null
+    val sheetOpen = launchFor != null
     LaunchedEffect(sheetOpen) {
         if (!sheetOpen && boxMode) lastTile?.let { id -> kotlinx.coroutines.delay(60); runCatching { tileFocus[id]?.requestFocus() } }
     }
     fun openGame(g: GameEntity) {
         lastTile = g.id
-        addOpen = null; coreOpen = null
         if (launchFor == g.id) launchFor = null
-        else if (vm.coreFor(g) == null) { launchFor = null; expanded = null; vm.launch(ctx, g) }
-        else { expanded = null; launchResume = vm.hasSaveState(ctx, g); launchFor = g.id }
+        else if (vm.coreFor(g) == null) { launchFor = null; vm.launch(ctx, g) }
+        else { launchResume = vm.hasSaveState(ctx, g); launchFor = g.id }
     }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
     if (cats.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         cats.forEach { c ->
             TabButton(c.label, selected = c === cat, modifier = Modifier.widthIn(min = 70.dp, max = 220.dp)) {
-                launchFor = null; expanded = null; addOpen = null; coreOpen = null; catSel = c.name
+                launchFor = null; catSel = c.name
             }
         }
     }
     // Pull the list down (touch) to reload the game list; the spinner shows while the scan runs.
+    androidx.compose.runtime.CompositionLocalProvider(LocalTileCoords provides tileCoords) {
     PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.rescan() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
     if (viewMode == "timeline") androidx.compose.runtime.key(artKey) { androidx.compose.runtime.CompositionLocalProvider(LocalDepthIdleOnly provides (depthMode == 0)) { TimelineView(showArt, TIMELINE_SPECS.filterKeys { it in tabKeys }.values.toList().ifEmpty { listOf(ZELDA_TIMELINE) }, games, tick, tileFocus, focusedTitle, depthOn && showArt, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) } } else
     if (boxMode) androidx.compose.runtime.key(artKey) { androidx.compose.runtime.CompositionLocalProvider(LocalDepthIdleOnly provides (depthMode == 0)) { BoxArtGrid(artRows, tick, launching, tileFocus, focusedTitle, depthOn, onFocused = { focusedTitle = it.title; lastTile = it.id }, onOpen = ::openGame) } } else
@@ -527,10 +525,9 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
             val core = remember(g, tick, all.size, g.coreOverride) { vm.coreFor(g) }
             // Opens the launch panel under the game (a game with no core just launches, which explains why it can't).
             val open = {
-                addOpen = null; coreOpen = null
                 if (launchFor == g.id) launchFor = null
-                else if (core == null) { launchFor = null; expanded = null; vm.launch(ctx, g) }
-                else { expanded = null; launchResume = vm.hasSaveState(ctx, g); launchFor = g.id }
+                else if (core == null) { launchFor = null; vm.launch(ctx, g) }
+                else { launchResume = vm.hasSaveState(ctx, g); launchFor = g.id }
             }
             Column {
                 FocusLine(
@@ -544,40 +541,71 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
                     onClick = open
                 )
                 if (launchFor == g.id) LaunchPanel(launchResume, launchFocus,
-                    onResume = { launchFor = null; vm.launch(ctx, g) }, onStart = { launchFor = null; vm.launch(ctx, g, fresh = launchResume) }, onOptions = { launchFor = null; expanded = g.id })
-                if (expanded == g.id) OptionsPanel(vm, g, collectionId, cols, members, addOpen, coreOpen, optFocus, { addOpen = it }, { coreOpen = it }, { expanded = null })
+                    onResume = { launchFor = null; vm.launch(ctx, g) }, onStart = { launchFor = null; vm.launch(ctx, g, fresh = launchResume) })
             }
         }
     }
     }
     }
-    // Box Art: the launch panel / options of the opened game, in a sheet at the bottom of the grid (focus stays inside it; B closes it).
+    }
+    // Box Art and Timeline: the buttons of the opened game, over its cover (focus stays on them; B or a tap elsewhere closes).
     if (boxMode && sheetOpen) {
-        val sg = games.firstOrNull { it.id == (launchFor ?: expanded) }
-        if (sg != null) Box(Modifier.fillMaxSize().background(Color(0xB3000000)).pointerInput(Unit) { detectTapGestures { launchFor = null; expanded = null; addOpen = null; coreOpen = null } }, contentAlignment = Alignment.BottomCenter) {
-            Column(Modifier.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup().fillMaxWidth().background(Color.Black)
-                .border(androidx.compose.foundation.BorderStroke(2.dp, Color.White)).pointerInput(Unit) { detectTapGestures { } }.padding(vertical = 8.dp)) {
-              androidx.compose.runtime.CompositionLocalProvider(com.noryan.nebulos.ui.components.LocalMonoMenu provides true) {
-                Text(sg.title.uppercase(), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 2, textAlign = TextAlign.Center)
-                if (launchFor == sg.id) LaunchPanel(launchResume, launchFocus,
-                    onResume = { launchFor = null; vm.launch(ctx, sg) }, onStart = { launchFor = null; vm.launch(ctx, sg, fresh = launchResume) }, onOptions = { launchFor = null; expanded = sg.id })
-                if (expanded == sg.id) OptionsPanel(vm, sg, collectionId, cols, members, addOpen, coreOpen, optFocus, { addOpen = it }, { coreOpen = it }, { expanded = null })
-              }
-            }
-        }
+        val sg = games.firstOrNull { it.id == launchFor }
+        if (sg != null) CoverButtons(sg.id, tileCoords, launchResume, launchFocus, onClose = { launchFor = null },
+            onResume = { launchFor = null; vm.launch(ctx, sg) }, onStart = { launchFor = null; vm.launch(ctx, sg, fresh = launchResume) })
     }
     }
 }
 
-/** RESUME (only with a save state) / START / OPTIONS, in one row: the launch panel of a game (under its line in the list, or in the Box Art sheet). */
+/** START, with RESUME above it when the game has a save state, drawn on the game's cover (which is dimmed behind them). */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun LaunchPanel(resume: Boolean, launchFocus: FocusRequester, onResume: () -> Unit, onStart: () -> Unit, onOptions: () -> Unit) {
+private fun CoverButtons(
+    id: Long, tiles: HashMap<Long, LayoutCoordinates>, resume: Boolean, launchFocus: FocusRequester,
+    onClose: () -> Unit, onResume: () -> Unit, onStart: () -> Unit,
+) {
+    var host by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var cover by remember(id) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    // The cover may still be growing or sliding into place (the Timeline does both by drawing, which reports no new position): follow it frame by frame.
+    LaunchedEffect(id, host) {
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { }
+            val h = host; val t = tiles[id]
+            if (h != null && h.isAttached && t != null && t.isAttached) cover = h.localBoundingBoxOf(t, clipBounds = false)
+        }
+    }
+    // Opened by touch, the screen is in touch mode, where a button cannot take the focus: leave it, so the D-pad then works on these buttons and not on the covers behind.
+    val input = androidx.compose.ui.platform.LocalInputModeManager.current
+    LaunchedEffect(cover != null) { if (cover != null) runCatching { input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard); launchFocus.requestFocus() } }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { host = it }.pointerInput(Unit) { detectTapGestures { onClose() } }) {
+        val r = cover ?: return@Box
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val w = with(density) { r.width.toDp() }
+        val h = with(density) { r.height.toDp() }
+        Column(
+            Modifier.offset { androidx.compose.ui.unit.IntOffset(r.left.toInt(), r.top.toInt()) }.size(w, h)
+                .clip(RoundedCornerShape(8.dp)).background(Color(0xB3000000))
+                .focusProperties { exit = { FocusRequester.Cancel } }.focusGroup()
+                .pointerInput(Unit) { detectTapGestures { } }.padding(horizontal = w * 0.1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        ) {
+            androidx.compose.runtime.CompositionLocalProvider(com.noryan.nebulos.ui.components.LocalMonoMenu provides true) {
+                // The first button is the one that continues: RESUME with a save state, else START.
+                if (resume) OptionButton("RESUME", Modifier.fillMaxWidth().focusRequester(launchFocus), onClick = onResume)
+                OptionButton("START", Modifier.fillMaxWidth().then(if (resume) Modifier else Modifier.focusRequester(launchFocus)), onClick = onStart)
+            }
+        }
+    }
+}
+
+/** RESUME (only with a save state) / START in one row, under a game's line in the list. */
+@Composable
+private fun LaunchPanel(resume: Boolean, launchFocus: FocusRequester, onResume: () -> Unit, onStart: () -> Unit) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
         Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 10.dp, end = 16.dp).widthIn(max = 600.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // The first button is the one that continues: RESUME with a save state, else START.
             if (resume) OptionButton("RESUME", Modifier.weight(1f).focusRequester(launchFocus), onClick = onResume)
             OptionButton("START", Modifier.weight(1f).then(if (resume) Modifier else Modifier.focusRequester(launchFocus)), onClick = onStart)
-            OptionButton("OPTIONS", Modifier.weight(1f), onClick = onOptions)
         }
     }
 }
@@ -599,49 +627,6 @@ internal fun SegmentedRow(label: String, options: List<String>, selected: Int, o
                     .clickable(interactionSource = src, indication = null) { onSelect(i) }
                     .padding(horizontal = 18.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.titleSmall, color = if (on) Color(0xFF14080A) else Color(0xFFE6E6EA), maxLines = 1)
-            }
-        }
-    }
-}
-
-/** A game's OPTIONS: remove from / add to a collection, and which core runs it. A narrow stack of in-game-menu-style buttons. */
-@Composable
-private fun OptionsPanel(
-    vm: MainViewModel, g: GameEntity, collectionId: Long?, cols: List<com.noryan.nebulos.data.CollectionEntity>, members: Map<Long, Set<Long>>,
-    addOpen: Long?, coreOpen: Long?, optFocus: FocusRequester, setAddOpen: (Long?) -> Unit, setCoreOpen: (Long?) -> Unit, close: () -> Unit,
-) {
-    val sys = sysOf(g)
-    val cands = sys?.let { CoreRouter.candidatesFor(it, g.gameId, title = g.title) }.orEmpty()
-    val auto = sys?.let { CoreRouter.autoChoice(it, g.title, gameId = g.gameId) }
-    val chosen = CoreRouter.resolveOverride(g.coreOverride, cands)
-    val autoLabel = "AUTO" + (auto?.displayName?.let { " ($it)" } ?: "")
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
-        Column(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 10.dp).widthIn(max = 296.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (collectionId != null)
-                OptionButton("REMOVE FROM COLLECTION", Modifier.focusRequester(optFocus)) { vm.setMember(collectionId, g.id, false); close() }
-            if (cols.isNotEmpty()) {
-                OptionButton("ADD TO COLLECTION", if (collectionId == null) Modifier.focusRequester(optFocus) else Modifier, selected = addOpen == g.id) { setAddOpen(if (addOpen == g.id) null else g.id) }
-                if (addOpen == g.id) SubMenu {
-                    cols.forEach { c ->
-                        val inIt = g.id in members[c.id].orEmpty()
-                        OptionButton((if (inIt) "[X] " else "[ ] ") + CollectionRules.tabLabel(c.name), selected = inIt, small = true, flat = true) { vm.setMember(c.id, g.id, !inIt) }
-                    }
-                }
-            }
-            // One CORE field. Closed: a single button. Open: the same box grows, with the current choice as its header
-            // and every other core that can run this game listed under it.
-            val current = "CORE: " + (chosen?.displayName ?: autoLabel)
-            if (coreOpen != g.id) {
-                OptionButton(current, if (collectionId == null && cols.isEmpty()) Modifier.focusRequester(optFocus) else Modifier) { setCoreOpen(g.id) }
-            } else ExpandBox(
-                header = { OptionButton(current, selected = true, flat = true) { setCoreOpen(null) } },
-            ) {
-                // Everything except what the header already shows (AUTO resolves to [auto], so it is not listed again).
-                val others = cands.filter { it.id != chosen?.id && (chosen != null || it.id != auto?.id) }
-                if (chosen != null) OptionButton(autoLabel, small = true, flat = true) { vm.setGameCore(g, null); setCoreOpen(null) }
-                others.forEach { c -> OptionButton(c.displayName, small = true, flat = true) { vm.setGameCore(g, c.id); setCoreOpen(null) } }
-                if (chosen == null && others.isEmpty()) Text("NO OTHER CORES FOR THIS SYSTEM", Modifier.padding(8.dp).fillMaxWidth(),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
     }
@@ -1043,6 +1028,9 @@ private fun rememberTilt(): State<androidx.compose.ui.geometry.Offset> {
 /** True in the Depth effect's "unselected" mode: the selected (focused) game shows its normal static card, the others float. */
 private val LocalDepthIdleOnly = androidx.compose.runtime.staticCompositionLocalOf { false }
 
+/** The covers on screen by game id, filled by [CoverTile]: the START / RESUME buttons are placed over the opened one. */
+private val LocalTileCoords = androidx.compose.runtime.staticCompositionLocalOf<HashMap<Long, LayoutCoordinates>?> { null }
+
 /** One cover of the Art grid (a square). Controller focus shows as an orange border; A / tap opens the game's launch sheet. No art: the game's name on the tile. */
 @Composable
 private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit, layers: Pair<ImageBitmap, ImageBitmap>? = null, tilt: State<androidx.compose.ui.geometry.Offset>? = null, focusBorder: Boolean = true, big: Boolean? = null) {
@@ -1050,8 +1038,9 @@ private fun CoverTile(g: GameEntity, art: ImageBitmap?, modifier: Modifier, onFo
     val focused by src.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocused() }
     val shape = RoundedCornerShape(6.dp)
+    val tileCoords = LocalTileCoords.current
     Box(
-        modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Color(0xFF212121))
+        modifier.onGloballyPositioned { tileCoords?.put(g.id, it) }.fillMaxWidth().aspectRatio(1f).clip(shape).background(Color(0xFF212121))
             .border(androidx.compose.foundation.BorderStroke(if (focused && focusBorder) 3.dp else 1.dp, if (focused && focusBorder) Color(0xFFFF6B4A) else Color(0xFF2A2A31)), shape)
             .onPreviewKeyEvent { e -> if (e.key == Key.ButtonA) { if (e.type == KeyEventType.KeyUp) onOpen(); true } else false }
             .clickable(interactionSource = src, indication = null, onClick = onOpen),
