@@ -20,6 +20,7 @@ import prep_jak
 import prep_switch
 import prep_extra
 import identify
+import packages
 
 HERE = Path(__file__).resolve().parent
 BUILDER = HERE / "nebulos_builder.py"
@@ -72,6 +73,10 @@ def known_rows():
     return rows
 
 
+# games the app places by their name (the Timeline's Four Swords spot): listed under the builder's name whatever the file is called
+FIXED_NAMES = {"The Legend of Zelda - Four Swords.gba"}
+
+
 def plan(roms, keys=None):
     """One row per game-like file in the folder, found by what is inside it (identify.py). A file a core runs is `supported`; any other is listed
     greyed out (`how` is "none"). Also links every supported game into the view folder under the name the builder's steps use."""
@@ -87,7 +92,7 @@ def plan(roms, keys=None):
             seen.add(canonical)
             how, key = classify(e["name"], e["core"], canonical)
             shown = Path(e["name"]).stem if e["name"] != canonical else None      # a file the user renamed: the games are listed under the user's name
-            if shown and shown != registry.title_of(canonical):
+            if shown and shown != registry.title_of(canonical) and canonical not in FIXED_NAMES:
                 display[canonical] = shown
             rows.append(dict(key=key, title=display.get(canonical, registry.title_of(canonical)), core=e["core"], how=how, file=canonical, name=e["name"], found=True, supported=True,
                              size=e["size"], mtime=e["mtime"], system=e["system"]))
@@ -243,6 +248,75 @@ def builder(serial, *args, env_extra=None):
     for line in p.stdout:
         out(line.rstrip() if line.startswith("@@") else "  " + line.rstrip())
     return p.wait()
+
+
+def build_game(serial, r, a, roms):
+    """Makes this game's part of its package, unless it is already there. True on success."""
+    if r["core"] in packages.ON_DEVICE or r["core"] in packages.PREBUILT or packages.built(WORK, r):
+        return True
+    steps = packages.build_steps(r, roms, a.keys)
+    if not steps:
+        return True
+    packages.forget(WORK, r)
+    env = {"NEBULOS_LABEL": r["title"], "NEBULOS_STAGE": str(packages.stage(WORK, r))}
+    for step in steps:
+        if builder(serial, *step, env_extra=env):
+            packages.forget(WORK, r)          # never leave a half-made copy of a big game on the Mac
+            return False
+    packages.record(WORK, r)
+    return True
+
+
+def package_rows(allrows, roms):
+    """The found, supported games of every collection, each once."""
+    rows = [r for r in allrows if r["found"] and r["supported"]]
+    out_rows = []
+    for cid, _, _ in packages.COLLECTIONS:
+        out_rows += [r for r in packages.members(cid, rows) if r not in out_rows]
+    return out_rows
+
+
+def cmd_packages(a):
+    """JSON for the app: each collection with its games, what is built, what is on the device."""
+    allrows = plan(a.roms, a.keys)
+    serial = a.serial or ""
+    mine = dict(state().get(serial, {})) if serial else {}
+    if serial:
+        adopt(serial, allrows, mine)          # (not saved here)
+    result = []
+    for cid, name, _ in packages.COLLECTIONS:
+        games = []
+        for r in packages.members(cid, [r for r in allrows if r["found"] and r["supported"]]):
+            st, note = packages.state(WORK, SOURCES, r, str(VIEW))
+            games.append(dict(key=r["key"], title=r["title"], file=r["file"], state=st, note=note,
+                              bytes=packages.size_on_device(WORK, r), onDevice=r["key"] in mine))
+        result.append(dict(id=cid, name=name, games=games))
+    keys_in = {g["key"] for c in result for g in c["games"]}
+    others = [r["title"] for r in known_rows() if r["key"] in mine and r["key"] not in keys_in]
+    print(json.dumps(dict(packages=result, others=sorted(others))))
+
+
+def cmd_build(a):
+    """Builds every game of every collection that is not built yet, biggest first (the Mac has the most room then)."""
+    allrows = plan(a.roms, a.keys)
+    roms = str(VIEW)
+    todo = [r for r in package_rows(allrows, roms) if packages.state(WORK, SOURCES, r, roms)[0] == "build"]
+    todo.sort(key=lambda r: -r["size"])
+    failed = []
+    for n, r in enumerate(todo):
+        out(f"@@progress {n} {len(todo)}")
+        out(f"@@job {r['key']} start")
+        out(f"== building {r['title']} ==")
+        if build_game("", r, a, roms):
+            out(f"@@job {r['key']} done")
+        else:
+            failed.append(r["title"])
+            out(f"@@job {r['key']} failed")
+    out(f"@@progress {len(todo)} {len(todo)}")
+    if failed:
+        out("not built: " + ", ".join(failed))
+        sys.exit(1)
+    out("every package is built")
 
 
 def state():
@@ -418,7 +492,10 @@ def cmd_sync(a):
     allrows = plan(a.roms, a.keys)
     roms = str(VIEW)           # the games' own names, linked to the user's files
     rows = [r for r in allrows if r["found"] and r["supported"]]
-    chosen_all = {r["key"] for r in rows}
+    if a.packages is not None:
+        ids = [i for i in a.packages.split(",") if i]
+        keys_in = [r["key"] for i in ids for r in packages.members(i, rows) if packages.state(WORK, SOURCES, r, roms)[0] != "blocked"]
+        a.only = ",".join(keys_in)          # everything else the device holds is taken off below
     if a.only is not None:
         want = set(a.only.split(","))
         rows = [r for r in rows if r["key"] in want]
@@ -480,33 +557,20 @@ def cmd_sync(a):
         marker.update(r["title"], n)
         out(f"== {r['title']} ==")
         core, k = r["core"], r["key"]
-        keys = ["--keys", a.keys] if a.keys else []
-        if r["how"] == "switch":
-            steps = [["switch-prepare", "--roms", roms, *keys, core], ["switch-push", core], ["switch-clean", core]]
-        elif r["how"] == "mp4":
-            steps = [["mp4-prepare", "--roms", roms, *keys], ["mp4-push"], ["switch-clean", "mp4"]]
-        elif r["how"] == "extra":
-            steps = [["extra-prepare", "--roms", roms, core], ["extra-push", core], ["extra-clean", core]]
-        else:
-            steps = [["jak-prepare", "--roms", roms, "--apk", a.apk, k], ["jak-push", k], ["jak-clean", k]]
-            if not jak_support:            # the support files (not in the APK) go over once for all three games
-                steps += [["extra-prepare", "--roms", roms, "jak"], ["extra-push", "jak"], ["extra-clean", "jak"]]
-                jak_support.append(1)
-        bad = False
-        for s in steps:
-            if builder(serial, *s, env_extra={"NEBULOS_LABEL": r["title"]}):
-                bad = True
-                break
-        if bad:
-            failed.append(r["title"])
-            out(f"@@job {k} failed")
-            if r["how"] == "extra":
-                builder(serial, "extra-clean", core)
-            elif steps[0][0] != "jak-prepare":
-                builder(serial, "switch-clean", core)       # never leave a half-made copy of a big game on the Mac
-        else:
+        ok = build_game(serial, r, a, roms)
+        env = {"NEBULOS_LABEL": r["title"], "NEBULOS_STAGE": str(packages.stage(WORK, r))}
+        if ok:
+            push = {"switch": ["switch-push", core], "mp4": ["mp4-push"], "extra": ["extra-push", core], "jak": ["jak-push", k]}[r["how"]]
+            ok = not builder(serial, *push, env_extra=env)
+        if ok and r["how"] == "jak" and not jak_support:
+            ok = not any([builder(serial, *s, env_extra=env) for s in (["extra-prepare", "--roms", roms, "jak"], ["extra-push", "jak"], ["extra-clean", "jak"])])
+            jak_support.append(1)
+        if ok:
             mark(r)
             out(f"@@job {k} done")
+        else:
+            failed.append(r["title"])
+            out(f"@@job {k} failed")
     if rom_rows:
         for r in rom_rows:
             n += 1
@@ -515,26 +579,24 @@ def cmd_sync(a):
                 continue
             out(f"@@job {r['key']} start")
             marker.update(r["title"], n)
-            out(f"== {r['title']}: copying its game file ==")
-            row_bad = bool(builder(serial, "romcopy", "--roms", roms, "--file", r["file"], r["core"]))
+            out(f"== {r['title']} ==")
+            row_bad = not build_game(serial, r, a, roms)
+            row_bad = row_bad or bool(builder(serial, "romcopy", "--roms", roms, "--file", r["file"], r["core"]))
             lk = prep_extra.lib_key(r["core"], r["file"])
             if lk in prep_extra.LIBRARIES and not row_bad:
-                out(f"== {r['title']}: its game library, built from your copy ==")
-                for step in (["extra-prepare", "--roms", roms, lk], ["extra-push", lk]):
-                    if builder(serial, *step, env_extra={"NEBULOS_LABEL": r["title"]}):
-                        row_bad = True
-                        break
-                builder(serial, "extra-clean", lk)
+                env = {"NEBULOS_LABEL": r["title"], "NEBULOS_STAGE": str(packages.stage(WORK, r))}
+                row_bad = bool(builder(serial, "extra-push", lk, env_extra=env))
             if row_bad:
                 failed.append(r["title"])
                 out(f"@@job {r['key']} failed")
             else:
                 mark(r)
                 out(f"@@job {r['key']} done")
-        if any(r["core"] in GAMECODE for r in rom_rows):
-            out("== the two 3DS games: libraries built on this Mac ==")
-            if builder(serial, "gamecode-push"):
-                out("  (not copied: build the two libraries first; see the README)")
+        native = [r["core"] for r in rom_rows if r["core"] in GAMECODE and r["key"] not in already]
+        if native:
+            out("== 3DS games: libraries built on this Mac ==")
+            if builder(serial, "gamecode-push", *native):
+                failed.append("3DS game libraries")
     if a.only is not None:
         # sync: a game the device has but the choice no longer holds goes off the device (its saves stay)
         keep = {r["key"] for r in selected}
@@ -599,9 +661,11 @@ def main():
     s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_scan)
     s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("list"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_list)
+    s = sub.add_parser("packages"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_packages)
+    s = sub.add_parser("build"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.set_defaults(f=cmd_build)
     s = sub.add_parser("sync")
     s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--apk", required=True); s.add_argument("--serial")
-    s.add_argument("--boxart", help="folder with the small box art to copy to the device"); s.add_argument("--force", action="store_true"); s.add_argument("--redo", help="comma-separated keys to copy again"); s.add_argument("--only"); s.set_defaults(f=cmd_sync)
+    s.add_argument("--boxart", help="folder with the small box art to copy to the device"); s.add_argument("--packages", help="comma-separated collection ids: the device gets exactly these"); s.add_argument("--force", action="store_true"); s.add_argument("--redo", help="comma-separated keys to copy again"); s.add_argument("--only"); s.set_defaults(f=cmd_sync)
     for sp in sub.choices.values():
         sp.add_argument("--storage", choices=["auto", "card", "internal"], default="auto")
     a = p.parse_args()

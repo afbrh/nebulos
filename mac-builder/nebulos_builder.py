@@ -32,7 +32,7 @@ import prep_extra
 HERE = Path(__file__).resolve().parent
 SOURCES = Path(os.environ.get("NEBULOS_SOURCES", HERE.parent.parent))
 WORK = Path(os.environ.get("NEBULOS_BUILDER_WORK", SOURCES / "nebulos-mac-builder-work"))
-STAGE, TOOLS, TMP = WORK / "stage", WORK / "tools", WORK / "tmp"
+STAGE, TOOLS, TMP = Path(os.environ.get("NEBULOS_STAGE") or WORK / "stage"), WORK / "tools", WORK / "tmp"   # (a package keeps its own stage)
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
 ADB = str(SDK / "platform-tools/adb")
 PACKAGE = "com.noryan.nebulos.trial"
@@ -492,6 +492,8 @@ def cmd_mp4_prepare(a):
 def rom_for(core, roms):
     if core in prep_extra.GB_KEYS:
         return Path(roms) / prep_extra.GB_KEYS[core]
+    if core in prep_extra.ORACLES_KEYS:
+        return Path(roms) / prep_extra.ORACLES_KEYS[core]
     for name, (_, c, _kind) in registry.GAMES.items():
         if c == core and (Path(roms) / name).is_file():
             return Path(roms) / name
@@ -602,6 +604,10 @@ def cmd_extra_push(a):
     internal, card = folders(a.serial)
     vol = card.split("/Android/")[0] if card else None
     for core in a.cores:
+        if core == "wwhd":          # the private copy of the .wua that the on-device build needed: the unpacked game replaces it
+            for name, (_, c, _kind) in registry.GAMES.items():
+                if c == core:
+                    shell(a.serial, f"rm -f '{hidden_dir(internal, card)}/{name}'", check=False)
         for kind, rel in prep_extra.TARGETS[core]:
             if getattr(a, "libs", False) and not rel.startswith("staged/"):
                 continue                      # --libs: only the game library, not the data
@@ -719,6 +725,8 @@ def cmd_gamecode_push(a):
     """A Link Between Worlds and Samus Returns run libraries built on the Mac from the user's own game (their own build scripts)."""
     no_game_running(a.serial)
     for name, script in (("albw", SOURCES / "albw-src/nebulos/push.sh"), ("msr", SOURCES / "msr-src/nebulos/push.sh")):
+        if a.cores and name not in a.cores:
+            continue
         if not script.is_file():
             die(f"{script} is not there: build the {name} library first")
         run(["sh", script, a.serial or ""], stdout=subprocess.DEVNULL)
@@ -798,7 +806,7 @@ def main():
     s = sub.add_parser("extra-prepare"); s.add_argument("--roms", required=True); s.add_argument("cores", nargs="+"); s.set_defaults(f=cmd_extra_prepare)
     for n, f in (("extra-push", cmd_extra_push), ("extra-clean", cmd_extra_clean)):
         s = sub.add_parser(n); s.add_argument("cores", nargs="+"); s.add_argument("--libs", action="store_true", help="only the game library (staged/...), not the data"); s.set_defaults(f=f)
-    s = sub.add_parser("gamecode-push"); s.set_defaults(f=cmd_gamecode_push)
+    s = sub.add_parser("gamecode-push"); s.add_argument("cores", nargs="*"); s.set_defaults(f=cmd_gamecode_push)
     s = sub.add_parser("mp4-prepare"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.set_defaults(f=cmd_mp4_prepare)
     s = sub.add_parser("mp4-push"); s.set_defaults(f=cmd_mp4_push)
     p.add_argument("--package", default="com.noryan.nebulos.trial")

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.util.Log
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.recomp.RecompSaveData
 import org.oracles.GameBuilder
@@ -16,6 +17,8 @@ import java.io.File
 object OraclesFiles {
     private const val TAG = "OraclesFiles"
     private const val SRAM_SIZE = 8192L
+    /** What the engine expects of a game library. Raise it when the engine's calls into the game change: the Mac builder then builds it again. */
+    private const val ENGINE_ID = "1"
 
     class Game(val id: String, val rom: File, val data: File, val saves: File, val module: File)
     class Failure(message: String) : Exception(message)
@@ -34,14 +37,19 @@ object OraclesFiles {
         val saves = RecompSaveData.link(ctx, "oracles", data, sub = "saves", linkName = "saves")
             ?: File(data, "saves").also { it.mkdirs(); Log.w(TAG, "saves link failed: saves stay in ${it.path}") }
         importEmulatorSave(ctx, romFile, File(saves, "$id/sram.sav"))
-        val module = File(data, "$id/libgame.so")
-        val stamp = File(data, "$id/built-for.txt")
-        val want = "${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}:${romFile.length()}:${romFile.lastModified()}:${romFile.path}"
-        if (!module.isFile || stamp.takeIf { it.isFile }?.readText() != want) {
-            building()
-            stamp.delete()
-            build(ctx, id, romFile, module)
-            stamp.writeText(want)
+        // the Accreator builds the game on the Mac and puts it down ready; without one the device builds it itself
+        var module = File(data, "$id/libgame.so")
+        if (StagedGameLibrary.check(ctx, "oracles-$id", "game", ENGINE_ID, "This game") == null) {
+            module = StagedGameLibrary.file(ctx, "oracles-$id", "game")
+        } else {
+            val stamp = File(data, "$id/built-for.txt")
+            val want = "${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}:${romFile.length()}:${romFile.lastModified()}:${romFile.path}"
+            if (!module.isFile || stamp.takeIf { it.isFile }?.readText() != want) {
+                building()
+                stamp.delete()
+                build(ctx, id, romFile, module)
+                stamp.writeText(want)
+            }
         }
         return Game(id, romFile, data, saves, module)
     }

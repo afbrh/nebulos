@@ -19,6 +19,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.NebulosCoreHost
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
@@ -73,7 +74,12 @@ class WwhdActivity : Activity(), SurfaceHolder.Callback, Native.Host {
     private fun boot(romPath: String) {
         try {
             prepareProcessEnvironment()
-            java.lang.System.loadLibrary("wwhd")
+            // the Accreator's library, with the game already translated on the Mac, when there is one; else the app's own, which translates on the device
+            if (StagedGameLibrary.check(this, "wwhd", "wwhd", ENGINE_ID, "Wind Waker HD") == null) {
+                java.lang.System.load(StagedGameLibrary.file(this, "wwhd", "wwhd").absolutePath)
+            } else {
+                java.lang.System.loadLibrary("wwhd")
+            }
             Native.host = this
 
             // The keep-alive foreground service is only for the minutes-long first launch; an already prepared game skips it.
@@ -255,5 +261,9 @@ class WwhdActivity : Activity(), SurfaceHolder.Callback, Native.Host {
         }
     }
 
-    private companion object { const val TAG = "WwhdActivity" }
+    private companion object {
+        const val TAG = "WwhdActivity"
+        /** What the app expects of a library built on the Mac. Raise it when Native.java changes: the Mac builder then builds it again. */
+        const val ENGINE_ID = "1"
+    }
 }

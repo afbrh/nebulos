@@ -3,6 +3,7 @@ package com.noryan.nebulos.core.zelda2
 import android.content.Context
 import android.content.res.AssetManager
 import android.util.Log
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.recomp.RecompSaveData
 import java.io.File
 
@@ -11,6 +12,8 @@ import java.io.File
  * `_Nebulos/zelda2-core/saves/zelda2.sav` (linked as `saves`).
  */
 object Zelda2Files {
+    /** What the engine expects of a game library. Raise it when the engine's calls into the game change: the Mac builder then builds it again. */
+    private const val ENGINE_ID = "1"
     private const val TAG = "Zelda2Files"
     const val INI = "config.ini"
     const val SAVE_NAME = "zelda2.sav"
@@ -31,14 +34,19 @@ object Zelda2Files {
         val data = dataDir(ctx)
         val saves = RecompSaveData.link(ctx, "zelda2", data, sub = "saves", linkName = "saves")
             ?: File(data, "saves").also { it.mkdirs(); Log.w(TAG, "saves link failed: saves stay in ${it.path}") }
-        val module = File(data, "libgame.so")
-        val stamp = File(data, "built-for.txt")
-        val want = "${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}:${romFile.length()}:${romFile.lastModified()}:${romFile.path}"
-        if (!module.isFile || stamp.takeIf { it.isFile }?.readText() != want) {
-            building()
-            stamp.delete()
-            build(ctx, romFile, data, module)
-            stamp.writeText(want)
+        // the Accreator builds the game on the Mac and puts it down ready; without one the device builds it itself
+        var module = File(data, "libgame.so")
+        if (StagedGameLibrary.check(ctx, "zelda2", "game", ENGINE_ID, "Zelda II") == null) {
+            module = StagedGameLibrary.file(ctx, "zelda2", "game")
+        } else {
+            val stamp = File(data, "built-for.txt")
+            val want = "${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}:${romFile.length()}:${romFile.lastModified()}:${romFile.path}"
+            if (!module.isFile || stamp.takeIf { it.isFile }?.readText() != want) {
+                building()
+                stamp.delete()
+                build(ctx, romFile, data, module)
+                stamp.writeText(want)
+            }
         }
         return Game(romFile, data, File(saves, SAVE_NAME), module)
     }

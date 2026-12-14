@@ -28,6 +28,13 @@ TARGETS = {
     "metroid1": [("internal", "staged/metroid1")],
     "smb1": [("internal", "staged/smb1")],
     "mzm": [("internal", "staged/mzm")],
+    "tmc": [("internal", "staged/tmc")],
+    "zelda2": [("internal", "staged/zelda2")],
+    "ph": [("internal", "staged/ph")],
+    "st": [("internal", "staged/st")],
+    "wwhd": [("internal", "wwhd/game"), ("internal", "staged/wwhd")],
+    "oracles-ages": [("internal", "staged/oracles-ages")],
+    "oracles-seasons": [("internal", "staged/oracles-seasons")],
     "fsw": [("internal", "staged/fsw")],
     "mfusion": [("internal", "staged/mfusion")],
     "echoes": [("internal", "staged/echoes")],
@@ -60,18 +67,23 @@ for _k in GB_KEYS:
     TARGETS[_k] = [("internal", f"staged/{_k}")]
 
 
+ORACLES_KEYS = {"oracles-ages": "The Legend of Zelda - Oracle of Ages.gbc", "oracles-seasons": "The Legend of Zelda - Oracle of Seasons.gbc"}
+
+
 def lib_key(core, file_name):
     """The key a game's library is prepared under: the core's own id, or gb-<slug> for the one-library-per-game Game Boy core."""
+    if core == "oracles":
+        return next((k for k, v in ORACLES_KEYS.items() if v == file_name), core)
     return f"gb-{GB_GAMES[file_name]}" if core == "gb" and file_name in GB_GAMES else core
 # cores whose decompiled-code library is built by Gradle inside the app build (nebulos/app excludes it from the APK; see app/build.gradle.kts)
 GRADLE_LIBS = {"zelda3": "libzelda3_main.so", "smw": "libsmw_main.so", "supermetroid": "libsupermetroid_main.so", "sunshine": "libsms.so",
                "shipwright": "libsoh.so", "twoship": "lib2ship.so"}
 # the game-library cores: their game file still goes to the device as a private copy (romcopy); the library is built and copied in addition
-LIBRARIES = set(GB_KEYS) | {"smb3", "zelda1", "metroid1", "smb1", "mzm", "mfusion", "fsw", "emerald", "ruby", "firered", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
+LIBRARIES = set(GB_KEYS) | {"smb3", "zelda1", "metroid1", "smb1", "mzm", "mfusion", "fsw", "emerald", "ruby", "firered", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine", "tmc", "zelda2", "oracles-ages", "oracles-seasons", "ph", "st"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
 # every core with a staged library (its engine id is tracked per device: a new app build means building the library again)
-LIB_CORES = LIBRARIES | set(GRADLE_LIBS) | {"sm64", "jak", "tphd", "smg2", "longshot", "galaxy", "gow"}
+LIB_CORES = LIBRARIES | set(GRADLE_LIBS) | {"wwhd", "sm64", "jak", "tphd", "smg2", "longshot", "galaxy", "gow"}
 # free space the Mac needs while preparing (GB); 30 when not listed
-NEEDS_GB = {"gow": 24, "smb3": 2, "emerald": 8, "ruby": 8, "firered": 8, "sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "zelda1": 2, "metroid1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "fsw": 4, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
+NEEDS_GB = {"gow": 24, "smb3": 2, "emerald": 8, "ruby": 8, "firered": 8, "sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "zelda1": 2, "metroid1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "tmc": 3, "zelda2": 2, "oracles-ages": 2, "oracles-seasons": 2, "ph": 3, "st": 3, "wwhd": 6, "fsw": 4, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
 for _k in GB_KEYS:
     NEEDS_GB.setdefault(_k, 2)
 # Where a card target goes on a device with no card (or when the user keeps game data on internal storage): the folder each core looks in when the game's
@@ -89,6 +101,8 @@ def engine_id(core):
     import re
     if core in GB_KEYS:
         core = "gb"
+    elif core.startswith("oracles-"):
+        core = "oracles"
     for kt in sorted((Path(__file__).resolve().parent.parent / f"core-{core}/src").rglob("*.kt")):
         m = re.search(r'(?:ENGINE_ID|engineId)\s*=\s*"([^"]+)"', kt.read_text())
         if m:
@@ -126,7 +140,12 @@ def prepare(core, rom, ctx, log):
     t0 = time.time()
     for kind, rel in TARGETS[core]:
         rmtree_all(Path(ctx["stage"]) / kind / rel)
-    fn = (lambda r, c, l: _gb_library(core, r, c, l)) if core in GB_KEYS else globals().get(f"_prepare_{core}")
+    if core in GB_KEYS:
+        fn = lambda r, c, l: _gb_library(core, r, c, l)
+    elif core in ORACLES_KEYS:
+        fn = lambda r, c, l: _prepare_oracles(core, r, c, l)
+    else:
+        fn = globals().get(f"_prepare_{core}")
     info = fn(rom, ctx, log) if fn else dict(files=0, bytes=0)
     if core in GRADLE_LIBS:
         lib = _stage_gradle_lib(core, GRADLE_LIBS[core], ctx, log)
@@ -972,6 +991,236 @@ def _gba3_library(core, rom, ctx, log, src_name, variant, config_files, lib_name
     return info
 
 
+def _prepare_tmc(rom, ctx, log):
+    """The Minish Cap: what the device does on the first launch (core-tmc: gba_recompile --plain-c, then TinyCC), done here with the NDK. The library
+    holds code made from the player's ROM. core-tmc takes it from staged/tmc and builds on the device only when there is none."""
+    src = _sources() / "minish-src"
+    engine = src / "gbarecomp"
+    toml = src / "nebulos/deps/tomlplusplus"
+    for need in (engine / "CMakeLists.txt", src / "symbols/minishcap.toml", toml / "toml.hpp"):
+        if not need.exists():
+            raise SystemExit(f"error: {need} is not there")
+    cm, ninja, ndk = _cmake_tools()
+    llvm = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin"
+    tool = _host_recompiler("tmc", engine, toml, ctx, log)
+    work = Path(ctx["tmp"]) / "tmc-build"
+    rmtree_all(work)
+    gen = work / "gen"
+    gen.mkdir(parents=True)
+    log("  tmc: translating the game to C ...")
+    _sh([tool, "--rom", rom, "--config", src / "symbols/minishcap.toml", "--config", src / "symbols/minishcap_reviewed.toml", "--plain-c", "--out", gen],
+        work / "translate.log", "translating the game")
+    return _plain_c_library("tmc", gen, work, llvm, "libminish_main.so",
+                            [src / "src/ondevice/include", engine / "src/armv4t", engine / "external/arm-recomp-core/profiles/armv4t_gba"],
+                            ["-DGBARECOMP_PLAIN_TAIL_ARGS=1"], ctx, log)
+
+
+WWHD_TITLE = "0005000010143500"
+
+
+def _prepare_wwhd(rom, ctx, log):
+    """The Wind Waker HD: the unpacked game, and the project's own "recompiled on a computer" library (WWHD_DEVICE_RECOMP off) with the game's code
+    translated here. The source (../wwhd-mac-src, MPL-2.0, with the Nebulos changes) is from the private backup of the tree the app's library was built
+    from. Kept apart from ../wwhd-src so that the app build goes on using its ready-made device library."""
+    src = _sources() / "wwhd-mac-src"
+    deps = _sources() / "smg-nebula-deps"
+    paths = dict(GLSLANG=deps / "glslang-src", VMA=deps / "VulkanMemoryAllocator-v3.4.0", VOLK=deps / "volk-vulkan-sdk-1.4.350.1",
+                 ADRENOTOOLS=deps / "libadrenotools-8fae8ce")
+    tool = Path(ctx["work"]) / "tools/wwhd-extract"
+    for need in (src / "tools/recomp/recomp.py", tool, *paths.values()):
+        if not need.exists():
+            raise SystemExit(f"error: {need} is not there")
+    game = Path(ctx["stage"]) / "internal/wwhd/game"
+    game.parent.mkdir(parents=True, exist_ok=True)
+    part = game.parent / "game.part"
+    log("  wwhd: unpacking the archive ...")
+    r = subprocess.run([str(tool), "--title", WWHD_TITLE, "extract", str(rom), str(part)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if r.returncode or not (part / "code/cking.rpx").is_file():
+        shutil.rmtree(game.parent, ignore_errors=True)
+        raise SystemExit("error: the archive holds no Wind Waker HD program (USA) " + r.stderr.strip()[-200:])
+    part.rename(game)
+    files, size = _count(game)
+    cm, ninja, ndk = _cmake_tools("27")
+    work = Path(ctx["work"]) / "cache/wwhd-android"          # kept between runs: the build tree makes the next build quick
+    gen = work / "gen"
+    rmtree_all(gen)
+    work.mkdir(parents=True, exist_ok=True)
+    log("  wwhd: translating the game's code ...")
+    _sh([sys.executable, "tools/recomp/recomp.py", game / "code/cking.rpx", gen], work / "recomp.log", "the recompiler", cwd=src)
+    log("  wwhd: compiling for the device (several minutes the first time) ...")
+    _sh([cm, "-S", src, "-B", work / "build", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
+         f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}", "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-30",
+         "-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON", "-DCMAKE_BUILD_TYPE=Release", "-DWWHD_DEVICE_RECOMP=OFF", f"-DGEN_DIR={gen}",
+         f"-DWWHD_LLVM_DIR={work / 'no-llvm'}", *[f"-DFETCHCONTENT_SOURCE_DIR_{k}={v}" for k, v in paths.items()], "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+         "-DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew;/usr/local", "-DPKG_CONFIG_EXECUTABLE=/usr/bin/false"], work / "configure.log", "configuring the device build")
+    _sh([cm, "--build", work / "build", "--target", "wwhd", "--parallel", str(min(8, os.cpu_count() or 4))], work / "build.log", "compiling the game")
+    found = sorted((work / "build").rglob("libwwhd.so"))
+    if not found:
+        raise SystemExit("error: the library was not made")
+    lib = work / "libwwhd.so"
+    shutil.copy2(found[0], lib)
+    subprocess.run([str(ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"), "--strip-unneeded", str(lib)], check=False)
+    info = stage_library("wwhd", lib, ctx["stage"])
+    lib.unlink()
+    rmtree_all(gen)
+    return dict(files=files + 2, bytes=size + info["bytes"])
+
+
+def _prepare_ph(rom, ctx, log):
+    known = {"4c8f52dd719918bbcd46e73a8bae8628139c1b85": "azee", "7e0d26d143992f1eee182b24f1abb9e7f038eacf": "azee",
+             "8915d99da2dd99bd2c05bc7a79fd2660a5e8ce5e": "azee", "02be55db55cf254bd064d2b3eb368b92a5b4156d": "azep",
+             "8e3bbda6056c47f06fecf1a06d9f144a19283d88": "azep"}
+    return _ds_library("ph", "ph-src", "ph_game", known, rom, ctx, log)
+
+
+def _prepare_st(rom, ctx, log):
+    known = {"1f0921b5e99db9d92d24710f1b004e4f3c997b73": "bkie", "6a63d88702c34da626e273dfca4931d52ac4551b": "bkie",
+             "6896c1db2b3a725cb991f711a875fc2228b7620e": "bkie", "9e99cc803a14ce038eb908db585431f8254f09ee": "bkip",
+             "dcb221a89acb894503a461c2c7d4cfdad9a06b68": "bkip1", "b9096f46e9163750a9e3f6c2fc0758e6094b6135": "bkip1",
+             "b0288a880498c12508e53f4373085eb88955e14b": "bkip1", "4efbff9a263fe622f3f7e7cfb7bea8046b86e57d": "bkip1",
+             "52d7f22255d5d86fc40d3a43c7de969e0365ff7d": "bkip1"}
+    return _ds_library("st", "st-src", "st_game", known, rom, ctx, log)
+
+
+def _ds_library(core, src_name, lib_name, known, rom, ctx, log):
+    """Phantom Hourglass and Spirit Tracks: what their cores do on the device (ntr-recomp writes the ARM9 code as C, TinyCC compiles it), done here
+    with the NDK. [known] is the core's own list of dumps (PhRom / StRom), SHA-1 -> the recompiler's config for that release."""
+    src = _sources() / src_name
+    for need in (src / "recompiler/CMakeLists.txt", src / "frontend/config", src / "runtime/include"):
+        if not need.exists():
+            raise SystemExit(f"error: {need} is not there")
+    cm, ninja, ndk = _cmake_tools()
+    llvm = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin"
+    work = Path(ctx["tmp"]) / f"{core}-build"
+    rmtree_all(work)
+    gen = work / "gen"
+    gen.mkdir(parents=True)
+    # the same ROM the device recompiles: a dump with data in the unused header area is cleared in a copy
+    data = bytearray(Path(rom).read_bytes())
+    config = known.get(hashlib.sha1(data).hexdigest())
+    if not config:
+        data[0x200:0x4000] = bytes(0x3E00)
+        config = known.get(hashlib.sha1(data).hexdigest())
+    if not config:
+        raise SystemExit("error: this is not a dump the port supports")
+    (work / "game.nds").write_bytes(data)
+    log(f"  {core}: building the recompiler ...")
+    _sh([cm, "-S", src, "-B", work / "host", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release", "-DFFCC_BUILD_GAME=OFF",
+         "-DFFCC_BUILD_TESTS=OFF"], work / "host-configure.log", "configuring the recompiler")
+    _sh([cm, "--build", work / "host", "--target", "ntr-recomp"], work / "host-build.log", "building the recompiler")
+    tool = next((p for p in (work / "host").rglob("ntr-recomp") if p.is_file()), None)
+    if not tool:
+        raise SystemExit("error: the recompiler was not made")
+    log(f"  {core}: translating the game to C ...")
+    _sh([tool, "--rom", work / "game.nds", "--config", src / f"frontend/config/{config}", "--out", gen], work / "translate.log", "translating the game")
+    return _plain_c_library(core, gen, work, llvm, None, [src / "runtime/include"], ["-DNTR_GAME_MODULE=1"], ctx, log, lib_name=lib_name)
+
+
+def _prepare_zelda2(rom, ctx, log):
+    """Zelda II: what core-zelda2 does on the device (NESRecomp writes the ROM's 6502 code as C, TinyCC compiles it), done here with the NDK."""
+    src = _sources() / "zelda2-src"
+    rc = src / "nesrecomp/recompiler"
+    for need in (rc / "CMakeLists.txt", src / "config/game.toml", src / "config/cyc_seeds.txt", src / "nebulos/program_table.c"):
+        if not need.exists():
+            raise SystemExit(f"error: {need} is not there")
+    cm, ninja, ndk = _cmake_tools()
+    llvm = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin"
+    work = Path(ctx["tmp"]) / "zelda2-build"
+    rmtree_all(work)
+    work.mkdir(parents=True)
+    log("  zelda2: building the recompiler ...")
+    _sh([cm, "-S", rc, "-B", work / "host", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release"], work / "host-configure.log", "configuring the recompiler")
+    _sh([cm, "--build", work / "host"], work / "host-build.log", "building the recompiler")
+    tool = next((p for p in (work / "host").rglob("NESRecomp") if p.is_file()), None)
+    if not tool:
+        raise SystemExit("error: the recompiler was not made")
+    gen = work / "generated"          # the recompiler writes generated/ under the folder it runs in
+    log("  zelda2: translating the game to C ...")
+    _sh([tool, rom, "--game", src / "config/game.toml", "--cycle-accurate", "--output-prefix", "game", "--cycle-seed-file", src / "config/cyc_seeds.txt"],
+        work / "translate.log", "translating the game", cwd=work)
+    shutil.copy2(src / "nebulos/program_table.c", gen / "program_table.c")
+    on = ["NESRECOMP_NATIVE_INTERVALS", "NESRECOMP_NATIVE_WAIT_LOOPS", "NESRECOMP_PPU_HLE", "NESRECOMP_NATIVE_PRG_GUARDS", "NESRECOMP_ISOLATED_NATIVE"]
+    return _plain_c_library("zelda2", gen, work, llvm, "libzelda2_main.so", [src / "nesrecomp/runner/cyc"],
+                            [*[f"-D{d}=1" for d in on], "-DNESRECOMP_HEADROOM_COUNTERS=0"], ctx, log)
+
+
+def _prepare_oracles(key, rom, ctx, log):
+    """Oracle of Ages / Seasons: what core-oracles does on the device (its translator writes one C file, TinyCC compiles it), done here with the NDK."""
+    src = _sources() / "oracles-src/src"
+    game = key.split("-", 1)[1]                      # oracles-ages -> ages
+    plan = src / f"ondevice/plan/{game}.plan"
+    main_cpp = src.parent / "tools/ondevice_check/translate_main.cpp"
+    for need in (plan, main_cpp, src / "ondevice/translate.cpp", src / "assets/codemap.c"):
+        if not need.exists():
+            raise SystemExit(f"error: {need} is not there")
+    _, _, ndk = _cmake_tools()
+    llvm = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin"
+    work = Path(ctx["tmp"]) / f"{key}-build"
+    rmtree_all(work)
+    gen = work / "gen"
+    gen.mkdir(parents=True)
+    log(f"  {key}: building the translator ...")
+    _sh(["clang", "-O2", "-w", f"-I{src}", "-c", src / "assets/codemap.c", "-o", work / "codemap.o"], work / "codemap.log", "building the translator")
+    _sh(["clang++", "-std=c++17", "-O2", f"-I{src}", main_cpp, src / "ondevice/translate.cpp", work / "codemap.o", "-o", work / "translate"],
+        work / "translator.log", "building the translator")
+    _sh([work / "translate", rom, plan, gen / "game.c"], work / "translate.log", "translating the game")
+    return _plain_c_library(key, gen, work, llvm, "liboracles_main.so", [src], [], ctx, log)
+
+
+def _host_recompiler(core, engine, toml, ctx, log):
+    """gba_recompile built for the Mac, kept between runs (it only changes with the engine)."""
+    cm, ninja, _ = _cmake_tools()
+    host = Path(ctx["work"]) / "cache" / f"{core}-recompiler"
+    tool, stamp = host / "gba_recompile", host / "engine-stamp"
+    mark = str(int((engine / "tools/gba_recompile/main.cpp").stat().st_mtime))
+    if not tool.is_file() or not stamp.is_file() or stamp.read_text() != mark:
+        rmtree_all(host)
+        host.mkdir(parents=True)
+        log(f"  {core}: building the recompiler ...")
+        _sh([cm, "-S", engine, "-B", host / "b", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release", "-DGBARECOMP_BUILD_PROFILE=release",
+             "-DGBARECOMP_EXECUTION_PROFILE=hle", "-DGBARECOMP_BUILD_ORACLE=OFF", f"-DGBARECOMP_TOMLPP_INCLUDE_DIR={toml}"], host / "configure.log", "configuring the recompiler")
+        _sh([cm, "--build", host / "b", "--target", "gba_recompile"], host / "build.log", "building the recompiler")
+        shutil.copy2(host / "b/gba_recompile", tool)
+        stamp.write_text(mark)
+    return tool
+
+
+def _plain_c_library(core, gen, work, llvm, engine_soname, includes, defines, ctx, log, lib_name="game"):
+    """The C files an on-device translator writes, compiled and linked for the device with the NDK against a stand-in named like the engine's library."""
+    from concurrent.futures import ThreadPoolExecutor
+    cfiles = sorted(gen.glob("*.c"))
+    if not cfiles:
+        raise SystemExit("error: nothing was made from the ROM")
+    cc = str(llvm / "aarch64-linux-android30-clang")
+    flags = ["-O1", "-fPIC", "-w", *defines, *[f"-I{i}" for i in includes], f"-I{gen}"]
+    log(f"  {core}: compiling {len(cfiles)} files for the device (a few minutes) ...")
+
+    def compile_one(c):
+        o = c.with_suffix(".o")
+        r = subprocess.run([cc, *flags, "-c", str(c), "-o", str(o)], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"error: compiling {c.name} failed:\n{r.stderr[-700:]}")
+        return o
+
+    with ThreadPoolExecutor(max_workers=max(2, (os.cpu_count() or 4) - 1)) as pool:
+        objs = list(pool.map(compile_one, cfiles))
+    needs = []
+    if engine_soname:
+        stub = work / "stub"
+        stub.mkdir()
+        (stub / "s.c").write_text("int nebulos_stub;\n")
+        _sh([cc, "-shared", "-fPIC", f"-Wl,-soname,{engine_soname}", "-o", stub / engine_soname, stub / "s.c"], work / "stub.log", "making the stand-in")
+        needs.append(stub / engine_soname)
+    out = work / f"lib{lib_name}.so"
+    log(f"  {core}: linking ...")
+    _sh([cc, "-shared", "-fuse-ld=lld", "-Wl,-z,max-page-size=16384", "-Wl,--no-as-needed", "-o", out, *objs, *needs, "-llog", "-ldl", "-lm"],
+        work / "link.log", "linking the game")
+    subprocess.run([str(llvm / "llvm-strip"), "--strip-unneeded", str(out)], check=False)
+    info = stage_library(core, out, ctx["stage"])
+    rmtree_all(work)
+    return info
+
+
 def _prepare_emerald(rom, ctx, log):
     """Pokemon Emerald (USA)."""
     return _gba3_library("emerald", rom, ctx, log, "emerald-src", "emerald", ["symbols/BPEE_symbols.toml", "symbols/BPEE_reviewed_seeds.toml"])
@@ -1068,6 +1317,29 @@ def _prepare_mzm(rom, ctx, log):
     return _gba_library("mzm", log, ctx, "mzm-src", "MZM")
 
 
+def _apply_patches(repo, patches, tmp):
+    """Puts a patch series on a tree once. A later patch may rewrite lines of an earlier one, so "is it in?" is asked of the whole series: the files a
+    scratch index gets from HEAD plus every patch are compared with the files on disk."""
+    tmp.mkdir(parents=True, exist_ok=True)
+    index = tmp / "patch-check.index"
+    index.unlink(missing_ok=True)
+    env = dict(os.environ, GIT_INDEX_FILE=str(index))
+    git = lambda *args, **kw: subprocess.run(["git", "-C", str(repo), *map(str, args)], capture_output=True, text=True, **kw)
+    git("read-tree", "HEAD", env=env)
+    whole = all(git("apply", "--cached", patch, env=env).returncode == 0 for patch in patches)
+    files = [l.split()[-1] for patch in patches for l in git("apply", "--numstat", patch).stdout.splitlines() if l.strip()]
+    same = whole and git("diff", "--quiet", "--", *sorted(set(files)), env=env).returncode == 0
+    index.unlink(missing_ok=True)
+    if same:
+        return
+    for patch in patches:
+        if git("apply", "--reverse", "--check", patch).returncode == 0:
+            continue
+        r = git("apply", patch)
+        if r.returncode:
+            raise SystemExit(f"error: engine patch {patch.name} does not apply:\n{r.stderr[-500:]}")
+
+
 def _prepare_fsw(rom, ctx, log):
     """Four Swords (GBA, US): Pedestal (../pedestal-src) recompiles the player's own ROM into C++ (gba_recompile), which is built for the device with the
     Nebulos host (pedestal-src/nebulos). The library holds code made from the ROM, so it is only ever built here and copied to the device."""
@@ -1089,12 +1361,7 @@ def _prepare_fsw(rom, ctx, log):
         _sh([cm, "-S", src / "gbarecomp", "-B", src / "gbarecomp/build", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release"], work / "tool-configure.log", "configuring the recompiler")
         _sh([cm, "--build", src / "gbarecomp/build", "--target", "gba_recompile"], work / "tool-build.log", "building the recompiler")
     # the engine's local patches (pedestal-src/patches/gbarecomp): applied once, skipped when already in
-    for patch in sorted((src / "patches/gbarecomp").glob("*.patch")):
-        if subprocess.run(["git", "-C", str(src / "gbarecomp"), "apply", "--reverse", "--check", str(patch)], capture_output=True).returncode == 0:
-            continue
-        r = subprocess.run(["git", "-C", str(src / "gbarecomp"), "apply", str(patch)], capture_output=True, text=True)
-        if r.returncode:
-            raise SystemExit(f"error: engine patch {patch.name} does not apply:\n{r.stderr[-500:]}")
+    _apply_patches(src / "gbarecomp", sorted((src / "patches/gbarecomp").glob("*.patch")), Path(ctx["tmp"]))
     # the game's code and the replacement BIOS's code, made from the ROM on this Mac (never committed; see pedestal-src/CLAUDE.md)
     shim = work / "bin"
     shim.mkdir()

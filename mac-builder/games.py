@@ -21,7 +21,7 @@ GAMES = {
     "The Legend of Zelda - Tears of the Kingdom.xci": ("SWITCH", "totk", "data"),
     "The Legend of Zelda - Ocarina of Time.nup": ("SWITCH2", "longshot", "data"),
     "The Legend of Zelda - Twilight Princess.wua": ("WIIU", "tphd", "data"),
-    "The Legend of Zelda - The Wind Waker.wua": ("WIIU", "wwhd", "rom"),
+    "The Legend of Zelda - The Wind Waker.wua": ("WIIU", "wwhd", "data"),
     "Jak and Daxter The Precursor Legacy.iso": ("PS2", "jak", "data"),
     "Jak II.iso": ("PS2", "jak", "data"),
     "Jak 3.iso": ("PS2", "jak", "data"),

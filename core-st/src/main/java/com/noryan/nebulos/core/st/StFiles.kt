@@ -3,6 +3,7 @@ package com.noryan.nebulos.core.st
 import android.content.Context
 import android.content.res.AssetManager
 import android.util.Log
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.recomp.RecompSaveData
 import com.strecomp.st.GameBuilder
@@ -13,6 +14,8 @@ import java.io.File
  * `saves` (the cartridge save) is a link into `_Nebulos/st-core`.
  */
 object StFiles {
+    /** What the engine expects of a game library. Raise it when the engine's calls into the game change: the Mac builder then builds it again. */
+    private const val ENGINE_ID = "1"
     private const val TAG = "StFiles"
 
     class Game(val rom: File, val module: File, val save: File, val data: File)
@@ -33,12 +36,15 @@ object StFiles {
         val data = dataDir(ctx)
         val saves = RecompSaveData.link(ctx, "st", data, sub = "saves", linkName = "saves")
             ?: File(data, "saves").also { it.mkdirs(); Log.w(TAG, "saves link failed: saves stay in ${it.path}") }
-        val module = File(data, "game/libst_game.so")
+        // the Accreator builds the game on the Mac and puts it down ready; without one the device builds it itself
+        val ready = StagedGameLibrary.check(ctx, "st", "st_game", ENGINE_ID, "Spirit Tracks") == null
+        val module = if (ready) StagedGameLibrary.file(ctx, "st", "st_game") else File(data, "game/libst_game.so")
         val stamp = File(data, "game/built-for.txt")
-        val codeFile = File(data, "game/code.txt")
+        val codeFile = File(data, "game/code.txt").also { it.parentFile?.mkdirs() }
         val want = stampText(ctx, romFile)
         var code = codeFile.takeIf { it.isFile }?.readText()?.trim()
-        if (code == null || !module.isFile || stamp.takeIf { it.isFile }?.readText() != want || !File(data, "rom/$code.nds").isFile) {
+        val built = ready || (module.isFile && stamp.takeIf { it.isFile }?.readText() == want)
+        if (code == null || !built || !File(data, "rom/$code.nds").isFile) {
             progress(0.02f, "First launch: reading the ROM")
             stamp.delete()
             if (romFile.length() > MAX_ROM) throw Failure("This file is too large to be a DS game.")
@@ -50,9 +56,9 @@ object StFiles {
             part.writeBytes(bytes)
             if (!part.renameTo(copy)) throw Failure("Could not copy the ROM into the game's folder.")
             Log.i(TAG, "ROM ${match.sha1} (${match.config})" + if (match.cleared) ", unused header area cleared in the copy" else "")
-            build(ctx, copy, match.config, module, progress)
+            if (!ready) build(ctx, copy, match.config, module, progress)
             codeFile.writeText(code)
-            stamp.writeText(want)
+            if (!ready) stamp.writeText(want)
         }
         val save = File(saves, "$code.sav")
         importEmulatorSave(ctx, romFile, save)

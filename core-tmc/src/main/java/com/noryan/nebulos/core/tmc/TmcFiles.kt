@@ -3,6 +3,7 @@ package com.noryan.nebulos.core.tmc
 import android.content.Context
 import android.content.res.AssetManager
 import android.util.Log
+import com.noryan.nebulos.api.StagedGameLibrary
 import com.noryan.nebulos.api.save.SaveRoot
 import com.noryan.nebulos.recomp.RecompSaveData
 import java.io.File
@@ -15,6 +16,8 @@ object TmcFiles {
     private const val TAG = "TmcFiles"
     const val SAVE_NAME = "minishcap.sav"
     const val SAVE_SIZE = 8192L
+    /** What the engine expects of a game library. Raise it when the engine's calls into the game change: the Mac builder then builds it again. */
+    const val ENGINE_ID = "1"
 
     class Game(val rom: File, val data: File, val save: File, val module: File, val settings: File)
 
@@ -36,14 +39,19 @@ object TmcFiles {
         importEmulatorSave(ctx, romFile, save)
         val settings = File(data, "game.toml")
         ctx.assets.open("tmc/game.toml").use { i -> settings.outputStream().use { o -> i.copyTo(o) } }
-        val module = File(data, "libgame.so")
-        val stamp = File(data, "built-for.txt")
-        val want = "${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}:${romFile.length()}:${romFile.lastModified()}:${romFile.path}"
-        if (!module.isFile || stamp.takeIf { it.isFile }?.readText() != want) {
-            building()
-            stamp.delete()
-            build(ctx, romFile, data, module)
-            stamp.writeText(want)
+        // the Accreator builds the game on the Mac and puts it down ready; without one the device builds it itself
+        var module = File(data, "libgame.so")
+        if (StagedGameLibrary.check(ctx, "tmc", "game", ENGINE_ID, "The Minish Cap") == null) {
+            module = StagedGameLibrary.file(ctx, "tmc", "game")
+        } else {
+            val stamp = File(data, "built-for.txt")
+            val want = "${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}:${romFile.length()}:${romFile.lastModified()}:${romFile.path}"
+            if (!module.isFile || stamp.takeIf { it.isFile }?.readText() != want) {
+                building()
+                stamp.delete()
+                build(ctx, romFile, data, module)
+                stamp.writeText(want)
+            }
         }
         return Game(romFile, data, save, module, settings)
     }

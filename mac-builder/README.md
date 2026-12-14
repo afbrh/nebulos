@@ -20,6 +20,17 @@ Needs `../../hactool-src` (built), `../../tphd-src`, `../../tphd-research` (the 
 Output goes to `../../nebulos-mac-builder-work` (set `NEBULOS_BUILDER_WORK` to change). `keys/` there holds this Mac's
 signing key: lose it and the next app cannot be installed over the old one.
 
+## Accreator: collection packages (2026-12-13)
+The app shows one card per collection (Zelda, Metroid; the list is `COLLECTIONS` in `packages.py`). On launch it builds every game of every
+collection that is not built yet (`sync.py build`) and keeps the result in `<work>/packages/<game>/`. "Send to Nova"
+(`sync.py sync --packages zelda,metroid`) copies the ticked collections and takes every other game off the device (saves stay).
+
+- Builders added for packages: Minish Cap, Oracle of Ages / Seasons, Zelda II, Phantom Hourglass, Spirit Tracks. Each core takes the Mac's library
+  (`staged/<core>`, `ENGINE_ID` in its Files class) and still builds on the device when there is none.
+- Wind Waker HD: built from `../../wwhd-mac-src` (restored 2026-12-13 from the private source backup) with the dependency copies in
+  `smg-nebula-deps`; the app loads it from `staged/wwhd` in place of its on-device translator. Spirit Tracks needs a USA 1.0 or European dump (USA 1.1 is left out).
+- Test hooks: `ACCREATOR_NO_AUTOBUILD=1`, `ACCREATOR_SNAPSHOT=<file.png>` (writes the window there and quits).
+
 ## How the app takes part
 - `app/.../data/PreparedLibrary.kt`: a `nebulos-library.json` in the app's external folder replaces the ROM scan.
 - `-Pnebulos.trial`: separate app id, name "Nebulos Trial", not offered as a home screen.
