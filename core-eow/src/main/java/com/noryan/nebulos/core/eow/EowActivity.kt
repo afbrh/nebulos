@@ -85,6 +85,7 @@ class EowActivity : SMORecompAndroidActivity() {
             ) { f, text -> runOnUiThread { if (f.isNaN()) h?.setLoadingText(text) else h?.setLoadingProgress(f, text) } }
             RecompSaveData.hideOverlayOnce(this, prepared.dataRoot)
             aspectOriginalOnce(prepared.dataRoot)
+            com.noryan.nebulos.api.NoAccelerometer.stillController(prepared.dataRoot)
             File(prepared.dataRoot, "aspect169").delete()   // always the 4:3 view: forget a 16:9 choice made when there was a menu row for it
             RecompSaveData.link(this, "eow", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)

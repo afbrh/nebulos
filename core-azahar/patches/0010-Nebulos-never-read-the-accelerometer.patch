@@ -1,0 +1,33 @@
+From 2ed6ad5e2ec84e88246420191c4f27a34cf3274b Mon Sep 17 00:00:00 2001
+From: nebulos <nebulos@local>
+Date: Mon, 14 Dec 2026 22:51:50 -0600
+Subject: [PATCH] Nebulos: never read the accelerometer
+
+---
+ src/android/app/src/main/jni/ndk_motion.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/android/app/src/main/jni/ndk_motion.cpp b/src/android/app/src/main/jni/ndk_motion.cpp
+index dfaf80dca..0c77c583b 100644
+--- a/src/android/app/src/main/jni/ndk_motion.cpp
++++ b/src/android/app/src/main/jni/ndk_motion.cpp
+@@ -75,6 +75,7 @@ class NDKMotion final : public Input::MotionDevice {
+     }
+ 
+     void Construct() {
++        acceleration = Vec3<float>{0.0f, -1.0f, 0.0f};
+         sensor_manager = ASensorManager_getInstanceForPackage("org.citra.citra_emu");
+         looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+         if (!sensor_manager || !looper) {
+@@ -177,7 +178,7 @@ public:
+         };
+ 
+         LOG_TRACE(Input, "Enabling sensors..");
+-        init_sensor(ASENSOR_TYPE_ACCELEROMETER);
++        // Nebulos: the accelerometer is never read; the console reports lying flat and still
+         init_sensor(ASENSOR_TYPE_GYROSCOPE);
+     }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

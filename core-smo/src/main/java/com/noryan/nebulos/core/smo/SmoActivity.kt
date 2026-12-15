@@ -82,6 +82,7 @@ class SmoActivity : SMORecompAndroidActivity() {
             importStandaloneSave(prepared.dataRoot)
             RecompSaveData.hideOverlayOnce(this, prepared.dataRoot)
             resetFrameRateOnce(prepared.dataRoot)
+            com.noryan.nebulos.api.NoAccelerometer.stillController(prepared.dataRoot)
             RecompSaveData.link(this, "smo", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)
             Log.i(TAG, "game ${prepared.displayVersion}, data root ${prepared.dataRoot}")

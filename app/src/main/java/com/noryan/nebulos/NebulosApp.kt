@@ -21,6 +21,8 @@ class NebulosApp : NebulosHiltApplication() {
 
     override fun onCreate() {
         super.onCreate() // WatermelonDS' Hilt/native init for :melonds must run first
+        // every process, so every game: SDL must not turn the accelerometer into a joystick (the Java side is covered by NoAccelerometer)
+        runCatching { android.system.Os.setenv("SDL_ACCELEROMETER_AS_JOYSTICK", "0", true) }
         com.noryan.nebulos.api.crash.NebulosCrashGuard.install(this) // core processes: no silent relaunch after a crash
         if (!isMainProcess()) return
         CoreBootstrap.registerAll()

@@ -81,6 +81,7 @@ class SshdActivity : SMORecompAndroidActivity() {
             ) { f, text -> runOnUiThread { if (f.isNaN()) h?.setLoadingText(text) else h?.setLoadingProgress(f, text) } }
             RecompSaveData.hideOverlayOnce(this, prepared.dataRoot)
             aspectOriginalOnce(prepared.dataRoot)
+            com.noryan.nebulos.api.NoAccelerometer.stillController(prepared.dataRoot)
             RecompSaveData.link(this, "sshd", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)
             edgeLayouts(prepared.dataRoot)

@@ -1,3 +1,13 @@
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 import java.util.Properties
 
 plugins {
@@ -146,3 +156,54 @@ tasks.register("verifyNoNetworkPermission") {
     }
 }
 tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy("verifyNoNetworkPermission") }
+
+// Nebulos never turns with the device and never reads the accelerometer, whatever an engine or library in it asks for.
+
+/** Every activity, including those that libraries bring, is declared landscape (one way up: not sensorLandscape). */
+abstract class LockLandscape : DefaultTask() {
+    @get:InputFile abstract val merged: RegularFileProperty
+    @get:OutputFile abstract val locked: RegularFileProperty
+
+    @TaskAction fun run() {
+        val xml = merged.get().asFile.readText()
+            .replace(Regex("""\s+android:screenOrientation="[^"]*""""), "")
+            .replace(Regex("""<activity(?=[\s/>])"""), """<activity android:screenOrientation="landscape"""")
+        locked.get().asFile.writeText(xml)
+    }
+}
+
+/**
+ * Rewrites every compiled class in the app: a request for a screen orientation at run time (SDL and the emulators make them)
+ * becomes a request for plain landscape, and a sensor listener goes through NoAccelerometer, which refuses the accelerometer.
+ */
+abstract class StillScreen : AsmClassVisitorFactory<InstrumentationParameters.None> {
+    override fun isInstrumentable(classData: ClassData) = classData.className != "com.noryan.nebulos.api.NoAccelerometer"
+
+    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+        object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+            override fun visitMethod(access: Int, name: String?, descriptor: String?, signature: String?, exceptions: Array<out String>?): MethodVisitor =
+                object : MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, descriptor, signature, exceptions)) {
+                    override fun visitMethodInsn(opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean) {
+                        if (name == "setRequestedOrientation" && descriptor == "(I)V" && opcode != Opcodes.INVOKESTATIC) {
+                            super.visitInsn(Opcodes.POP)
+                            super.visitInsn(Opcodes.ICONST_0)     // SCREEN_ORIENTATION_LANDSCAPE
+                        }
+                        if (owner == "android/hardware/SensorManager" && name == "registerListener" && descriptor.startsWith("(Landroid/hardware/SensorEventListener;")) {
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, "com/noryan/nebulos/api/NoAccelerometer", name,
+                                "(Landroid/hardware/SensorManager;" + descriptor.substring(1), false)
+                            return
+                        }
+                        super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                    }
+                }
+        }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val lock = tasks.register<LockLandscape>("lockLandscape${variant.name.replaceFirstChar { it.uppercase() }}")
+        variant.artifacts.use(lock).wiredWithFiles(LockLandscape::merged, LockLandscape::locked).toTransform(SingleArtifact.MERGED_MANIFEST)
+        variant.instrumentation.transformClassesWith(StillScreen::class.java, InstrumentationScope.ALL) {}
+        variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COPY_FRAMES)
+    }
+}
