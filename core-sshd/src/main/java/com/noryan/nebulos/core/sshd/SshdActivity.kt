@@ -83,6 +83,7 @@ class SshdActivity : SMORecompAndroidActivity() {
             aspectOriginalOnce(prepared.dataRoot)
             RecompSaveData.link(this, "sshd", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)
+            edgeLayouts(prepared.dataRoot)
             Log.i(TAG, "game ${prepared.displayVersion}, data root ${prepared.dataRoot}")
         } catch (f: RecompGameFiles.Failure) {
             Log.e(TAG, "prepare failed: ${f.message}")
@@ -116,6 +117,16 @@ class SshdActivity : SMORecompAndroidActivity() {
             }
             marker.writeText("1")
         }
+    }
+
+    /** The 4:3 screen's menus and HUD: items go out to the screen's edges (see [Layout43]). Off with the runtime's own 16:9 switches. */
+    private fun edgeLayouts(dataRoot: File) {
+        if (Os.getenv("LARECOMP_SSHD_NO_43") != null || File(dataRoot, "aspect169").exists()) return
+        runCatching {
+            val romfs = File(File(dataRoot, "extracted/romfs.link").readText().trim())
+            val out = File(dataRoot, "layout43")
+            if (Layout43.build(romfs, out)) env("LARECOMP_MODS", out.absolutePath)
+        }.onFailure { Log.e(TAG, "4:3 layouts: $it") }
     }
 
     private fun env(k: String, v: String) { runCatching { Os.setenv(k, v, true) }.onFailure { Log.e(TAG, "setenv $k failed: $it") } }

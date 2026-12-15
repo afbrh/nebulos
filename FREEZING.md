@@ -13,11 +13,11 @@ How it works
 - Still shared, NOT frozen: the Java glue (`SMORecompAndroidActivity`, compiled from the live tree), `recomp-common` (SDL, vpad) and the core modules.
   A change there can still affect a frozen game; keep such changes backward compatible.
 
-## Current state: ONE shared frozen runtime (2026-11-26, shared-v31)
+## Current state: ONE shared frozen runtime (2026-12-14, shared-v33)
 
-Every Switch game (smo, dread, sm3dw, wonder, las, eow, sshd, mp4) loads the same frozen runtime, tag **`shared-v31`**, worktree
-`../smorecomp-frozen/shared-v31`, one library `libsmo_main_shared_v31.so` (no live `libsmo_main.so` in the APK unless a game is thawed).
-Earlier versions stay in git with their worktrees: `shared-v1` .. `shared-v30`; the older per-game tags are no longer used.
+Every Switch game (smo, dread, sm3dw, wonder, las, eow, sshd, mp4) loads the same frozen runtime, tag **`shared-v33`**, worktree
+`../smorecomp-frozen/shared-v33`, one library `libsmo_main_shared_v33.so` (no live `libsmo_main.so` in the APK unless a game is thawed).
+Earlier versions stay in git with their worktrees: `shared-v1` .. `shared-v32`; the older per-game tags are no longer used.
 
 - v2 = v1 + EoW: loading spinner in the 4:3 corner, held incomplete frames, pipeline cache saved while it grows.
 - v3 = v2 + EoW: indirect draws (Castle Town's trees).
@@ -49,9 +49,17 @@ Earlier versions stay in git with their worktrees: `shared-v1` .. `shared-v30`; 
 - v29 = v28 + SMO (game 100): renders at 1280x960 (the Nova's screen) instead of 1200x900; `LARECOMP_SMO_RES=1200x900` goes back. Needs the post-process height maximum raised too (main+a583c0).
 - v30 = v29 + Metroid Dread (game 101): the title screen's and main menu's backdrop movie (`video/title/titlescreen*.webm`, 1280x720) fills the 4:3 frame, cropped at the sides with the same scale both ways, instead of sitting in a 16:9 band (movie.c flags the open movie; exec.c enlarges its quad's viewport). The logo is part of that movie and grows with it; menus and prompts are unchanged. `LARECOMP_DREAD_NO_TITLE_ZOOM=1` = as v29.
 - v31 = v30 + Metroid Dread (game 101): the game over screen's backdrop (`video/title/gameover*.webm`) fills the 4:3 frame the same way (the flag covers all of `video/title/`). The same off switch.
+- v32 = v31 + Skyward Sword HD true 4:3 (game 103). v21's render size alone left the camera and layouts 16:9, squeezed into the frame. Now the screen canvas is 812x609 (main+f115fc; menus and maps stay whole, HUD in the corners) and native.c hooks the two perspective matrices (main+ee6ed4, ee70e8) so the camera keeps its horizontal view and shows more above and below. Native fixes now use main's real base (SSHD's is 256 MB higher). Test aid: `LARECOMP_SSHD_POKE=<off>=<word>,...`.
+- v33 = v32 + Skyward Sword HD 4:3 actually working (game 103): v32 changed only the root screen's copy of the height, so the picture stayed squeezed (its test screenshots were misread). Now the start-up store main+f11590 is a nop and the table entry main+1686ba4 is 812x609. Gameplay and menus are in proportion and whole; the HUD sits inside the 812x456 middle, and the pause screen shows flat colour above and below.
+
+Test of shared-v32 on the Nova, 2026-12-14 (full release build; gated to Skyward Sword): sshd autosave in Link's room, file select, Gear, map and help screens at 60 fps; boot check eow 43, las 30, dread 60, no crash. smo, sm3dw, wonder and mp4 are not on the Nova's list: not checked.
+
+Test of shared-v33 on the Nova, 2026-12-14 (gated to Skyward Sword; sshd gameplay and Gear screen checked on the identical thawed build at 60 fps): boot check of the frozen build sshd, las, eow, dread, no crash. smo, sm3dw, wonder and mp4 are not on the Nova's list: not checked.
+
+2026-12-14 (app side, no runtime change): core-sshd edits copies of the player's layout files for the 4:3 screen (`Layout43.kt`, served with `LARECOMP_MODS`): HUD, prompts and menu frame at the screen's edges, the parked pointer icon pushed out of view, the pause and map backgrounds full height. Approved on the Nova by the user; recipe also in `../sshd-research/layout43/`.
 
 **Rule:** the runtime is changed only by thawing (`-Pnebulos.thaw=<games>` or removing lines), testing, then retagging a new shared version
-(`shared-v32`), then the full-APK install. Testing depends on what changed (policy since 2026-11-25):
+(`shared-v34`), then the full-APK install. Testing depends on what changed (policy since 2026-11-25):
 - A change confined to a **game-id-gated, off-switchable code path** (it only runs for that game): smoke-test the touched game (look + fps) plus a quick **boot check of the others** (each launches and renders a frame, no crash).
 - A change to **ungated / shared code** (anything that runs for every game): a FULL smoke test of all Switch games (boots to gameplay, same look, similar fps) before the new tag is mapped.
 A game-specific fix must be gated by game id so it cannot change another game.

@@ -4,13 +4,10 @@ import IOKit.usb
 
 // MARK: - the window: the packages, the device, and one button
 
-final class Controller: NSObject {
+final class Controller: NSObject, NSMenuDelegate {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 680), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     let devicePopup = NSPopUpButton()
     let freeLabel = NSTextField(labelWithString: "")
-    let wirelessButton = NSButton(title: "Go wireless", target: nil, action: nil)
-    let updateButton = NSButton(title: "Send update", target: nil, action: nil)
-    let gearButton = NSButton(title: "", target: nil, action: nil)
     let cardRow = NSStackView()
     let connectGuide = NSTextField(wrappingLabelWithString: "")
     let summary = NSTextField(wrappingLabelWithString: "")
@@ -18,8 +15,6 @@ final class Controller: NSObject {
     let sendButton = NSButton(title: "", target: nil, action: nil)
     let log = NSTextView()
     var logWindow: NSWindow?
-    let settingsPopover = NSPopover()
-    let romsLabel = NSTextField(labelWithString: ""), keysLabel = NSTextField(labelWithString: ""), apkLabel = NSTextField(labelWithString: "")
 
     var listing = Listing(packages: [], others: [])
     var cards: [String: PackageCard] = [:]
@@ -51,13 +46,16 @@ final class Controller: NSObject {
         } else if KeysStore.isInstalled { Settings.keys = KeysStore.stored.path }
 
         devicePopup.target = self; devicePopup.action = #selector(devicePicked)
-        for (b, a) in [(wirelessButton, #selector(goWireless)), (updateButton, #selector(sendUpdate))] { b.target = self; b.action = a; b.isBordered = false; b.contentTintColor = brandOrange; b.isHidden = true }
-        gearButton.image = NSImage(systemSymbolName: "gearshape.fill", accessibilityDescription: "Settings")?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 20, weight: .regular))
-        gearButton.imagePosition = .imageOnly; gearButton.isBordered = false; gearButton.contentTintColor = .white
-        gearButton.toolTip = "Settings"; gearButton.target = self; gearButton.action = #selector(showSettings)
         freeLabel.textColor = .secondaryLabelColor
-        let header = NSStackView(views: [devicePopup, freeLabel, NSView(), updateButton, wirelessButton, gearButton])
-        header.spacing = 10
+        let header = NSView()   // the device's name in the middle of the window, its free space under it
+        for v in [devicePopup, freeLabel] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; header.addSubview(v) }
+        NSLayoutConstraint.activate([
+            devicePopup.centerXAnchor.constraint(equalTo: header.centerXAnchor),
+            devicePopup.topAnchor.constraint(equalTo: header.topAnchor),
+            freeLabel.centerXAnchor.constraint(equalTo: header.centerXAnchor),
+            freeLabel.topAnchor.constraint(equalTo: devicePopup.bottomAnchor, constant: 4),
+            header.heightAnchor.constraint(equalToConstant: 46),
+        ])
 
         cardRow.orientation = .horizontal
         cardRow.spacing = 24
@@ -103,7 +101,6 @@ final class Controller: NSObject {
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = .black
         restyle(stack)
-        updateLabels()
         setButton("Send to Nova")
         window.makeKeyAndOrderFront(nil)
         watchUSB()
@@ -263,7 +260,7 @@ final class Controller: NSObject {
 
     func build() {
         if KeysStore.summary() == nil && listing.packages.flatMap({ $0.games }).contains(where: { $0.state == "build" && $0.file.hasSuffix(".xci") }) {
-            summary.stringValue = "The Switch games need your prod.keys: add them under the gear."
+            summary.stringValue = "The Switch games need your prod.keys: add them in the Accreator menu."
             return
         }
         var args = ["build", "--roms", Settings.roms]
@@ -284,8 +281,8 @@ final class Controller: NSObject {
             a.addButton(withTitle: "Take them off")
             a.addButton(withTitle: "Cancel")
             if a.runModal() != .alertFirstButtonReturn { return }
-        } else if pick.isEmpty {
-            alert("Nothing to send", "Tick a package first.")
+        } else if pick.isEmpty {   // no games to move: the app on the device is still brought up to date
+            run(["app", "--apk", Settings.apkPath, "--serial", serial], building: false, title: "Updating the Nova")
             return
         }
         var args = ["sync", "--roms", Settings.roms, "--apk", Settings.apkPath, "--serial", serial, "--packages", pick.sorted().joined(separator: ",")]
@@ -300,13 +297,13 @@ final class Controller: NSObject {
         currentKey = ""; currentStep = title; copyText = ""; done = 0; total = 0; finished = []
         append("---- \(title) ----")
         activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .userInitiated], reason: title)
-        for c in [devicePopup, gearButton] as [NSControl] { c.isEnabled = isBuild }
+        devicePopup.isEnabled = isBuild
         progress.doubleValue = 0; progress.isHidden = false
         running = stream(args, line: { [weak self] l in self?.take(l) }, finished: { [weak self] code in
             guard let self = self else { return }
             self.running = nil
             if let a = self.activity { ProcessInfo.processInfo.endActivity(a); self.activity = nil }
-            for c in [self.devicePopup, self.gearButton] as [NSControl] { c.isEnabled = true }
+            self.devicePopup.isEnabled = true
             self.progress.isHidden = true
             self.currentKey = ""
             self.append(code == 0 ? "---- finished ----" : "---- stopped or failed ----")
@@ -371,35 +368,29 @@ final class Controller: NSObject {
 
     // MARK: settings
 
-    @objc func showSettings() {
-        func row(_ title: String, _ label: NSTextField, _ action: Selector, _ button: String) -> NSStackView {
-            let t = NSTextField(labelWithString: title); t.widthAnchor.constraint(equalToConstant: 130).isActive = true
-            label.lineBreakMode = .byTruncatingMiddle
-            label.widthAnchor.constraint(equalToConstant: 300).isActive = true
-            let b = NSButton(title: button, target: self, action: action)
-            let r = NSStackView(views: [t, label, b]); r.spacing = 8
-            return r
+    /// The settings live in the app's own menu, filled each time it opens (what is set shows in the item).
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        func add(_ title: String, _ action: Selector?, key: String = "", on: Bool = true) -> NSMenuItem {
+            let it = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            it.target = self; it.isEnabled = on
+            return it
         }
-        var rows: [NSView] = [row("Games folder", romsLabel, #selector(chooseRoms), "Choose..."), row("Switch prod.keys", keysLabel, #selector(chooseKeys), "Upload...")]
-        if !Settings.apkBundled { rows.append(row("Nebulos app (.apk)", apkLabel, #selector(chooseApk), "Choose...")) }
-        rows.append(NSButton(title: "Show log", target: self, action: #selector(showLog)))
-        if !toBuild.isEmpty && running == nil { rows.append(NSButton(title: "Build the packages now", target: self, action: #selector(buildNow))) }
-        let s = NSStackView(views: rows)
-        s.orientation = .vertical; s.alignment = .leading; s.spacing = 8
-        s.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-        restyle(s)
-        let vc = NSViewController(); vc.view = s
-        settingsPopover.contentViewController = vc
-        settingsPopover.contentSize = s.fittingSize
-        settingsPopover.behavior = .transient
-        updateLabels()
-        settingsPopover.show(relativeTo: gearButton.bounds, of: gearButton, preferredEdge: .maxY)
+        let folder = Settings.roms.isEmpty ? "not chosen" : (Settings.roms as NSString).lastPathComponent
+        add("Games Folder (\(folder))...", #selector(chooseRoms)).toolTip = Settings.roms
+        let keys = add("Switch prod.keys (\(KeysStore.summary() == nil ? "none" : "added"))...", #selector(chooseKeys))
+        keys.toolTip = KeysStore.summary()
+        if !Settings.apkBundled { add("Nebulos App (.apk)...", #selector(chooseApk)).toolTip = Settings.apk }
+        menu.addItem(.separator())
+        _ = add("Show Log", #selector(showLog))
+        _ = add("Build Packages Now", #selector(buildNow), on: !toBuild.isEmpty && running == nil)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Accreator", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
-    @objc func buildNow() { settingsPopover.close(); build() }
+    @objc func buildNow() { build() }
 
     @objc func showLog() {
-        settingsPopover.close()
         if logWindow == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 420), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             w.title = "Accreator log"
@@ -417,14 +408,7 @@ final class Controller: NSObject {
         logWindow?.makeKeyAndOrderFront(nil)
     }
 
-    func updateLabels() {
-        romsLabel.stringValue = Settings.roms.isEmpty ? "not chosen" : Settings.roms
-        keysLabel.stringValue = KeysStore.summary() ?? "none uploaded"
-        apkLabel.stringValue = Settings.apk.isEmpty ? "not chosen" : Settings.apk
-    }
-
     func pick(files: Bool, message: String, _ done: @escaping (String) -> Void) {
-        settingsPopover.close()
         let p = NSOpenPanel()
         p.message = message
         p.canChooseFiles = files
@@ -433,14 +417,14 @@ final class Controller: NSObject {
         p.begin { r in if r == .OK, let u = p.url { done(u.path) } }
     }
 
-    @objc func chooseRoms() { pick(files: false, message: "Choose the folder that holds your game files") { Settings.roms = $0; self.autoBuildTried = false; self.updateLabels(); self.check() } }
+    @objc func chooseRoms() { pick(files: false, message: "Choose the folder that holds your game files") { Settings.roms = $0; self.autoBuildTried = false; self.check() } }
     @objc func chooseKeys() {
         pick(files: true, message: "Choose your prod.keys (dumped from your own Switch): a copy is kept inside this program") { path in
-            if KeysStore.upload(path) { self.autoBuildTried = false; self.updateLabels(); self.check() }
+            if KeysStore.upload(path) { self.autoBuildTried = false; self.check() }
             else { self.alert("Could not copy the keys", "The file could not be read.") }
         }
     }
-    @objc func chooseApk() { pick(files: true, message: "Choose the Nebulos app file (.apk)") { Settings.apk = $0; self.updateLabels() } }
+    @objc func chooseApk() { pick(files: true, message: "Choose the Nebulos app file (.apk)") { Settings.apk = $0 } }
 
     // MARK: device
 
@@ -455,14 +439,10 @@ final class Controller: NSObject {
         guard let d = device else {
             connectGuide.attributedStringValue = styledGuide(connectionGuide.isEmpty ? "Looking for a device ..." : connectionGuide)
             connectGuide.isHidden = false
-            wirelessButton.isHidden = true
-            updateButton.isHidden = true
             updateButtonAndFree()
             return
         }
         connectGuide.isHidden = true
-        wirelessButton.isHidden = d.serial.contains(":")
-        updateButton.isHidden = !d.installed
         updateButtonAndFree()
     }
 
@@ -542,7 +522,6 @@ final class Controller: NSObject {
             2. Open Settings > System > Developer options and switch on "USB debugging".
             3. Plug the device into this Mac with a USB cable that carries data (some cables only charge). If the device asks for a USB mode, pick "File transfer".
             4. On the device tap "Allow" when it asks "Allow USB debugging?" (tick "Always allow from this computer").
-            Once it is connected you can press "Go wireless" (next to the device name): after that the cable is optional while the device and this Mac are on the same Wi-Fi.
             This list updates by itself when the device shows up.
             """
             if info == nil || info?.adb == false {
@@ -586,69 +565,6 @@ final class Controller: NSObject {
             restyle(self.devicePopup)
             self.styleHeaderPopups()
             done()
-        }
-    }
-
-    /// Switch the cabled device to Wi-Fi debugging; afterwards the cable can go and the device shows up by its address.
-    @objc func goWireless() { runWireless(ssid: "", password: "") }
-
-    func runWireless(ssid: String, password: String) {
-        guard !serial.isEmpty else { return }
-        wirelessButton.isEnabled = false
-        wirelessButton.title = "Connecting ..."
-        var args = ["wireless", "--serial", serial]
-        if !ssid.isEmpty { args += ["--ssid", ssid] }
-        capture(args, env: password.isEmpty ? [:] : ["NEBULOS_WIFI_PASSWORD": password]) { _, text in
-            struct R: Decodable { let ok: Bool; let message: String; let needsWifi: Bool? }
-            let r = try? JSONDecoder().decode(R.self, from: Data(text.utf8))
-            self.wirelessButton.isEnabled = true
-            self.wirelessButton.title = "Go wireless"
-            if r?.needsWifi == true, let creds = self.askWifi(retry: !ssid.isEmpty, note: r?.message ?? "") {
-                self.runWireless(ssid: creds.0, password: creds.1); return
-            }
-            if r?.needsWifi == true { return }   // (the user cancelled the Wi-Fi question)
-            self.alert(r?.ok == true ? "Wireless is on" : "Could not go wireless", r?.message ?? "No answer from the sync tool.")
-            self.refreshDevices()
-        }
-    }
-
-    /// The device is not on Wi-Fi: ask for the network to put it on (name and password; the password is passed on once and never stored).
-    func askWifi(retry: Bool, note: String) -> (String, String)? {
-        let a = NSAlert()
-        a.messageText = "Put the device on Wi-Fi"
-        a.informativeText = (retry ? note + "\n\n" : "") + "Type the name and password of the Wi-Fi network. Use the same network as this Mac. The password is sent to the device once and Accreator does not keep it. Leave the password empty for an open network."
-        let name = NSTextField(frame: NSRect(x: 0, y: 30, width: 280, height: 24)); name.placeholderString = "Network name"
-        if let cur = macWifiName() { name.stringValue = cur }
-        let pw = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24)); pw.placeholderString = "Password"
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 56)); box.addSubview(name); box.addSubview(pw)
-        a.accessoryView = box
-        a.addButton(withTitle: "Join"); a.addButton(withTitle: "Cancel")
-        a.window.initialFirstResponder = name.stringValue.isEmpty ? name : pw
-        guard a.runModal() == .alertFirstButtonReturn, !name.stringValue.isEmpty else { return nil }
-        return (name.stringValue, pw.stringValue)
-    }
-
-    /// The Wi-Fi network this Mac is on, when macOS says (it may not).
-    func macWifiName() -> String? {
-        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup"); p.arguments = ["-getairportnetwork", "en0"]
-        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
-        let t = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        guard let r = t.range(of: "Network: ") else { return nil }
-        return String(t[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// Copy this Accreator's Nebulos app to the device; the device offers it under Settings > Software update.
-    @objc func sendUpdate() {
-        guard !serial.isEmpty else { return }
-        updateButton.isEnabled = false
-        updateButton.title = "Sending ..."
-        capture(["update", "--serial", serial, "--apk", Settings.apkPath]) { _, text in
-            struct R: Decodable { let ok: Bool; let message: String }
-            let r = try? JSONDecoder().decode(R.self, from: Data(text.utf8))
-            self.updateButton.isEnabled = true
-            self.updateButton.title = "Send update"
-            self.alert(r?.ok == true ? "Update sent" : "Could not send the update", r?.message ?? "No answer from the sync tool.")
         }
     }
 

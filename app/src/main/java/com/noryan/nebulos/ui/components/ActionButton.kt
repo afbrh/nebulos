@@ -1,5 +1,6 @@
 package com.noryan.nebulos.ui.components
 
+import com.noryan.nebulos.api.ui.coverGlow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,29 +47,28 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /**
- * A call-to-action that reads as a button: solid orange plate with dark text, a border, and a "PRESS A" hint.
- * Focused = brighter fill, white border and a slight grow, so the controller focus is obvious too.
+ * A call-to-action that reads as a button: black plate with white text, a border, and a "PRESS A" hint.
+ * Focused = the cover glow and a slight grow.
  */
 @Composable@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 fun ActionButton(text: String, modifier: Modifier = Modifier, hint: String? = "PRESS A", onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val plate = if (focused) Color(0xFFFF8A6B) else Color(0xFFFF6B4A)
-    val border = if (focused) Color.White else Color(0xFF8A3A28)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             modifier = modifier
                 .scale(if (focused) 1.04f else 1f)
+                .coverGlow(focused)
                 .clip(RoundedCornerShape(8.dp))
-                .background(plate)
-                .border(BorderStroke(3.dp, border), RoundedCornerShape(8.dp))
+                .background(Color(0xFF0B0B0E))
+                .border(BorderStroke(2.dp, if (focused) Color.Transparent else Color(0xFF2A2A31)), RoundedCornerShape(8.dp))
                 .combinedClickable(interactionSource = src, indication = null, onClick = onClick)
                 .padding(horizontal = 28.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text, style = MaterialTheme.typography.headlineSmall, color = Color(0xFF14080A), textAlign = TextAlign.Center, maxLines = 1)
+            Text(text, style = MaterialTheme.typography.headlineSmall, color = Color.White, textAlign = TextAlign.Center, maxLines = 1)
         }
         if (hint != null) {
             Spacer(Modifier.height(8.dp))
@@ -77,13 +77,7 @@ fun ActionButton(text: String, modifier: Modifier = Modifier, hint: String? = "P
     }
 }
 
-private fun tabPlate(selected: Boolean) = if (selected) Color(0xFFFF6B4A) else Color(0xFF0B0B0E)
-private fun tabBorder(selected: Boolean, focused: Boolean) = when {
-    focused && selected -> Color.White
-    focused -> Color(0xFFFF6B4A)
-    selected -> Color(0xFF8A3A28)
-    else -> Color(0xFF2A2A31)
-}
+private fun tabBorder(selected: Boolean, focused: Boolean) = if (focused || selected) Color.Transparent else Color(0xFF2A2A31)
 
 /** X / Y / Menu (key up) on the focused element, or a long press: the controller's "options" gesture. */
 private fun Modifier.altKeys(onAlt: (() -> Unit)?): Modifier = if (onAlt == null) this else onKeyEvent { e ->
@@ -91,8 +85,8 @@ private fun Modifier.altKeys(onAlt: (() -> Unit)?): Modifier = if (onAlt == null
 }
 
 /**
- * Top-bar tab as a button: the selected tab is a solid orange plate, the others are mostly-black plates with a
- * faint border. Controller focus shows as a brighter border (white on the selected tab, orange on the others).
+ * Top-bar tab as a button: a mostly-black plate with a faint border. The selected tab and the focused one are in
+ * coverglow; the focused one is also underlined.
  * [onAlt] = X / Y / Menu on the focused tab; [onLongPress] = a touch long press (defaults to [onAlt]).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -100,11 +94,12 @@ private fun Modifier.altKeys(onAlt: (() -> Unit)?): Modifier = if (onAlt == null
 fun TabButton(text: String, selected: Boolean, modifier: Modifier = Modifier, onAlt: (() -> Unit)? = null, onLongPress: (() -> Unit)? = onAlt, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val label = if (selected) Color(0xFF14080A) else Color(0xFFE6E6EA)
+    val label = if (selected || focused) Color.White else Color(0xFFE6E6EA)
     Row(
         modifier = modifier
+            .coverGlow(focused || selected)
             .clip(RoundedCornerShape(8.dp))
-            .background(tabPlate(selected))
+            .background(Color(0xFF0B0B0E))
             .border(BorderStroke(if (focused) 3.dp else 2.dp, tabBorder(selected, focused)), RoundedCornerShape(8.dp))
             .altKeys(onAlt)
             .combinedClickable(interactionSource = src, indication = null, onClick = onClick, onLongClick = onLongPress)
@@ -141,18 +136,19 @@ object PixelIcons {
 
 /**
  * A pixel icon with no plate or border (the settings gear). The glyph is drawn at the tab-label font size so it reads as
- * part of the text line; a 40 dp touch target is kept. Off-white when idle, orange on controller focus or while [selected].
+ * part of the text line; a 40 dp touch target is kept. Off-white when idle, the cover glow on controller focus.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PixelIconButton(icon: List<String>, selected: Boolean, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val ink = if (selected || focused) Color(0xFFFF6B4A) else Color(0xFFE6E6EA)
+    val ink = if (selected || focused) Color.White else Color(0xFFE6E6EA)
     val glyph = with(androidx.compose.ui.platform.LocalDensity.current) { MaterialTheme.typography.titleMedium.fontSize.toDp() }
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
+            .coverGlow(focused, inset = 4.dp, reach = 6.dp)
             .semantics { contentDescription = description; role = Role.Button }
             .combinedClickable(interactionSource = src, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -169,23 +165,24 @@ fun PixelIconButton(icon: List<String>, selected: Boolean, description: String, 
 }
 
 /**
- * A plain text control with no plate or border (the "+" next to the tabs). Normal tab-label text size; the text turns
- * orange on controller focus (or while [selected]) so focus stays visible without a border. Keeps a 40 dp touch target.
+ * A plain text control with no plate or border (the "+" next to the tabs). Normal tab-label text size; controller focus
+ * shows as the cover glow. Keeps a 40 dp touch target.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PlainTextButton(text: String, selected: Boolean, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val ink = if (selected || focused) Color(0xFFFF6B4A) else Color(0xFFE6E6EA)
+    val ink = if (selected || focused) Color.White else Color(0xFFE6E6EA)
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
+            .coverGlow(focused, inset = 4.dp, reach = 6.dp)
             .semantics { contentDescription = description; role = Role.Button }
             .combinedClickable(interactionSource = src, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.titleMedium.copy(textDecoration = if (focused) androidx.compose.ui.text.style.TextDecoration.Underline else androidx.compose.ui.text.style.TextDecoration.None), color = ink, maxLines = 1, softWrap = false)
+        Text(text, style = MaterialTheme.typography.titleMedium, color = ink, maxLines = 1, softWrap = false)
     }
 }
 
@@ -197,14 +194,11 @@ fun PlainTextButton(text: String, selected: Boolean, description: String, modifi
 val LocalListIndent = androidx.compose.runtime.compositionLocalOf { 0.dp }
 
 /**
- * A button styled like the in-game menu's: dark plate + faint border, orange plate with a white border when focused,
- * focused text underlined. [selected] (a chosen value in a list) shows as orange text and an orange-tinted border. Text is
+ * A button styled like the in-game menu's: black plate + faint border, white text, the cover glow when focused.
+ * [selected] (a chosen value in a list) is in coverglow too; the focused button is also underlined. Text is
  * centered; [sub] adds a smaller second line (a row's current value). [onAlt] = X / Y / Menu / long press.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-/** True inside the game sheet (tap or select a game): the option buttons use white instead of the orange accent. */
-val LocalMonoMenu = androidx.compose.runtime.compositionLocalOf { false }
-
 @Composable
 fun OptionButton(
     text: String, modifier: Modifier = Modifier, selected: Boolean = false, small: Boolean = false, flat: Boolean = false,
@@ -213,19 +207,17 @@ fun OptionButton(
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val shape = RoundedCornerShape(8.dp)
-    val mono = LocalMonoMenu.current
-    val accent = if (mono) Color.White else Color(0xFFFF6B4A)
     val alpha = if (dim && !focused) 0.45f else 1f
-    val label = when { focused -> Color(0xFF14080A); selected -> accent; else -> Color(0xFFE6E6EA) }.copy(alpha = alpha)
-    val subInk = (if (focused) Color(0xFF14080A) else Color(0xFF8A8A93)).copy(alpha = alpha)
-    val ul = if (focused) androidx.compose.ui.text.style.TextDecoration.Underline else androidx.compose.ui.text.style.TextDecoration.None
+    val label = (if (focused || selected) Color.White else Color(0xFFE6E6EA)).copy(alpha = alpha)
+    val subInk = Color(0xFF8A8A93).copy(alpha = alpha)
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .coverGlow(focused || selected)
             .clip(shape)
-            .background(if (focused) accent else if (flat) Color.Transparent else Color(0xFF0B0B0E))
-            .border(BorderStroke(if (focused) 3.dp else 2.dp,
-                if (focused) Color.White else if (flat) Color.Transparent else if (selected) (if (mono) Color(0xFFB0B0B8) else Color(0xFF8A3A28)) else Color(0xFF2A2A31)), shape)
+            .background(if (flat) Color.Transparent else Color(0xFF0B0B0E))
+            .border(BorderStroke(2.dp,
+                if (focused || selected || flat) Color.Transparent else Color(0xFF2A2A31)), shape)
             .altKeys(onAlt)
             .combinedClickable(interactionSource = src, indication = null, onClick = onClick, onLongClick = onAlt)
             .padding(horizontal = 12.dp, vertical = if (small) 8.dp else 11.dp),
@@ -233,7 +225,7 @@ fun OptionButton(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val ta = TextAlign.Center
-            Text(text, style = (if (small) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall).copy(textDecoration = ul), color = label,
+            Text(text, style = (if (small) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall).copy(textDecoration = if (focused) androidx.compose.ui.text.style.TextDecoration.Underline else androidx.compose.ui.text.style.TextDecoration.None), color = label,
                 textAlign = ta, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = subInk, textAlign = ta, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -242,14 +234,14 @@ fun OptionButton(
 
 /**
  * A sub-menu under an [OptionButton]: a bordered, slightly inset panel whose entries are flat [OptionButton]s
- * (orange when focused, orange text for the current value), so it reads as a menu that opened from the button above.
+ * (glowing when focused), so it reads as a menu that opened from the button above.
  */
 @Composable
 fun SubMenu(content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp).clip(shape).background(Color(0xFF050507))
-            .border(BorderStroke(2.dp, Color(0xFF8A3A28)), shape).padding(6.dp),
+            .border(BorderStroke(2.dp, Color(0xFF2A2A31)), shape).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) { content() }
 }
@@ -263,7 +255,7 @@ fun SubMenu(content: @Composable () -> Unit) {
 fun ExpandBox(header: @Composable () -> Unit, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Color(0xFF0B0B0E)).border(BorderStroke(2.dp, Color(0xFF8A3A28)), shape).padding(4.dp),
+        Modifier.fillMaxWidth().clip(shape).background(Color(0xFF0B0B0E)).border(BorderStroke(2.dp, Color(0xFF2A2A31)), shape).padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         header()

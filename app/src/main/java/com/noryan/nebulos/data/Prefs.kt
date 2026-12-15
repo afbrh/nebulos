@@ -23,17 +23,6 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putInt("detect_version", v).apply() }
     fun systemCore(s: System): String? = sp.getString("syscore_${s.name}", null)
     fun setSystemCore(s: System, id: String?) { sp.edit().apply { if (id == null) remove("syscore_${s.name}") else putString("syscore_${s.name}", id) }.apply() }
-    /** How the game list is drawn: "list" (names) or "art" (a grid of square covers); Art unless the user chose List (an older choice of a cover view reads as Art). */
-    var viewMode: String
-        get() = if (sp.getString("view_mode", "art") == "list") "list" else "art"
-        set(v) { sp.edit().putString("view_mode", v).apply() }
-    /** The two view switches: TIMELINE VIEW (the Zelda / Metroid timeline instead of the grid or list) and ART (cover art instead of plain names). */
-    var timelineView: Boolean
-        get() = sp.getBoolean("timeline_view", true)
-        set(v) { sp.edit().putBoolean("timeline_view", v).apply() }
-    var showArt: Boolean
-        get() = sp.getBoolean("show_art", true)
-        set(v) { sp.edit().putBoolean("show_art", v).apply() }
     /** Selected content tab: 0 = GAMES, else a collection id. Resolved against the live collections on use (never trusted blindly). */
     var selectedTab: Long
         get() = sp.getLong("selected_tab", 0L)

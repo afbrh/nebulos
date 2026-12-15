@@ -1,5 +1,12 @@
 package com.noryan.nebulos.api.menu
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import com.noryan.nebulos.api.ui.coverGlow
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -43,7 +50,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -65,7 +71,6 @@ fun NebulosMenuContent(model: MenuModel, modifier: Modifier = Modifier) {
     if (!model.isOpen) return
     Box(modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(enabled = false) {}) {
         MenuPanelContent(model)
-        Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) { com.noryan.nebulos.api.ui.StatusCluster() }
     }
 }
 
@@ -74,18 +79,21 @@ private fun MenuPanelContent(model: MenuModel) {
     val rows = model.rows
     val listState = rememberLazyListState()
     val order = model.displayOrder
-    LaunchedEffect(model.cursor, rows.size) { listState.animateScrollToItem((order.indexOf(if (model.cursor < 2) 0 else model.cursor).coerceAtLeast(0) - 2).coerceAtLeast(0)) }
+    LaunchedEffect(model.cursor, rows.size) { listState.animateScrollToItem((order.indexOf(if (model.cursor < model.pairCount) 0 else model.cursor).coerceAtLeast(0) - 2).coerceAtLeast(0)) }
     // Composition restarts on every open (NebulosMenuContent returns early while closed), so the slide plays each time.
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     // Comes out of the bottom-right corner (slides in from the right edge); Close Game on top, Save / Load State at the bottom.
-    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 16.dp), contentAlignment = Alignment.BottomEnd) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.BottomEnd) {
         AnimatedVisibility(shown, enter = slideInHorizontally(tween(180)) { it } + fadeIn(tween(120)), exit = fadeOut(tween(80))) {
+            // The header stays put; the rows under it scroll.
+            Column(Modifier.widthIn(max = MenuStyle.SheetMaxWidth).fillMaxWidth().heightIn(max = maxHeight)
+                .clip(RoundedCornerShape(16.dp)).background(MenuStyle.Background)
+                .border(BorderStroke(2.dp, Plate), RoundedCornerShape(16.dp))) {
+            com.noryan.nebulos.api.ui.StatusHeader(Silkscreen, 13.sp, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
             LazyColumn(
                 state = listState,
-                modifier = Modifier.widthIn(max = MenuStyle.SheetMaxWidth).fillMaxWidth().heightIn(max = maxHeight)
-                    .clip(RoundedCornerShape(16.dp)).background(MenuStyle.Background)
-                    .border(BorderStroke(2.dp, Plate), RoundedCornerShape(16.dp)),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Row 1 (Load State) is drawn on row 0's line, so it is not in the display order.
@@ -94,7 +102,7 @@ private fun MenuPanelContent(model: MenuModel) {
                     @Suppress("UNUSED_EXPRESSION") model.revision
                     val click = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { model.select(i) }
                     when {
-                        i == 0 && rows.size > 1 && row is MenuRowModel.Top && rows[1] is MenuRowModel.Top -> {
+                        i == 0 && model.pairCount > 0 -> {
                             // Load State and Save State share one line (their own rows 0 and 1), half the width each.
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(Modifier.weight(1f)) { RowItem(model, row, model.cursor == 0, click) }
@@ -105,10 +113,11 @@ private fun MenuPanelContent(model: MenuModel) {
                         else -> RowItem(model, row, i == model.cursor, click)
                     }
                 }
-                if (model.status.isNotEmpty() || model.stateUnavailableReason != null) item {
-                    BasicText(model.status.ifEmpty { model.stateUnavailableReason.orEmpty() }, Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                if (model.status.isNotEmpty()) item {
+                    BasicText(model.status, Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                         style = TextStyle(color = Dim, fontFamily = Silkscreen, fontSize = 11.sp))
                 }
+            }
             }
         }
     }
@@ -117,17 +126,15 @@ private fun MenuPanelContent(model: MenuModel) {
 private fun style(color: Color, size: androidx.compose.ui.unit.TextUnit = MenuStyle.FontSize) =
     TextStyle(color = color, fontFamily = Silkscreen, fontSize = size)
 
-/** Home-screen "Games" button look: dark plate + grey border; focused = orange plate, dark label. */
+/** Black plate + grey border; focused, or a state that is [on], = coverglow. */
 private fun Modifier.button(focused: Boolean, indent: Boolean = false, on: Boolean = false): Modifier {
     val shape = RoundedCornerShape(8.dp)
-    return this.padding(start = if (indent) 12.dp else 0.dp).fillMaxWidth().clip(shape)
-        .background(if (focused) Accent else Plate0)
-        .border(BorderStroke(if (focused) 3.dp else 2.dp, if (focused) Color.White else if (on) Accent else Plate), shape)
+    return this.padding(start = if (indent) 12.dp else 0.dp).fillMaxWidth().coverGlow(focused || on).clip(shape)
+        .background(Plate0)
+        .border(BorderStroke(2.dp, if (focused || on) Color.Transparent else Plate), shape)
 }
-private val Accent = Color(0xFFFF6B4A)
 private val Plate0 = Color(0xFF0B0B0E)
 private val Plate = Color(0xFF2A2A31)
-private val OnAccent = Color(0xFF14080A)
 
 @Composable
 private fun RowItem(model: MenuModel, row: MenuRowModel, focused: Boolean, click: Modifier) {
@@ -136,7 +143,7 @@ private fun RowItem(model: MenuModel, row: MenuRowModel, focused: Boolean, click
             val open = model.expanded == row.action
             val disabled = model.isDisabled(row.action)
             val ffOn = row.action == MenuAction.FAST_FORWARD && model.isFastForwarding()
-            val label = if (focused) OnAccent else if (disabled) Dim else if (row.action == MenuAction.CLOSE_GAME) MenuStyle.Danger else if (ffOn) Accent else Color(0xFFE6E6EA)
+            val label = if (disabled) Dim else if (row.action == MenuAction.CLOSE_GAME) MenuStyle.Danger else if (ffOn) Color.White else Color(0xFFE6E6EA)
             val pair = row.action == MenuAction.LOAD_STATE || row.action == MenuAction.SAVE_STATE
             Box(click.button(focused, on = ffOn).padding(if (pair) 6.dp else MenuStyle.RowPaddingHorizontal, 12.dp)) {
                 BasicText(when (row.action) {
@@ -145,18 +152,20 @@ private fun RowItem(model: MenuModel, row: MenuRowModel, focused: Boolean, click
                     MenuAction.SAVE_STATE -> "Save State"
                     MenuAction.LOAD_STATE -> "Load State"
                     else -> MenuModel.title(row.action) },
-                    Modifier.align(if (pair) Alignment.Center else Alignment.CenterStart), style = style(label, if (pair) 13.sp else MenuStyle.FontSize).copy(textAlign = if (pair) TextAlign.Center else TextAlign.Start, textDecoration = if (focused) TextDecoration.Underline else TextDecoration.None), maxLines = 2)
+                    Modifier.align(if (pair) Alignment.Center else Alignment.CenterStart), style = style(label, if (pair) 13.sp else MenuStyle.FontSize).copy(textAlign = if (pair) TextAlign.Center else TextAlign.Start,
+                        // With a second glow on screen (fast forward on), the cursor is the underlined one.
+                        textDecoration = if (focused && model.isFastForwarding()) androidx.compose.ui.text.style.TextDecoration.Underline else androidx.compose.ui.text.style.TextDecoration.None), maxLines = 2)
                 // The half-width Save / Load buttons have no room for a tail: when disabled they are just dimmed, and the note under the
                 // menu says why (an "N/A" there was drawn on top of the label).
                 val tail = if (pair) ""                                                                           // plain actions, no arrow
                     else if (disabled) "N/A"
                     else if (row.action == MenuAction.FAST_FORWARD) ""
                     else if (row.action != MenuAction.CLOSE_GAME || open) (if (open) "v" else ">") else ""
-                if (tail.isNotEmpty()) BasicText(tail, Modifier.align(Alignment.CenterEnd), style = style(if (focused) OnAccent else Dim))
+                if (tail.isNotEmpty()) BasicText(tail, Modifier.align(Alignment.CenterEnd), style = style(Dim))
             }
         }
         is MenuRowModel.Confirm -> Sub(click, focused, if (row.yes) "Yes, close game" else "Cancel", "", if (row.yes) MenuStyle.Danger else Color(0xFFE6E6EA))
-        is MenuRowModel.Slot -> SlotRow(model, row.slot, click, if (focused) Modifier.background(Accent) else Modifier)
+        is MenuRowModel.Slot -> SlotRow(model, row.slot, click, Modifier.coverGlow(focused))
         is MenuRowModel.Bind -> {
             val cap = model.capturingPad == row.pad
             Sub(click, focused, model.padLabel(row.pad), if (cap) "PRESS..." else model.mapping.describe(row.pad), Color(0xFFE6E6EA))
@@ -168,34 +177,49 @@ private fun RowItem(model: MenuModel, row: MenuRowModel, focused: Boolean, click
         }
         MenuRowModel.Undo -> Box(click.button(focused).padding(MenuStyle.RowPaddingHorizontal, 12.dp)) {
             BasicText("Undo Save State", Modifier.align(Alignment.CenterStart),
-                style = style(if (focused) OnAccent else Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start, textDecoration = if (focused) TextDecoration.Underline else TextDecoration.None), maxLines = 2)
+                style = style(Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start), maxLines = 2)
         }
         MenuRowModel.Option -> {
             @Suppress("UNUSED_EXPRESSION") model.revision
             Box(click.button(focused).padding(MenuStyle.RowPaddingHorizontal, 12.dp)) {
                 BasicText(model.optionText.orEmpty(), Modifier.align(Alignment.CenterStart),
-                    style = style(if (focused) OnAccent else Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start, textDecoration = if (focused) TextDecoration.Underline else TextDecoration.None), maxLines = 2)
+                    style = style(Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start), maxLines = 2)
             }
         }
-        MenuRowModel.Volume, MenuRowModel.Brightness -> {
-            @Suppress("UNUSED_EXPRESSION") model.revision
-            Box(click.button(focused).padding(MenuStyle.RowPaddingHorizontal, 12.dp)) {
-                BasicText((if (row == MenuRowModel.Volume) model.volumeText else model.brightnessText).orEmpty(), Modifier.align(Alignment.CenterStart),
-                    style = style(if (focused) OnAccent else Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start, textDecoration = if (focused) TextDecoration.Underline else TextDecoration.None), maxLines = 1)
+        MenuRowModel.Brightness -> {
+            // Like a Settings toggle: the current level is outlined, and in coverglow while the cursor is on this row.
+            val step = model.brightnessStep
+            val pill = RoundedCornerShape(8.dp)
+            Row(click.button(false).padding(horizontal = MenuStyle.RowPaddingHorizontal, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Brightness", Modifier.weight(1f), style = style(Color(0xFFE6E6EA)), maxLines = 1)
+                Row(Modifier.background(Color(0xFF1B1B20), pill).drawBehind {
+                    val line = 2.dp.toPx()
+                    drawRoundRect(Plate, topLeft = Offset(line / 2, line / 2), size = Size(size.width - line, size.height - line),
+                        cornerRadius = CornerRadius(8.dp.toPx() - line / 2), style = Stroke(line))
+                }) {
+                    MenuModel.BRIGHTNESS_STEPS.forEachIndexed { i, level ->
+                        val on = i == step
+                        BasicText("$level", Modifier.coverGlow(on && focused, reach = 8.dp)
+                            .border(BorderStroke(2.dp, if (on && !focused) Color(0xFF8A8A93) else Color.Transparent), pill)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { model.setBrightnessStep(i) }
+                            .padding(horizontal = 9.dp, vertical = 8.dp),
+                            style = style(if (on) Color.White else Color(0xFF8A8A93), 12.sp), maxLines = 1)
+                    }
+                }
             }
         }
         MenuRowModel.Toggle -> {
             @Suppress("UNUSED_EXPRESSION") model.revision
             Box(click.button(focused).padding(MenuStyle.RowPaddingHorizontal, 12.dp)) {
                 BasicText(model.toggleText.orEmpty(), Modifier.align(Alignment.CenterStart),
-                    style = style(if (focused) OnAccent else Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start, textDecoration = if (focused) TextDecoration.Underline else TextDecoration.None), maxLines = 2)
+                    style = style(Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start), maxLines = 2)
             }
         }
         MenuRowModel.Toggle2 -> {
             @Suppress("UNUSED_EXPRESSION") model.revision
             Box(click.button(focused).padding(MenuStyle.RowPaddingHorizontal, 12.dp)) {
                 BasicText(model.toggle2Text.orEmpty(), Modifier.align(Alignment.CenterStart),
-                    style = style(if (focused) OnAccent else Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start, textDecoration = if (focused) TextDecoration.Underline else TextDecoration.None), maxLines = 2)
+                    style = style(Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start), maxLines = 2)
             }
         }
         MenuRowModel.Reset -> Sub(click, focused, "Reset defaults", "", MenuStyle.Danger)
@@ -207,8 +231,8 @@ private fun RowItem(model: MenuModel, row: MenuRowModel, focused: Boolean, click
 private fun Sub(click: Modifier, focused: Boolean, label: String, value: String, color: Color) {
     Row(click.button(focused, indent = true).padding(horizontal = MenuStyle.RowPaddingHorizontal, vertical = 9.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        BasicText(label, style = style(if (focused) OnAccent else color, 12.sp).copy(textAlign = TextAlign.Center, textDecoration = if (focused) TextDecoration.Underline else TextDecoration.None), maxLines = 1)
-        if (value.isNotEmpty()) { Box(Modifier.width(10.dp)); BasicText(value, style = style(if (focused) OnAccent else Dim, 10.sp), maxLines = 1) }
+        BasicText(label, style = style(color, 12.sp).copy(textAlign = TextAlign.Center), maxLines = 1)
+        if (value.isNotEmpty()) { Box(Modifier.width(10.dp)); BasicText(value, style = style(Dim, 10.sp), maxLines = 1) }
     }
 }
 

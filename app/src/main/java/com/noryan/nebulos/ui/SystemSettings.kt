@@ -1,5 +1,14 @@
 package com.noryan.nebulos.ui
 
+import com.noryan.nebulos.api.ui.coverGlow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -24,7 +33,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import com.noryan.nebulos.system.BluetoothControl
 import com.noryan.nebulos.system.Kiosk
-import com.noryan.nebulos.system.SelfUpdate
 import com.noryan.nebulos.system.WifiControl
 import com.noryan.nebulos.ui.components.FocusLine
 import com.noryan.nebulos.ui.components.LocalListIndent
@@ -162,7 +170,23 @@ internal fun KioskSettings(onChange: () -> Unit) {
 @Composable
 internal fun AndroidSettingsRow(modifier: Modifier) {
     val ctx = LocalContext.current
-    FocusLine("OPEN ANDROID SETTINGS", modifier) { openAndroid(ctx, Settings.ACTION_SETTINGS) }
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val pill = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    // Only the button is in coverglow; the whole row stays touchable.
+    Row(modifier.fillMaxWidth()
+        .clickable(interactionSource = src, indication = null) { openAndroid(ctx, Settings.ACTION_SETTINGS) }
+        .heightIn(min = SettingRowHeight).padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text("ANDROID SETTINGS", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        // OPEN takes the width of an OFF / ON pill (laid out unseen underneath), so it lines up with the toggles above.
+        Box(Modifier.coverGlow(focused, reach = 8.dp).background(Color(0xFF1B1B20), pill).border(BorderStroke(2.dp, if (focused) Color.Transparent else Color(0xFF2A2A31)), pill),
+            contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Row(Modifier.alpha(0f).clearAndSetSemantics {}) {
+                listOf("OFF", "ON").forEach { Text(it, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1) }
+            }
+            Text("OPEN", style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1)
+        }
+    }
 }
 
 /** Kiosk mode hides Android's own settings, so Nebulos carries the two it needs: screen brightness and the screen's refresh rate (60 / 120 Hz). Volume is the device's own volume keys. */
@@ -185,26 +209,9 @@ internal fun RefreshRateRow() {
     val modes = remember { display.supportedModes.map { it.refreshRate.toInt() }.distinct().filter { it in listOf(60, 120) }.sorted() }
     if (modes.size > 1) {
         var hz by remember { mutableIntStateOf(if (com.noryan.nebulos.system.DeviceSettings.chosenRate(ctx) == 120) 1 else 0) }
-        SegmentedRow("120HZ REFRESH RATE", listOf("OFF", "ON"), hz) { i ->
+        SegmentedRow("REFRESH RATE", listOf("60HZ", "120HZ"), hz) { i ->
             hz = i
             com.noryan.nebulos.system.DeviceSettings.refreshRate(ctx, if (i == 1) 120 else 60, ctx.activity())
         }
-    }
-}
-
-@Composable
-internal fun UpdateSettings(expanded: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
-    val ctx = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    val pending = remember(tick, expanded) { SelfUpdate.pending(ctx) }
-    var message by remember { mutableStateOf<String?>(null) }
-    SettingRow("SOFTWARE UPDATE", if (pending != null) "VERSION ${pending.versionName} READY" else "UP TO DATE", expanded, onToggle, modifier = modifier) {
-        if (pending != null) {
-            Note("A newer Nebulos (version ${pending.versionName}, ${pending.bytes / 1_000_000} MB) was sent from Accreator. Installing restarts Nebulos; games, saves and settings stay.")
-            FocusLine("INSTALL VERSION ${pending.versionName}") { message = SelfUpdate.install(ctx) ?: "INSTALLING ... NEBULOS RESTARTS WHEN DONE" }
-        } else {
-            Note("Nothing waiting. In Accreator press \"Send update\" (or just Sync) and a newer Nebulos shows up here.")
-        }
-        message?.let { Note(it) }
     }
 }

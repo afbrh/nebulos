@@ -63,26 +63,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     /** Saved selected tab (0 = GAMES or a collection id); UI resolves it through [CollectionRules.resolveTab]. */
     val selectedTab = MutableStateFlow(prefs.selectedTab)
-    /** "list" or "boxart" (Settings > VIEW). */
-    /** Nebulos always opens in the Art view; List can be picked in Settings, for that visit only. */
-    /** "art", "list" or "timeline" (Settings > VIEW); Nebulos always opens in Art. */
-    // Two switches decide the view: TIMELINE VIEW on = the timeline (with names instead of covers when ART is off); off = the cover grid when ART is on, else the plain text list.
-    val timelineView = MutableStateFlow(prefs.timelineView)
-    val showArt = MutableStateFlow(prefs.showArt)
-    private fun modeOf() = if (timelineView.value) "timeline" else if (showArt.value) "art" else "list"
-    val viewMode = MutableStateFlow(modeOf())
-    fun setTimelineView(on: Boolean) { timelineView.value = on; prefs.timelineView = on; viewMode.value = modeOf() }
-    fun setShowArt(on: Boolean) { showArt.value = on; prefs.showArt = on; viewMode.value = modeOf() }
-    /** The Art view's collection tabs (key to label), shown in the top HUD bar; [artSel] is the selected key. The game list publishes them and clears them when it leaves. */
-    val artTabs = MutableStateFlow<List<Pair<String, String>>>(emptyList())
-    val artSel = MutableStateFlow<String?>(null)
     /** The depth (tilt) effect on the covers: off, and there is no setting for it. */
     val depthMode = MutableStateFlow(0)
     /** The Settings screen replaces the games area while true. */
     val settingsOpen = MutableStateFlow(false)
-    /** Shoulder-button presses for the game list's category tabs: (direction -1/+1, press count). The count keeps repeated presses distinct. */
-    val catStep = MutableStateFlow(0 to 0)
-    fun stepCategory(dir: Int) { catStep.value = dir to catStep.value.second + 1 }
     /** The device's launcher apps list (X on the home screen). */
     /** The NEW COLLECTION / EDIT GAMES screen; null = closed. */
     val editor = MutableStateFlow<CollectionEditor?>(null)

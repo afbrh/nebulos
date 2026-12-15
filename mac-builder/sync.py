@@ -12,7 +12,7 @@
 
 A game already copied (same file size and date, same device) is skipped; `--force` copies it again. The note of what was copied
 is `sync-state.json` in the work folder, and is forgotten when the app is installed with `install --fresh`."""
-import argparse, atexit, json, os, re, shutil, signal, subprocess, sys, threading, time
+import argparse, atexit, hashlib, json, os, re, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 import games as registry
@@ -392,13 +392,41 @@ def apk_stamp(apk):
     return f"{st.st_size}:{int(st.st_mtime)}"
 
 
+def newest_apk(apk):
+    """The app file to send: the one handed in (Accreator carries a copy), or this Mac's own release build when that one is newer."""
+    built = HERE.parent / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
+    have = [p for p in (Path(apk), built) if p.is_file()]
+    return str(max(have, key=lambda p: p.stat().st_mtime)) if have else apk
+
+
+def sha1_of(path):
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 22), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def on_device_sha1(serial):
+    """The fingerprint of the app file the device has installed ("" when it cannot be read)."""
+    _, text, _ = adb(serial, "shell", "pm", "path", PACKAGE)
+    paths = [l[len("package:"):] for l in text.split() if l.startswith("package:") and l.endswith("/base.apk")]
+    if not paths:
+        return ""
+    code, text, _ = adb(serial, "shell", "sha1sum", f"'{paths[0]}'")
+    return text.split()[0] if code == 0 and text.split() else ""
+
+
 def ensure_app(serial, apk):
-    """The app on the device is the one this builder carries: installed when it is missing or older (over the old one: saves and data stay)."""
+    """The app on the device is the latest one: what is installed there is compared with the newest app file here, and replaced when they differ
+    (over the old one: saves and data stay)."""
+    apk = newest_apk(apk)
     _, installed, _ = adb(serial, "shell", "pm", "list", "packages", PACKAGE)
     is_there = f"package:{PACKAGE}" in installed.split()
     st = state()
     mine = st.setdefault(serial, {})
-    if is_there and mine.get("_apk") == apk_stamp(apk):
+    if is_there and Path(apk).is_file() and on_device_sha1(serial) == sha1_of(apk):
+        out("== Nebulos on the device is up to date ==")
         return
     if not Path(apk).is_file():
         sys.exit("error: the Nebulos app file is not there: " + str(apk))
@@ -485,6 +513,11 @@ class SyncMarker:
         self.on = False
         with self.lock:
             adb(self.serial, "shell", "rm", "-f", self.path)
+
+
+def cmd_app(a):
+    """Only bring the app on the device up to date (Sync with nothing to copy)."""
+    ensure_app(a.serial or "", a.apk)
 
 
 def cmd_sync(a):
@@ -659,6 +692,7 @@ def main():
     s = sub.add_parser("update"); s.add_argument("--serial"); s.add_argument("--apk", required=True); s.set_defaults(f=cmd_update)
     s = sub.add_parser("wireless"); s.add_argument("--serial"); s.add_argument("--ssid", default=""); s.set_defaults(f=cmd_wireless)
     s = sub.add_parser("scan"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_scan)
+    s = sub.add_parser("app"); s.add_argument("--serial"); s.add_argument("--apk", required=True); s.set_defaults(f=cmd_app)
     s = sub.add_parser("install"); s.add_argument("--apk", required=True); s.add_argument("--serial"); s.add_argument("--fresh", action="store_true"); s.set_defaults(f=cmd_install)
     s = sub.add_parser("list"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_list)
     s = sub.add_parser("packages"); s.add_argument("--roms", required=True); s.add_argument("--keys"); s.add_argument("--serial"); s.set_defaults(f=cmd_packages)

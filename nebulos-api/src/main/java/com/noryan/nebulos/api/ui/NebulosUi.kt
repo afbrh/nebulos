@@ -305,7 +305,7 @@ class NebulosUi internal constructor(
         val panel = LinearLayout(activity)
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(20), dp(22), dp(20), dp(16))
-        panel.background = GradientDrawable().apply { setColor(Color.BLACK); setStroke(dp(1), ACCENT) }
+        panel.background = GradientDrawable().apply { setColor(Color.BLACK); setStroke(dp(1), BORDER) }
         panel.addView(text(title.uppercase(), 15f, DANGER).apply { maxLines = 3 })
         panel.addView(text(message, 12f, TEXT_WHITE).apply { setLineSpacing(0f, 1.25f) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
@@ -338,7 +338,7 @@ class NebulosUi internal constructor(
 
     private fun refreshErrorFocus() {
         val l = errorLogic ?: return
-        errorButtons.forEachIndexed { i, b -> b.setBackgroundColor(if (i == l.focus) FOCUS else Color.TRANSPARENT) }
+        errorButtons.forEachIndexed { i, b -> b.background = CoverGlowDrawable(density, i == l.focus) }
     }
 
     private fun finishError(r: ErrorResult) {
@@ -383,6 +383,7 @@ class NebulosUi internal constructor(
     // Must stay after every property it touches (tick, hideNotice...): init blocks run in declaration order.
     init {
         activity.runOnUiThreadNow {
+            CoverGlow.load(activity)
             if (opts.loadingScreen) buildLoading(title)
             timeline.start(SystemClock.uptimeMillis())
             if (opts.loadingScreen) main.postDelayed(tick, TICK_MS)
@@ -398,7 +399,6 @@ class NebulosUi internal constructor(
         const val DIM = 0xFF9A9A9A.toInt()
         private const val TAG = "NebulosUi"
         const val SLOW_HINT = "TAKING LONGER THAN USUAL. PRESS BACK FOR THE MENU"
-        const val FOCUS = 0xFF2A2A2A.toInt()
         const val BORDER = 0xFF2A2A2A.toInt()
         const val TRACK = 0xFF2A2A2A.toInt()
         const val PANEL_BG = 0xF2000000.toInt()

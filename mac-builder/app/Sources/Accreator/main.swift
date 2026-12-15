@@ -6,7 +6,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let main = NSMenu()
         let appItem = NSMenuItem(); main.addItem(appItem)
         let appMenu = NSMenu(); appItem.submenu = appMenu
-        appMenu.addItem(withTitle: "Quit Accreator", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.autoenablesItems = false
+        appMenu.delegate = controller   // the settings, then Quit (Controller.menuNeedsUpdate)
+        controller.menuNeedsUpdate(appMenu)
         let editItem = NSMenuItem(); main.addItem(editItem)
         let edit = NSMenu(title: "Edit"); editItem.submenu = edit
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")

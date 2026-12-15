@@ -151,6 +151,7 @@ object NebulosMenu {
         hotkeys: HotkeyBackend = if (gate is InputRouter) RouterHotkeyBackend(gate) else PrefsHotkeyBackend(activity),
     ): NebulosMenuHost {
         hosts[activity]?.detach()
+        com.noryan.nebulos.api.ui.CoverGlow.load(activity)
         val model = MenuModel(session, system, mapping, hotkeys, gate)
         model.levels = DeviceLevels(activity)
         val router = gate as? InputRouter
@@ -172,12 +173,8 @@ object NebulosMenu {
     }
 }
 
-/** Volume (the media stream) and screen brightness of the device. Brightness is written to the system setting when Nebulos may write settings (Accreator allows it at install), otherwise only this window is dimmed. */
+/** The screen brightness of the device. It is written to the system setting when Nebulos may write settings (Accreator allows it at install), otherwise only this window is dimmed. */
 private class DeviceLevels(private val a: Activity) : SystemLevels {
-    private val audio = a.getSystemService(android.media.AudioManager::class.java)
-    private val stream = android.media.AudioManager.STREAM_MUSIC
-    override fun volume(): Int = runCatching { audio.getStreamVolume(stream) * 100 / audio.getStreamMaxVolume(stream).coerceAtLeast(1) }.getOrDefault(0)
-    override fun setVolume(percent: Int) { audio.setStreamVolume(stream, Math.round(percent * audio.getStreamMaxVolume(stream) / 100f), 0) }
     override fun brightness(): Int {
         val w = a.window.attributes.screenBrightness
         if (w >= 0f) return Math.round(w * 100)

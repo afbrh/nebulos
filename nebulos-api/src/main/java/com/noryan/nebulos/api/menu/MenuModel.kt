@@ -28,15 +28,12 @@ sealed interface MenuRowModel {
     object Toggle2 : MenuRowModel
     object Reset : MenuRowModel
     object ClearHotkey : MenuRowModel
-    /** The device's media volume and screen brightness, when the host gives the menu [SystemLevels]. LEFT / RIGHT change them by 10%. */
-    object Volume : MenuRowModel
+    /** The screen brightness, when the host gives the menu [SystemLevels]: the same three levels as Settings. */
     object Brightness : MenuRowModel
 }
 
-/** The device's volume and brightness as percentages (0..100), for the menu's Volume and Brightness rows. The host (the activity) implements it. */
+/** The screen brightness as a percentage (0..100), for the menu's Brightness row. The host (the activity) implements it. Volume is the device's own keys. */
 interface SystemLevels {
-    fun volume(): Int
-    fun setVolume(percent: Int)
     fun brightness(): Int
     fun setBrightness(percent: Int)
 }
@@ -89,16 +86,18 @@ class MenuModel(
     private val heldCombo = linkedSetOf<Int>()
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "nebulos-state").apply { isDaemon = true } }
     private var wasPausedByUs = false
-    /** Set by the host: shows the Volume and Brightness rows above Close Game's settings. */
+    /** Set by the host: shows the Brightness row at the top of the menu. */
     var levels: SystemLevels? = null
     private var lastAxisNav = 0L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     val rows: List<MenuRowModel> get() = buildList {
         for (a in TOP) {
-            if (a == MenuAction.FAST_FORWARD && undoOk && stateUnavailableReason == null) add(MenuRowModel.Undo)
+            // A game without save states shows nothing about them.
+            if (!hasStates && (a == MenuAction.LOAD_STATE || a == MenuAction.SAVE_STATE)) continue
+            if (a == MenuAction.FAST_FORWARD && undoOk && hasStates) add(MenuRowModel.Undo)
             if (a == MenuAction.FAST_FORWARD && session !is com.noryan.nebulos.api.FastForwardSupport) continue
-            if (a == MenuAction.CLOSE_GAME && levels != null) { add(MenuRowModel.Volume); add(MenuRowModel.Brightness) }
+            if (a == MenuAction.CLOSE_GAME && levels != null) add(MenuRowModel.Brightness)
             if (a == MenuAction.CLOSE_GAME && option != null) add(MenuRowModel.Option)
             if (a == MenuAction.CLOSE_GAME && toggle != null) add(MenuRowModel.Toggle)
             if (a == MenuAction.CLOSE_GAME && toggle2 != null) add(MenuRowModel.Toggle2)
@@ -113,34 +112,39 @@ class MenuModel(
     }
 
     /**
-     * Row indices in the order they are drawn, top to bottom: the menu is bottom-anchored with Close Game on top and Save/Load State
-     * (one slot, index 0 stands for the pair) at the bottom. Whole groups (a row plus the rows it expanded into) are reversed, the
-     * rows inside a group keep their natural order. UP/DOWN walk this order.
+     * Row indices in the order they are drawn, top to bottom: Brightness is on top and Close Game at the bottom. Between them, whole
+     * groups (a row plus the rows it expanded into) are drawn in reverse, so Save/Load State (when the game has states; one slot,
+     * index 0 stands for the pair) sit just above Close Game. Rows inside a group keep their natural order. UP/DOWN walk this order.
      */
     val displayOrder: List<Int> get() {
         val list = rows
         val groups = mutableListOf<MutableList<Int>>()
         list.forEachIndexed { i, r ->
-            val starts = r == MenuRowModel.Volume || r == MenuRowModel.Brightness || r == MenuRowModel.Option || r == MenuRowModel.Toggle || r == MenuRowModel.Toggle2 || r == MenuRowModel.Undo || r is MenuRowModel.Top
-            if (i == 1 && list[0] is MenuRowModel.Top && r is MenuRowModel.Top) return@forEachIndexed   // Load State is drawn on Save State's line
+            val starts = r == MenuRowModel.Brightness || r == MenuRowModel.Option || r == MenuRowModel.Toggle || r == MenuRowModel.Toggle2 || r == MenuRowModel.Undo || r is MenuRowModel.Top
+            if (hasStates && i == 1) return@forEachIndexed   // Load State is drawn on Save State's line
             if (starts || groups.isEmpty()) groups += mutableListOf(i) else groups.last() += i
         }
-        return groups.asReversed().flatten()
+        fun place(g: List<Int>): Int {
+            val r = list[g.first()]
+            return when {
+                r == MenuRowModel.Brightness -> 0
+                r is MenuRowModel.Top && r.action == MenuAction.CLOSE_GAME -> 2
+                else -> 1
+            }
+        }
+        return groups.asReversed().sortedBy(::place).flatten()
     }
 
-    val volumeText: String? get() { @Suppress("UNUSED_EXPRESSION") revision; return levels?.let { "Volume: ${it.volume()}%" } }
-    val brightnessText: String? get() { @Suppress("UNUSED_EXPRESSION") revision; return levels?.let { "Brightness: ${it.brightness()}%" } }
-    /** Moves the volume or brightness by [delta] percent (RIGHT / LEFT); [wrap] (SELECT) goes round from the top to the bottom. */
-    private fun stepLevel(volume: Boolean, delta: Int, wrap: Boolean) {
+    /** Which of [BRIGHTNESS_STEPS] is nearest the screen's brightness; null without [levels]. */
+    val brightnessStep: Int? get() {
+        @Suppress("UNUSED_EXPRESSION") revision
+        val now = levels?.brightness() ?: return null
+        return BRIGHTNESS_STEPS.indices.minBy { kotlin.math.abs(BRIGHTNESS_STEPS[it] - now) }
+    }
+    fun setBrightnessStep(i: Int) {
         val l = levels ?: return
-        val min = if (volume) 0 else 5            // (the screen never goes fully dark)
-        val now = if (volume) l.volume() else l.brightness()
-        var to = now + delta
-        if (to > 100) to = if (wrap) min else 100
-        if (to < min) to = min
-        runCatching { if (volume) l.setVolume(to) else l.setBrightness(to) }
+        runCatching { l.setBrightness(BRIGHTNESS_STEPS[i.coerceIn(0, BRIGHTNESS_STEPS.lastIndex)]) }
         revision++
-        status = (if (volume) volumeText else brightnessText).orEmpty()
     }
 
     private val option get() = (session as? com.noryan.nebulos.api.OptionCycleSupport)?.takeIf { it.optionAvailable }
@@ -155,7 +159,8 @@ class MenuModel(
 
     fun open() {
         if (isOpen) return
-        isOpen = true; expanded = null; cursor = 1; lastPair = 1;   // starts on Save State (row 1)
+        isOpen = true; expanded = null; lastPair = 1
+        cursor = if (hasStates) 1 else 0   // starts on Save State (row 1), else on the first row, never on Close Game
         status = ""; capturingPad = null; capturingHotkey = null
         gate.setMenuOpen(true)
         refreshUndo()
@@ -181,6 +186,9 @@ class MenuModel(
 
     /** Non-null when this core cannot save/load states (session implements [StateSupport]); shown inline, rows greyed. */
     val stateUnavailableReason: String? get() = (session as? StateSupport)?.stateUnavailableReason
+    val hasStates: Boolean get() = stateUnavailableReason == null
+    /** How many rows are drawn side by side on the first line: Load and Save State, or none. */
+    val pairCount: Int get() = if (hasStates) PAIR else 0
     fun isDisabled(a: MenuAction) = (a == MenuAction.SAVE_STATE || a == MenuAction.LOAD_STATE) && stateUnavailableReason != null
 
     fun toggle() = if (isOpen) close() else open()
@@ -197,14 +205,14 @@ class MenuModel(
         when (n) {
             // The first PAIR rows share a line, so UP/DOWN treat them as one row and LEFT/RIGHT switch between them.
             MenuNav.UP, MenuNav.DOWN -> {
-                if (cursor < PAIR) lastPair = cursor
+                if (cursor < pairCount) lastPair = cursor
                 val order = displayOrder
-                val at = order.indexOf(if (cursor < PAIR) 0 else cursor).coerceAtLeast(0)
+                val at = order.indexOf(if (cursor < pairCount) 0 else cursor).coerceAtLeast(0)
                 val to = order[(at + (if (n == MenuNav.UP) -1 else 1) + order.size) % order.size]
-                cursor = if (to == 0) lastPair else to
+                cursor = if (to == 0 && pairCount > 0) lastPair else to
             }
-            MenuNav.LEFT -> if (cursor < PAIR) { cursor = 0; lastPair = 0 } else stepOption(list.getOrNull(cursor), false)
-            MenuNav.RIGHT -> if (cursor < PAIR) { cursor = 1; lastPair = 1 } else stepOption(list.getOrNull(cursor), true)
+            MenuNav.LEFT -> if (cursor < pairCount) { cursor = 0; lastPair = 0 } else stepOption(list.getOrNull(cursor), false)
+            MenuNav.RIGHT -> if (cursor < pairCount) { cursor = 1; lastPair = 1 } else stepOption(list.getOrNull(cursor), true)
             MenuNav.BACK -> if (expanded != null) collapse() else close()
             MenuNav.SELECT -> list.getOrNull(cursor)?.let { activate(it) }
         }
@@ -219,8 +227,7 @@ class MenuModel(
                 if (ok) status = "${it.optionLabel}: ${it.optionValue()}"
             }
             MenuRowModel.Toggle, MenuRowModel.Toggle2 -> activate(row)
-            MenuRowModel.Volume -> stepLevel(true, if (forward) 10 else -10, false)
-            MenuRowModel.Brightness -> stepLevel(false, if (forward) 10 else -10, false)
+            MenuRowModel.Brightness -> brightnessStep?.let { setBrightnessStep(it + if (forward) 1 else -1) }
             else -> {}
         }
     }
@@ -277,8 +284,7 @@ class MenuModel(
                 revision++
                 status = if (ok) toggle2Text.orEmpty() else "Could not change ${it.secondToggleLabel}"
             }
-            MenuRowModel.Volume -> stepLevel(true, 10, true)
-            MenuRowModel.Brightness -> stepLevel(false, 10, true)
+            MenuRowModel.Brightness -> brightnessStep?.let { setBrightnessStep((it + 1) % BRIGHTNESS_STEPS.size) }
             MenuRowModel.Reset -> { if (expanded == MenuAction.SET_HOTKEYS) hotkeys.resetToDefaults() else mapping.resetToDefaults(); revision++; status = "Reset to defaults" }
             MenuRowModel.ClearHotkey -> {}
         }
@@ -398,6 +404,7 @@ class MenuModel(
         /** Row order. The first two ([PAIR]) are drawn side by side on one line: Load State (left), Save State (right). */
         val TOP = listOf(MenuAction.LOAD_STATE, MenuAction.SAVE_STATE, MenuAction.FAST_FORWARD, MenuAction.CHANGE_CONTROLLER_MAPPING, MenuAction.CLOSE_GAME)
         const val PAIR = 2
+        val BRIGHTNESS_STEPS = listOf(10, 50, 90)
         fun title(a: MenuAction) = when (a) {
             MenuAction.CLOSE_GAME -> "Close Game"
             MenuAction.CHANGE_CONTROLLER_MAPPING -> "Change Controller Mapping"

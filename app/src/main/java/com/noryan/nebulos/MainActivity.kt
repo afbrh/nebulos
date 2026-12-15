@@ -65,16 +65,6 @@ class MainActivity : ComponentActivity() {
             if (event.action == android.view.KeyEvent.ACTION_UP) vm.toggleSettings()
             return true
         }
-        // L1 / L2 and R1 / R2 move the game list's category tabs left / right (here, not in Compose: it must work before anything has focus).
-        val dir = when (event.keyCode) {
-            android.view.KeyEvent.KEYCODE_BUTTON_L1, android.view.KeyEvent.KEYCODE_BUTTON_L2 -> -1
-            android.view.KeyEvent.KEYCODE_BUTTON_R1, android.view.KeyEvent.KEYCODE_BUTTON_R2 -> 1
-            else -> 0
-        }
-        if (dir != 0 && !vm.settingsOpen.value && vm.editor.value == null) {
-            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.stepCategory(dir)
-            return true
-        }
         // Menu sounds: a tick for the D-pad, a blip for A, a lower one for B (home screens only: games run in their own screens).
         if (event.action == android.view.KeyEvent.ACTION_DOWN && vm.launchProgress.value == null) when (event.keyCode) {
             android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT ->
