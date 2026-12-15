@@ -942,11 +942,31 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
     LaunchedEffect(Unit) { com.noryan.nebulos.system.SelfUpdate.pending(ctx)?.let { prompt = UpdatePrompt(it) } }
     val versionFocus = remember { FocusRequester() }
     var askedByTap by remember { mutableStateOf(false) }
+    // The D-pad's top and bottom: Settings opens with the focus on an unseen spot above the first row, so the first Down lands on it (Brightness);
+    // Down from the version number at the bottom goes round to it again.
+    val top = remember { FocusRequester() }
+    var atTop by remember { mutableStateOf(false) }
+    var onFirst by remember { mutableStateOf(false) }
+    var atBottom by remember { mutableStateOf(false) }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); if (prompt == null) runCatching { top.requestFocus() } }
     // A plain list: each setting's name on the left, its value on the right. A row that is open folds its options down under it, indented.
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 2.dp)) {
-        item { if (owner) BrightnessRow() }
+    Column(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+        when {
+            e.key == Key.DirectionDown && atBottom -> {
+                if (e.type == KeyEventType.KeyDown) scope.launch { list.scrollToItem(0); runCatching { top.requestFocus() }; focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
+                true
+            }
+            e.key == Key.DirectionUp && (onFirst || atTop) -> true   // nothing above the first row
+            else -> false
+        }
+    }) {
+    Box(Modifier.fillMaxWidth().height(1.dp).focusRequester(top).onFocusChanged { atTop = it.isFocused }.focusable())
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 2.dp)) {
+        item { if (owner) Box(Modifier.onFocusChanged { onFirst = it.hasFocus }) { BrightnessRow() } }
         item { if (owner) RefreshRateRow() }
         item {
             if (!com.noryan.nebulos.system.Kiosk.inLockTask(ctx)) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppIconRow(apps) { launchApp(ctx, it) } }
@@ -976,7 +996,7 @@ private fun SettingsTab(vm: MainViewModel, pickSave: () -> Unit) {
         if (saveWarning != null && open != "save") item { Note("WARNING: $saveWarning") }
         item { if (owner) AndroidSettingsRow(row) }
     }
-    VersionFooter(Modifier.focusRequester(versionFocus)) {
+    VersionFooter(Modifier.focusRequester(versionFocus).onFocusChanged { atBottom = it.isFocused }) {
         askedByTap = true
         prompt = UpdatePrompt(com.noryan.nebulos.system.SelfUpdate.pending(ctx))
     }

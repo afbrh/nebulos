@@ -13,7 +13,8 @@ The [msr2ds](https://github.com/gminustwo/msr2ds) native port, part of Nebulos s
 
 ## Nebulos changes
 - 4:3 from the start: in play a quarter more of the level above and below, HUD in the corners; title, files and cutscenes fill the screen with their
-  sides cut off, the title logo drawn smaller. Turnip by default (the phone's driver managed about 25 FPS at 4x).
+  sides cut off, the title logo drawn smaller. There is no other view: the menu has no 4:3, widescreen or 3DS mode rows, and
+  old settings that asked for them are ignored. Turnip by default (the phone's driver managed about 25 FPS at 4x).
 - Inside Nebulos (`MSR_NEBULOS`, `NEBULOS`): its folders are `msr/` inside Nebulos' own; the port's launcher, its web links and bug reports do nothing.
 - Each start of the program gets a fresh process (`MsrRelaunchActivity`), marked as a new launch for the crash guard.
 

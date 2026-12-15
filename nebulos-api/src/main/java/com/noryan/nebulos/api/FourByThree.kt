@@ -14,11 +14,9 @@ import android.content.Context
  *  - Metroid: Other M (NTSC-U): the game is built for 16:9 only, so in 4:3 it keeps 16:9 and adds bars. A community Gecko code
  *    (Dolphin Wiki, "Remove 4:3 Borders") widens the vertical field of view instead. The HUD and FMVs stay 16:9-stretched.
  *
- * Pure text logic is unit-tested; the cores call [prepare] before boot and show a menu row that flips [setEnabled].
+ * Pure text logic is unit-tested; the cores call [prepare] before boot. It is not a user setting.
  */
 object FourByThree {
-    const val PREFS_FILE = "nebulos"
-    private const val KEY_PREFIX = "fourthree_"
     /** Screens at or below this width/height ratio count as 4:3-ish (4:3 = 1.333; 16:10 = 1.6; 16:9 = 1.78). */
     const val SCREEN_THRESHOLD = 1.5f
 
@@ -85,29 +83,14 @@ object FourByThree {
         return h > 0f && w / h <= SCREEN_THRESHOLD
     }
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-
-    /** The saved choice for [id]; first time: on when the screen is 4:3-ish, off otherwise. */
+    /** On a 4:3-ish screen every supported game runs in 4:3: there is no choice to make and no way back to the original picture. */
     fun isEnabled(ctx: Context, id: String): Boolean {
-        val saved = runCatching { if (prefs(ctx).contains(KEY_PREFIX + id)) prefs(ctx).getBoolean(KEY_PREFIX + id, false) else null }.getOrNull()
-        if (saved != null) return saved
         val m = ctx.resources.displayMetrics
         return defaultOn(m.widthPixels, m.heightPixels)
     }
 
-    fun setEnabled(ctx: Context, id: String, on: Boolean) { prefs(ctx).edit().putBoolean(KEY_PREFIX + id, on).apply() }
-
     /** True when [id] is on and needs `[Core] EnableCheats` (Gecko code). */
     fun needsCheats(ctx: Context, id: String?) = id != null && supports(id) && needsGecko(id) && isEnabled(ctx, id)
-
-    /** Menu row value: "On" / "Off", with " - restart" while the saved choice differs from what this launch started with. */
-    fun optionValue(ctx: Context, id: String, atLaunch: Boolean): String {
-        val on = isEnabled(ctx, id)
-        return (if (on) "On" else "Off") + (if (on != atLaunch) " - restart game" else "")
-    }
-
-    /** Menu row action: flips the saved choice (it applies from the next launch). */
-    fun toggle(ctx: Context, id: String) { setEnabled(ctx, id, !isEnabled(ctx, id)) }
 
     // ---- game INI text -----------------------------------------------------------------------------------------------------
     /**

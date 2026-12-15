@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
-import com.noryan.nebulos.api.OptionCycleSupport
 import com.noryan.nebulos.api.Pad
 import com.noryan.nebulos.api.menu.CoreSessionBase
 import com.noryan.nebulos.recomp.RecompInput
@@ -23,22 +22,13 @@ import java.io.File
  * The left stick moves like the D-pad.
  */
 class OraclesSession(private val activity: Activity, context: Context, romPath: String) :
-    CoreSessionBase(context, "oracles", romPath), OptionCycleSupport {
+    CoreSessionBase(context, "oracles", romPath) {
     private val main = Handler(Looper.getMainLooper())
-    private val prefs = activity.getSharedPreferences("oracles", Context.MODE_PRIVATE)
     private val stick = FloatArray(4)   // left stick up/down/left/right
     @Volatile var game: OraclesFiles.Game? = null
 
-    private val fourThree get() = prefs.getBoolean(FOUR_THREE, true)
-
-    /** Once the game's library is loaded, and after a change in the menu. Item buttons on X and Y and fast text are always on. */
-    fun applySettings() = call { NebulosBridge.configure(fourThree) }
-
-    // ---- menu rows ----
-    override val optionLabel = "View"
-    override fun optionValue() = if (fourThree) "4:3" else "Original"
-    override fun cycleOption(): Boolean { prefs.edit().putBoolean(FOUR_THREE, !fourThree).apply(); applySettings(); return true }
-    override fun cycleOptionBack(): Boolean = cycleOption()
+    /** Once the game's library is loaded: always the 4:3 view. Item buttons on X and Y and fast text are always on. */
+    fun applySettings() = call { NebulosBridge.configure(true) }
 
     // ---- pause, states, close ----
     override fun pause() { releaseAll(); call { NebulosBridge.setMenuOpen(true) } }
@@ -130,7 +120,6 @@ class OraclesSession(private val activity: Activity, context: Context, romPath: 
 
     private companion object {
         const val TAG = "OraclesSession"
-        const val FOUR_THREE = "view_4_3"
         const val STATE_TIMEOUT_MS = 8000L
     }
 }

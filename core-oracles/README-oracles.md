@@ -51,7 +51,7 @@ partly beyond the original 160 pixels may be missing from a side strip. European
 - ROMs: the USA release of both games, by SHA-1 (`OraclesRom`), `.gbc` files.
 - Data: `files/oracles/<ages|seasons>`; battery saves `_Nebulos/oracles-core/saves/<game>/sram.sav`. With no save there yet, the
   removed emulator's `.srm` for the same ROM name (`retroarch-core/saves/mGBA`) is copied (only read).
-- Menu rows: View (4:3 / Original), shared by both games.
+- Both games are always shown in 4:3 (below). There is no view row and no original picture.
 - Controls: buttons by their printed letters (A is A, B is B; X and Y hold an item each), Start and Select as the game's, left stick or D-pad, hold R2 to fast-forward.
 
 ## The 4:3 view

@@ -30,9 +30,6 @@ class EowActivity : SMORecompAndroidActivity() {
 
     private lateinit var session: RecompSession
     private var hooks: NebulosCoreHost.Hooks? = null
-    /** The option flag files' folder (`<data root>`: `fps60`, `aspect43`, read live by the runtime); known once the game files are prepared. */
-    @Volatile private var flagDir: File? = null
-
     /**
      * The GPU driver: SMO recomp loads the first driver in `<external files>/drivers` (a .so or an adrenotools zip) through adrenotools.
      * Nebulos already bundles Eden's Turnip (v26.2.0-R8, Mesa main, MIT: the asset `eden_turnip_driver.zip`); it is the one build tested
@@ -68,7 +65,7 @@ class EowActivity : SMORecompAndroidActivity() {
         runCatching { File(getExternalFilesDir(null), "runtime-env-eow.txt").takeIf { it.isFile }?.readLines()?.forEach { l -> l.split("=", limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() }?.let { env(it[0].trim(), it[1].trim()) } } }
         super.onCreate(savedInstanceState)
         session = RecompSession(this, EowCore.STATE_UNAVAILABLE_REASON)
-        val h = NebulosCoreHost.install(this, EowSession(session) { flagDir }, System.SWITCH, UiOptions(title = intent.getStringExtra("nebulos.title") ?: EowCore.GAME_TITLE, loadingTimeoutMs = 60 * 60_000L))
+        val h = NebulosCoreHost.install(this, session, System.SWITCH, UiOptions(title = intent.getStringExtra("nebulos.title") ?: EowCore.GAME_TITLE, loadingTimeoutMs = 60 * 60_000L))
         hooks = h
         session.onNotice = { h.notice(it) }
         h.setLoadingText("Starting Echoes of Wisdom")
@@ -88,9 +85,9 @@ class EowActivity : SMORecompAndroidActivity() {
             ) { f, text -> runOnUiThread { if (f.isNaN()) h?.setLoadingText(text) else h?.setLoadingProgress(f, text) } }
             RecompSaveData.hideOverlayOnce(this, prepared.dataRoot)
             aspectOriginalOnce(prepared.dataRoot)
+            File(prepared.dataRoot, "aspect169").delete()   // always the 4:3 view: forget a 16:9 choice made when there was a menu row for it
             RecompSaveData.link(this, "eow", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)
-            flagDir = prepared.dataRoot
             Log.i(TAG, "game ${prepared.displayVersion}, data root ${prepared.dataRoot}")
         } catch (f: RecompGameFiles.Failure) {
             Log.e(TAG, "prepare failed: ${f.message}")

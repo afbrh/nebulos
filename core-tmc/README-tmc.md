@@ -26,7 +26,7 @@ reference, so a behaviour difference should be checked against that first.
 - ROM: the USA release only (SHA-1 `b4bd50e4131b027c334547b4524e2dbbd4227130`), `.gba`.
 - Save: `_Nebulos/tmc-core/saves/minishcap.sav` (EEPROM, 8 KB, same layout as mGBA's). With no save there yet, the removed emulator's `.srm` for the same
   ROM name (`retroarch-core/saves/mGBA`) is copied (only read).
-- Menu rows: View (4:3 / Original).
+- The game is always shown in 4:3 (below). There is no view row and no original picture.
 - Controls: A and B by their printed letters, L1/R1, Start, Select, D-pad or left stick; the engine's own fast-forward on R2 and rewind on L2.
 
 ## The 4:3 view
@@ -37,7 +37,7 @@ Not included: the Definitive Edition mod (it needs the author's patch), the port
 
 ## Tested on the Nova (2026-11-29)
 Build on first launch, title, file select with the copied save, the opening story (outdoor areas in 4:3), walking indoors, stairs, 60 fps while walking,
-menu save and load state, both views, close and Resume. Not checked: sound by ear, combat, dungeons, the pause/map screens, in-game save then reload,
+menu save and load state, the 4:3 view, close and Resume. Not checked: sound by ear, combat, dungeons, the pause/map screens, in-game save then reload,
 rewind and fast-forward, sleep/wake, anything past the first minutes.
 
 ## Build

@@ -27,7 +27,7 @@ class DolphinSession(
     context: Context,
     romPath: String,
     private val onClose: () -> Unit,
-) : CoreSessionBase(context.applicationContext, "dolphin", romPath), FastForwardSupport, com.noryan.nebulos.api.menu.NativeBootState, com.noryan.nebulos.api.OptionCycleSupport,
+) : CoreSessionBase(context.applicationContext, "dolphin", romPath), FastForwardSupport, com.noryan.nebulos.api.menu.NativeBootState,
     com.noryan.nebulos.api.ToggleOptionSupport {
 
     private val resumeFile: File get() = File(stateDir, "resume")
@@ -121,14 +121,6 @@ class DolphinSession(
     /** Called (UI thread) once the game booted and the emulated controllers exist. */
     /** 6-char disc ID of the launched game (set by the Activity before boot); Other M switches to its own pad profile. */
     @Volatile var gameId: String? = null
-    /** Whether the 4:3 screen setting was on when this game booted (the menu row says "restart" when the saved choice differs). */
-    @Volatile var fourThreeAtLaunch = false
-
-    // ---- optional menu row: 4:3 screen (Wii games on a 4:3 display), applies from the next launch ---------------------------
-    override val optionLabel = "4:3 Screen"
-    override val optionAvailable get() = com.noryan.nebulos.api.FourByThree.supports(gameId)
-    override fun optionValue(): String = gameId?.let { com.noryan.nebulos.api.FourByThree.optionValue(context, it, fourThreeAtLaunch) } ?: ""
-    override fun cycleOption(): Boolean { val id = gameId ?: return false; com.noryan.nebulos.api.FourByThree.toggle(context, id); return true }
     // ---- optional menu toggle: Wind Waker (GameCube, US) 60 fps hack; the hack is applied at boot, so it changes on the next launch ----
     override val toggleLabel = "60 FPS (next start)"
     override val toggleAvailable get() = WindWakerFps.matches(gameId)
