@@ -57,6 +57,8 @@ class LongshotActivity : SDLActivity() {
         env("SDL_ACCELEROMETER_AS_JOYSTICK", "0")
         // Desktop parts that would start other programs.
         env("HOS_CRASH_WATCH", "0")
+        env("HOS_FPS_MAX", "60")        // never faster than 60 frames a second
+        env("HOS_MOVIE_PACE", "0")      // and not even for the movies: the game would otherwise run its frame loop at 240 while a movie plays
         env("HOS_DISCORD", "0")
         // Memory: the Nova gives one app about 8 GB (README-longshot.md).
         env("LONGSHOT_TRIM_TEX_KB", "64")

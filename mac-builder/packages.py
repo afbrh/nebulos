@@ -11,7 +11,10 @@ import prep_extra
 COLLECTIONS = [
     ("zelda", "Zelda", "the legend of zelda"),
     ("metroid", "Metroid", "metroid"),
+    ("jak", "Jak and Daxter", "jak"),
 ]
+
+JAK_APK = Path(__file__).resolve().parent.parent / "app/build/outputs/apk/release/app-release.apk"
 
 # Games whose library is still made by the device itself on the first launch: no Mac builder has been written for them yet.
 ON_DEVICE = set()
@@ -45,6 +48,8 @@ def build_steps(r, roms, keys):
         return [["mp4-prepare", "--roms", roms, *k]]
     if r["how"] == "extra":
         return [["extra-prepare", "--roms", roms, r["core"]]]
+    if r["how"] == "jak":          # the game's data from the disc (extract, decompile, compile for ARM64); the support files come from the app build
+        return [["jak-prepare", "--roms", roms, "--apk", str(JAK_APK), r["key"]]]
     lk = prep_extra.lib_key(r["core"], r["file"])
     if r["how"] == "rom" and lk in prep_extra.LIBRARIES:
         return [["extra-prepare", "--roms", roms, lk]]

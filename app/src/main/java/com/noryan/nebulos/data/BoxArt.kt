@@ -42,6 +42,8 @@ object BoxArt {
             val m = files(ctx)
             if (m.isEmpty()) return null
             val stem = g.fileName.substringBeforeLast('.')
+            // An N64 game can share its file name with the same game on another system (Ocarina of Time: Switch 2 and N64): its own art is named "<name> (N64)"
+            if (g.system == "N64") m["$stem (N64)"]?.let { return it }
             return m[stem] ?: m["~" + norm(stem)] ?: m["~" + norm(g.title)]
         }
 

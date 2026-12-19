@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         com.noryan.nebulos.system.Sfx.load(this)
+        com.noryan.nebulos.system.StickLeds.load(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         hideStatusBar()

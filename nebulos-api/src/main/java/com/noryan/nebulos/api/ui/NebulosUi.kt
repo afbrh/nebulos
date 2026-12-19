@@ -161,9 +161,9 @@ class NebulosUi internal constructor(
         col.gravity = Gravity.CENTER_HORIZONTAL
 
         val logo = ImageView(activity)
-        logo.setImageResource(R.drawable.nebulos_chip)
+        logo.setImageResource(R.drawable.nebulos_logo)
         logo.scaleType = ImageView.ScaleType.FIT_CENTER
-        col.addView(logo, LinearLayout.LayoutParams(dp(96), dp(96)))
+        col.addView(logo, LinearLayout.LayoutParams(dp(132), dp(132)))
         chip = logo
 
         if (title.isNotBlank()) {

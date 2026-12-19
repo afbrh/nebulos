@@ -34,7 +34,7 @@ SOURCES = Path(os.environ.get("NEBULOS_SOURCES", HERE.parent.parent))
 WORK = Path(os.environ.get("NEBULOS_BUILDER_WORK", SOURCES / "nebulos-mac-builder-work"))
 STAGE, TOOLS, TMP = Path(os.environ.get("NEBULOS_STAGE") or WORK / "stage"), WORK / "tools", WORK / "tmp"   # (a package keeps its own stage)
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
-ADB = str(SDK / "platform-tools/adb")
+ADB = os.environ.get("NEBULOS_ADB") or str(SDK / "platform-tools/adb")
 PACKAGE = "com.noryan.nebulos.trial"
 
 SMO_ID, SMO_BUILD_ID = "0100000000010000", bytes.fromhex("3ca12dfaaf9c82da")
