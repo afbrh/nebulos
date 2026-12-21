@@ -1,5 +1,7 @@
 package com.noryan.nebulos.api.menu
 
+import com.noryan.nebulos.api.ui.CoverGlow
+import com.noryan.nebulos.api.ui.load
 import android.app.Activity
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -151,7 +153,7 @@ object NebulosMenu {
         hotkeys: HotkeyBackend = if (gate is InputRouter) RouterHotkeyBackend(gate) else PrefsHotkeyBackend(activity),
     ): NebulosMenuHost {
         hosts[activity]?.detach()
-        com.noryan.nebulos.api.ui.CoverGlow.load(activity)
+        CoverGlow.load(activity)
         val model = MenuModel(session, system, mapping, hotkeys, gate)
         model.levels = DeviceLevels(activity)
         val router = gate as? InputRouter

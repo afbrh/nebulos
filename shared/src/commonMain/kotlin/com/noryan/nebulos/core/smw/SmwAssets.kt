@@ -1,8 +1,8 @@
 package com.noryan.nebulos.core.smw
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.security.MessageDigest
+import com.noryan.nebulos.shared.snes.hex
+import com.noryan.nebulos.shared.snes.sha1
+import com.noryan.nebulos.shared.snes.sha256
 
 /**
  * Builds `smw_assets.dat` from the user's own Super Mario World (USA) ROM.
@@ -35,8 +35,7 @@ object SmwAssets {
                 "This file is not the right size. Choose an unmodified Super Mario World (USA) ROM (512 KB)."
             )
         }
-        val sha1 = MessageDigest.getInstance("SHA-1").digest(image)
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val sha1 = sha1(image).hex()
         require(sha1 == ROM_SHA1) {
             "This ROM is not supported. Choose an unmodified Super Mario World (USA) ROM."
         }
@@ -46,7 +45,7 @@ object SmwAssets {
     /** Read access by SNES LoROM address. */
     private class Rom(private val data: ByteArray) {
         fun byte(addr: Int): Int {
-            check(addr and 0x8000 != 0) { "Not a ROM address: 0x${Integer.toHexString(addr)}" }
+            check(addr and 0x8000 != 0) { "Not a ROM address: 0x${addr.toString(16)}" }
             return data[((addr shr 16) and 0x7f) * 0x8000 + (addr and 0x7fff)].toInt() and 0xff
         }
 
@@ -80,6 +79,12 @@ object SmwAssets {
     }
 
     /** [data] is the decompressed output; [compressedLength] counts the terminator. */
+    /** A byte array that compares by content (a hash map key). */
+    private class Content(val bytes: ByteArray) {
+        override fun equals(other: Any?) = other is Content && bytes.contentEquals(other.bytes)
+        override fun hashCode() = bytes.contentHashCode()
+    }
+
     private class Decompressed(val data: ByteArray, val compressedLength: Int)
 
     private class Asset(val name: String, val data: ByteArray)
@@ -248,10 +253,10 @@ object SmwAssets {
         private fun packArrays(items: List<ByteArray>): ByteArray {
             if (items.isEmpty()) return ByteArray(0)
             check(items.size <= 4096)
-            val indexOfContent = HashMap<ByteBuffer, Int>()
+            val indexOfContent = HashMap<Content, Int>()
             val unique = ArrayList<ByteArray>()
             val itemIndex = IntArray(items.size) { i ->
-                indexOfContent.getOrPut(ByteBuffer.wrap(items[i])) {
+                indexOfContent.getOrPut(Content(items[i])) {
                     unique.add(items[i])
                     unique.size - 1
                 }
@@ -305,14 +310,14 @@ object SmwAssets {
         private fun assemble(): ByteArray {
             val keys = Output()
             for (asset in assets) {
-                keys.raw(asset.name.toByteArray(Charsets.UTF_8))
+                keys.raw(asset.name.encodeToByteArray())
                 keys.u8(0)
             }
             val keyBytes = keys.toByteArray()
 
             val out = Output()
-            out.raw("Smw_v0        \n\u0000".toByteArray(Charsets.US_ASCII))
-            out.raw(MessageDigest.getInstance("SHA-256").digest(keyBytes))
+            out.raw("Smw_v0        \n\u0000".encodeToByteArray())
+            out.raw(sha256(keyBytes))
             out.raw(ByteArray(32))
             out.u32(assets.size)
             out.u32(keyBytes.size)
@@ -622,9 +627,9 @@ object SmwAssets {
 
             val hacks = if (rom.long(0xA2A1) != 0x86F122) 1 else 0 // wall jump
 
-            return ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
-                .putInt(flags).putInt(0).putInt(0).putInt(hacks)
-                .array()
+            val out = ByteArray(16)
+            for (i in 0 until 4) { out[i] = (flags ushr (8 * i)).toByte(); out[12 + i] = (hacks ushr (8 * i)).toByte() }
+            return out
         }
     }
 

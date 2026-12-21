@@ -1,0 +1,45 @@
+From eedc2e9d5d170486f92607db1d0061f390454f64 Mon Sep 17 00:00:00 2001
+From: Ry <45295253+afbrh@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 13:24:20 -0600
+Subject: [PATCH] Nebulos: the Game Boy's own 160x144, whole-number scale with
+ the LCD pixel grid
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/platform/app.c | 6 +++---
+ src/ui/filter.c    | 2 +-
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/src/platform/app.c b/src/platform/app.c
+index 96367df..724157f 100644
+--- a/src/platform/app.c
++++ b/src/platform/app.c
+@@ -717,9 +717,9 @@ static void portable_switched(void) {
+ // handheld's by position (A right, B bottom, X top, Y left), and the port's pause and state buttons are Nebulos'.
+ static void nebulos_settings(void) {
+   settings.fullscreen = true;
+-  settings.filter = FILTER_SHARP;
+-  settings.fill = true;
+-  settings.widescreen = nebulos_view_4_3() ? WIDE_4_3 : WIDE_OFF;
++  settings.filter = FILTER_LCD;  // the handheld's pixel grid
++  settings.fill = false;         // whole-number scale
++  settings.widescreen = WIDE_OFF;  // user rule 2026-12-20: the Game Boy's own 160x144
+   settings.dim_sides = false;
+   settings.holdable_items = 4;  // A, B and, always, X and Y
+   settings.extra_item_hud = true;
+diff --git a/src/ui/filter.c b/src/ui/filter.c
+index 9b8119d..10dd42a 100644
+--- a/src/ui/filter.c
++++ b/src/ui/filter.c
+@@ -73,7 +73,7 @@ void ui_filter(const uint8_t *src, int src_w, int src_h, bool gbc, ScreenFilter
+             uint8_t *d = dst + ((y * scale + sy) * w + x * scale + sx) * 3;
+             int num = 1, den = 1;
+             if (scale >= 2 && filter == FILTER_SCANLINES && sy == scale - 1) { num = 1; den = 2; }
+-            if (scale >= 3 && filter == FILTER_LCD && (sy == scale - 1 || sx == scale - 1)) { num = 3; den = 4; }
++            if (scale >= 3 && filter == FILTER_LCD && (sy == scale - 1 || sx == scale - 1)) { num = 2; den = 3; }
+             for (int k = 0; k < 3; k++) d[k] = shade(px[k], num, den);
+           }
+       }
+-- 
+2.54.0 (Apple Git-157)
+

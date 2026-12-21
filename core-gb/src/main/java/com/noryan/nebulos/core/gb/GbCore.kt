@@ -22,7 +22,7 @@ object GbCore : CoreDescriptor {
     override val extensions = setOf("gb", "gbc")
 
     /** Raised whenever the engine's calls into the game library change; the Mac builder stamps every library with it (mac-builder/prep_extra.py). */
-    const val ENGINE_ID = "1"
+    const val ENGINE_ID = "2"
 
     const val EXTRA_ROM_PATH = "nebulos.gb.path"
 
@@ -42,7 +42,7 @@ object GbCore : CoreDescriptor {
         g("sml2", "Super Mario Land 2: 6 Golden Coins", "super\\W*mario\\W*land\\W*2"),
         g("sml", "Super Mario Land", "^\\s*super\\W*mario\\W*land\\b"),
         g("mr2", "Metroid II: Return of Samus", "^\\s*metroid\\W*(ii|2)\\b"),
-        g("ladx", "Link's Awakening DX", "link.?s\\W*awakening\\W*dx"),
+        g("ladx", "Link's Awakening DX", "link.?s\\W*awakening"),
     )
 
     fun gameFor(title: String?): Game? = title?.let { t -> GAMES.firstOrNull { it.match.containsMatchIn(t) } }

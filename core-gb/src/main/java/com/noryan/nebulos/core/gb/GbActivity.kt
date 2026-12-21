@@ -59,7 +59,7 @@ class GbActivity : SDLActivity() {
         val h = NebulosCoreHost.install(this, session, System.GB, UiOptions(title = intent.getStringExtra("nebulos.title") ?: title))
         hooks = h
         h.setTargetFps(60)
-        h.setLoadingText("Starting Super Mario Bros.")
+        h.setLoadingText("Starting ${intent.getStringExtra("nebulos.title") ?: "the game"}")
         try { GbNative.nativeStart() } catch (t: Throwable) { Log.e(TAG, "virtual pad: $t") }
         Thread({ prepare(h) }, "gb-prepare").start()
     }

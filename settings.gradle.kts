@@ -1,7 +1,7 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 rootProject.name = "Nebulos"
-include(":app", ":nebulos-api")
+include(":app", ":nebulos-api", ":shared")
 
 // -Pnebulos.cores=azahar (or azahar,ph ...) includes only those cores; without it every core is included. Needed when only some of the
 // sibling *-src checkouts exist. app/build.gradle.kts reads the same property to link the matching modules.
@@ -252,3 +252,8 @@ if (want("longshot")) include(":recomp-common", ":core-longshot")
 
 // :core-tww (GameCube, The Wind Waker USA): the zeldaret/tww decompilation as a native port (./ww-src). Build first: ww-src/build_android.sh (strips into ww-src/nebulos-jniLibs).
 if (want("tww")) include(":recomp-common", ":core-tww")
+
+// (The old per-game handheld cores core-gb, tmc, emerald, ruby, firered, mzm, mfusion and oracles are no longer linked into the app or registered since 2026-12-21; the modules stay in the tree until the user has tested core-gba.)
+// :core-gba (Game Boy / Game Boy Color / Game Boy Advance, every game): mGBA from ../mgba-src (a plain clone of github.com/mgba-emu/mgba) behind gbacore/nb_gba.c.
+// The game file is read at run time; nothing is staged. Built by CMake from the module. See docs/ios-duo-plan.md.
+if (want("gba") && file("../mgba-src").isDirectory) include(":core-gba")

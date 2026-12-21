@@ -1,8 +1,10 @@
 package com.noryan.nebulos.core.zelda3
 
-import java.io.ByteArrayOutputStream
-import java.security.MessageDigest
-import java.util.PriorityQueue
+import com.noryan.nebulos.shared.snes.ByteOut
+import com.noryan.nebulos.shared.snes.IntMinQueue
+import com.noryan.nebulos.shared.snes.hex
+import com.noryan.nebulos.shared.snes.sha1
+import com.noryan.nebulos.shared.snes.sha256
 
 /**
  * Builds `zelda3_assets.dat` straight from the user's own US ROM.
@@ -25,7 +27,7 @@ object Zelda3Assets {
                 "This is not the US version of A Link to the Past (the file size is wrong).",
             )
         }
-        val sha1 = MessageDigest.getInstance("SHA-1").digest(data).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val sha1 = sha1(data).hex()
         require(sha1 == ROM_SHA1) {
             "This ROM is not supported. An unmodified US copy of A Link to the Past is required."
         }
@@ -175,19 +177,19 @@ object Zelda3Assets {
     private fun u16Bytes(values: IntArray) = wordBytes(values, 0..65535)
     private fun i16Bytes(values: IntArray) = wordBytes(values, -32768..32767)
 
-    private fun ByteArrayOutputStream.le16(v: Int) {
+    private fun ByteOut.le16(v: Int) {
         write(v and 0xff)
         write((v shr 8) and 0xff)
     }
 
-    private fun ByteArrayOutputStream.le32(v: Int) {
+    private fun ByteOut.le32(v: Int) {
         le16(v)
         le16(v ushr 16)
     }
 
     /** Several arrays in one blob: end offsets, the data, then the count (which also tells the offset width). */
     private fun packArrays(arrays: List<ByteArray>): ByteArray {
-        val out = ByteArrayOutputStream()
+        val out = ByteOut()
         if (arrays.isEmpty()) return out.toByteArray()
         var offset = 0
         val offsets = IntArray(arrays.size - 1) {
@@ -246,15 +248,15 @@ object Zelda3Assets {
         }
 
         private fun assetFile(): ByteArray {
-            val keys = ByteArrayOutputStream()
+            val keys = ByteOut()
             for (name in assets.keys) {
-                keys.write(name.toByteArray(Charsets.UTF_8))
+                keys.write(name.encodeToByteArray())
                 keys.write(0)
             }
             val keySig = keys.toByteArray()
-            val out = ByteArrayOutputStream(1 shl 20)
-            out.write("Zelda3_v0     \n\u0000".toByteArray(Charsets.US_ASCII))
-            out.write(MessageDigest.getInstance("SHA-256").digest(keySig))
+            val out = ByteOut(1 shl 20)
+            out.write("Zelda3_v0     \n\u0000".encodeToByteArray())
+            out.write(sha256(keySig))
             out.write(ByteArray(32))
             out.le32(assets.size)
             out.le32(keySig.size)
@@ -709,7 +711,7 @@ object Zelda3Assets {
             val widths = rom.bytes(0x8ecadf, 99)
             packed("kDialogueFont", listOf(packArrays(listOf(font, widths))))
 
-            val language = "us".toByteArray(Charsets.US_ASCII)
+            val language = "us".encodeToByteArray()
             packed("kDialogueMap", listOf(packArrays(listOf(language, byteArrayOf(0, 0, 0)))))
         }
 
@@ -1099,7 +1101,7 @@ object Zelda3Assets {
         private val memory = IntArray(0x10000) { -1 } // -1 = not loaded
         private val used = BooleanArray(0x10000)
         private val kinds = HashMap<Int, Kind>()
-        private val queue = PriorityQueue<Int>()
+        private val queue = IntMinQueue()
 
         init {
             var ea = source
@@ -1247,7 +1249,7 @@ object Zelda3Assets {
         }
 
         private fun soundEffects() {
-            val effects = java.util.TreeSet<Int>()
+            val effects = HashSet<Int>()
             fun list(base: Int, count: Int, hasEcho: Boolean) {
                 for (i in 0 until count) {
                     val ea = word(base + i * 2)
@@ -1263,7 +1265,8 @@ object Zelda3Assets {
                 0x1a5b, 0x1d1c, 0x1ee2, 0x1f13, 0x1f1c, 0x252d, 0x2533, 0x26a2, 0x277e,
                 0x279d, 0x27c9, 0x27f6, 0x2807, 0x2818, 0x2829, 0x2831, 0x284a,
             )) effects.add(ea)
-            for (ea in effects) soundEffect(ea, effects.higher(ea) ?: 0)
+            val sortedEffects = effects.sorted()
+            for ((i, ea) in sortedEffects.withIndex()) soundEffect(ea, sortedEffects.getOrNull(i + 1) ?: 0)
         }
 
         private fun soundEffect(start: Int, next: Int) {
@@ -1293,7 +1296,7 @@ object Zelda3Assets {
 
         /** The used regions as (length, address, data) blocks, ended by a zero length. */
         private fun loadableSequence(): ByteArray {
-            val out = ByteArrayOutputStream()
+            val out = ByteOut()
             var i = 0
             while (i < 0x10000) {
                 if (!used[i]) {

@@ -310,7 +310,7 @@ object GameSpecificCores {
     fun isMarioBros3(title: String?): Boolean = title != null && Regex("^\\s*super\\s+mario\\s+bros\\.?\\s*3\\s*([(\\[].*)?$", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** Game Boy games the gb core runs (Pokemon Red/Blue/Yellow/Gold/Silver/Crystal, Super Mario Land 1 and 2, Link's Awakening DX), recognised by title; keep in step with GbCore.GAMES. */
-    fun isGbRecompGame(title: String?): Boolean = title != null && Regex("^\\s*pok.mon\\W+(red|blue|yellow|gold|silver|crystal)\\b|^\\s*super\\W*mario\\W*land\\b|^\\s*metroid\\W*(ii|2)\\b|link.?s\\W*awakening\\W*dx", RegexOption.IGNORE_CASE).containsMatchIn(title)
+    fun isGbRecompGame(title: String?): Boolean = title != null && Regex("^\\s*pok.mon\\W+(red|blue|yellow|gold|silver|crystal)\\b|^\\s*super\\W*mario\\W*land\\b|^\\s*metroid\\W*(ii|2)\\b|link.?s\\W*awakening", RegexOption.IGNORE_CASE).containsMatchIn(title)
 
     /** The Legend of Zelda: A Link Between Worlds (3DS; 32-bit native port, albw core), recognised by title. */
     fun isLinkBetweenWorlds(title: String?): Boolean = title != null && Regex("link\\W+between\\W+worlds", RegexOption.IGNORE_CASE).containsMatchIn(title)

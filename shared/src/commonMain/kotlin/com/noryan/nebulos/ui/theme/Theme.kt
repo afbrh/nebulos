@@ -6,11 +6,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.noryan.nebulos.R
+import nebulos.shared.generated.resources.Res
+import nebulos.shared.generated.resources.hylian_pixel
+import org.jetbrains.compose.resources.Font
 
 // Same palette and pixel font as RomRunner: true-black OLED background, brand orange highlight.
 val Slate90 = Color(0xFF000000)
@@ -21,25 +22,23 @@ val HighlightColor = BrandOrange
 /** Games that run on a native port / recompilation core instead of an emulation core (home screen list). */
 val NativePortColor = Color(0xFF22D3EE)
 
-val Silkscreen = FontFamily(Font(R.font.silkscreen_regular))
-
 /** Chunky 5x7 pixel face in the spirit of the SNES Zelda dialogue text (drawn from scratch by tools/make_hylian_font.py); the whole app uses it. */
-val HylianPixel = FontFamily(Font(R.font.hylian_pixel))
+@Composable fun hylianPixel(): FontFamily = FontFamily(Font(Res.font.hylian_pixel))
 
-private fun ts(size: Int) = TextStyle(fontFamily = HylianPixel, fontWeight = FontWeight.Normal, fontSize = size.sp)
+private fun ts(size: Int, f: FontFamily) = TextStyle(fontFamily = f, fontWeight = FontWeight.Normal, fontSize = size.sp)
 
-val NebulosTypography = Typography(
-    displayLarge = ts(40), displayMedium = ts(34), displaySmall = ts(30),
-    headlineLarge = ts(28), headlineMedium = ts(24), headlineSmall = ts(20),
-    titleLarge = ts(26), titleMedium = ts(17), titleSmall = ts(15),
-    bodyLarge = ts(16), bodyMedium = ts(15), bodySmall = ts(13),
-    labelLarge = ts(15), labelMedium = ts(13), labelSmall = ts(12)
+fun nebulosTypography(f: FontFamily) = Typography(
+    displayLarge = ts(40, f), displayMedium = ts(34, f), displaySmall = ts(30, f),
+    headlineLarge = ts(28, f), headlineMedium = ts(24, f), headlineSmall = ts(20, f),
+    titleLarge = ts(26, f), titleMedium = ts(17, f), titleSmall = ts(15, f),
+    bodyLarge = ts(16, f), bodyMedium = ts(15, f), bodySmall = ts(13, f),
+    labelLarge = ts(15, f), labelMedium = ts(13, f), labelSmall = ts(12, f)
 )
 
 @Composable
 fun NebulosTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(primary = HighlightColor, onPrimary = BrandNavy, secondary = Amber80, onBackground = Color(0xFFF4F5FA), onSurface = Color(0xFFF4F5FA), onSurfaceVariant = Color(0xFFB8B8C4), background = Slate90, surface = Slate90),
-        typography = NebulosTypography, content = content
+        typography = nebulosTypography(hylianPixel()), content = content
     )
 }

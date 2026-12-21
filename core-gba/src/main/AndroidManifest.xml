@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- The game screen of every Game Boy / Color / Advance game. Its own process: the emulator's global state never shares an address space with another core. -->
+        <activity
+            android:name="com.noryan.nebulos.core.gba.GbaActivity"
+            android:process=":gba"
+            android:taskAffinity="com.noryan.nebulos.gba"
+            android:launchMode="singleTask"
+            android:exported="false"
+            android:alwaysRetainTaskState="true"
+            android:screenOrientation="sensorLandscape"
+            android:preferMinimalPostProcessing="true"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection|density|colorMode|grammaticalGender|fontWeightAdjustment" />
+    </application>
+</manifest>

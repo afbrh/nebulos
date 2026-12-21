@@ -1,0 +1,2 @@
+headers = nb_gba.h
+package = nebulos.gba
