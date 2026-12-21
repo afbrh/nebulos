@@ -35,6 +35,17 @@ kotlin {
                     includeDirs(nes)
                     extraOpts("-libraryPath", "${nes}/build/$dir", "-staticLibrary", "libnescore.a")
                 }
+            // the recompiled DS games (dscore/build-ios.sh <ph|st> <rom>): PERSONAL builds, the libraries hold game code
+            val ds = rootProject.file("dscore")
+            listOf("ph" to "nbph_", "st" to "nbst_").forEach { (game, prefix) ->
+                if (ds.resolve("build/$game/$dir-lib/lib${game}core.a").exists())
+                    t.compilations.getByName("main").cinterops.create("${game}core") {
+                        defFile(project.file("src/nativeInterop/cinterop/${game}core.def"))
+                        includeDirs(ds)
+                        compilerOpts("-DNBD_PREFIX=$prefix")
+                        extraOpts("-libraryPath", "${ds}/build/$game/$dir-lib", "-staticLibrary", "lib${game}core.a")
+                    }
+            }
             // the snesrev ports (A Link to the Past, ...): snescore/build-ios.sh <game> makes snescore/build/<game>/<sim|device>/lib<game>core.a
             val snes = rootProject.file("snescore")
             listOf("zelda3" to "nbz3_", "smw" to "nbsmw_", "sm" to "nbsm_").forEach { (game, prefix) ->

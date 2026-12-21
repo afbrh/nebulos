@@ -24,10 +24,14 @@ fun MainViewController() = ComposeUIViewController {
             val saves = "${IosLibrary.root}/saves".also { platform.Foundation.NSFileManager.defaultManager.createDirectoryAtPath(it, true, null, null) }
             val rom = "${IosLibrary.root}/games/${g.fileName}"
             val port = IosSnesGames.portFor(g.title)
-            if (g.fileName.endsWith(".nes", true)) {
+            if (g.fileName.endsWith(".nds", true)) {
+                // a DS game: the recompiled library for it (personal build) plays the ROM
+                val session = remember(g.id) { runCatching { IosDsSession(if (g.title.contains("Spirit Tracks", true)) StApi else PhApi, rom, "$saves/${g.title}.sav", "$saves/${g.title}.state", cornerRight = !g.title.contains("Spirit Tracks", true)) }.getOrNull() }
+                if (session != null) EmulatorScreen(session, close, externalKeys = { IosPad.keys() }) else { androidx.compose.runtime.LaunchedEffect(Unit) { close() } }
+            } else if (g.fileName.endsWith(".nes", true)) {
                 // any NES cartridge: no game data to build, the machine reads the ROM
                 val session = remember(g.id) { runCatching { IosSnesSession(NesApi, rom, "$saves/${g.title}.sav", "$saves/${g.title}.state") }.getOrNull() }
-                if (session != null) EmulatorScreen(session, close) else { androidx.compose.runtime.LaunchedEffect(Unit) { close() } }
+                if (session != null) EmulatorScreen(session, close, externalKeys = { IosPad.keys() }) else { androidx.compose.runtime.LaunchedEffect(Unit) { close() } }
             } else if (port != null) {
                 // a Super Nintendo game: the first start builds the game data from the ROM (some seconds), then plays
                 val session by produceState<Any?>(null, g.id) {
@@ -40,11 +44,11 @@ fun MainViewController() = ComposeUIViewController {
                     null -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Text("GETTING THE GAME READY", color = Color.White) }
                     is String -> { Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Text(s, color = Color.White, modifier = Modifier.padding(24.dp)) }
                         androidx.compose.runtime.LaunchedEffect(s) { kotlinx.coroutines.delay(4000); close() } }
-                    else -> EmulatorScreen(s as EmuSession, close)
+                    else -> EmulatorScreen(s as EmuSession, close, externalKeys = { IosPad.keys() })
                 }
             } else {
                 val session = remember(g.id) { runCatching { IosGbaSession(rom, saves) }.getOrNull() }
-                if (session != null) EmulatorScreen(session, close) else { androidx.compose.runtime.LaunchedEffect(Unit) { close() } }
+                if (session != null) EmulatorScreen(session, close, externalKeys = { IosPad.keys() }) else { androidx.compose.runtime.LaunchedEffect(Unit) { close() } }
             }
         },
         settingsRows = {

@@ -57,7 +57,6 @@ GAMES = {
     "The Legend of Zelda - A Link Between Worlds.cci": ("N3DS", "albw", "rom"),
     "The Legend of Zelda - Ocarina of Time 3D.cci": ("N3DS", "azahar", "rom"),
     "The Legend of Zelda - Majora's Mask 3D.cci": ("N3DS", "azahar", "rom"),
-    "The Legend of Zelda - Triforce Heroes.cci": ("N3DS", "azahar", "rom"),
 }
 
 # More games, each run by its own core. Their cores were cut for a while on 2026-12-01 and are back (git tag pre-scope-cut-2026-12-01 is
@@ -70,11 +69,9 @@ MORE_GAMES = {
     "Metroid - Other M.rvz": ("WII", "otherm", "data"),
     "Super Mario Sunshine.ciso": ("GAMECUBE", "sunshine", "rom"),
     "The Legend of Zelda - Twilight Princess (GameCube).ciso": ("GAMECUBE", "dusklight", "rom"),
-    "The Legend of Zelda - Four Swords Adventures.ciso": ("GAMECUBE", "dolphin", "rom"),
     "The Legend of Zelda - Ocarina of Time.z64": ("N64", "shipwright", "data"),
     "The Legend of Zelda - Oracle of Ages.gbc": ("GBC", "gba", "rom"),
     "The Legend of Zelda - Oracle of Seasons.gbc": ("GBC", "gba", "rom"),
-    "The Legend of Zelda - Four Swords.gba": ("GBA", "fsw", "rom"),   # the GBA cartridge "A Link to the Past & Four Swords" (USA), run by Pedestal
     "The Legend of Zelda - Phantom Hourglass.nds": ("NDS", "ph", "rom"),
     "The Legend of Zelda - Spirit Tracks.nds": ("NDS", "st", "rom"),
     "The Legend of Zelda II - The Adventure of Link.nes": ("NES", "zelda2", "rom"),
@@ -202,7 +199,6 @@ IDS = {
     "gba:BMXE": "Metroid - Zero Mission.gba",
     "gba:AMTE": "Metroid - Fusion.gba",
     "gba:BZME": "The Legend of Zelda - The Minish Cap.gba",
-    "gba:AZLE": "The Legend of Zelda - Four Swords.gba",
     "gba:BPEE": "Pokemon - Emerald Version.gba",
     "gba:AXVE": "Pokemon - Ruby Version.gba",
     "gba:BPRE": "Pokemon - FireRed Version.gba",
@@ -223,8 +219,6 @@ IDS = {
     "3ds:CTR-P-BZLE": "The Legend of Zelda - A Link Between Worlds.cci",
     "3ds:CTR-P-AQEE": "The Legend of Zelda - Ocarina of Time 3D.cci",
     "3ds:CTR-P-AJRE": "The Legend of Zelda - Majora's Mask 3D.cci",
-    "3ds:CTR-P-EA3E": "The Legend of Zelda - Triforce Heroes.cci",
-    "3ds:CTR-P-EA3P": "The Legend of Zelda - Triforce Heroes.cci",
     "disc:G2ME01": "Metroid Prime 2 - Echoes.ciso",
     "disc:RM3E01": "Metroid Prime 3 - Corruption.rvz",
     "disc:R3OE01": "Metroid - Other M.rvz",
@@ -234,7 +228,4 @@ IDS = {
     "disc:GZ2E01": "The Legend of Zelda - Twilight Princess (GameCube).ciso",
     "disc:GZ2P01": "The Legend of Zelda - Twilight Princess (GameCube).ciso",
     "disc:GZ2J01": "The Legend of Zelda - Twilight Princess (GameCube).ciso",
-    "disc:G4SE01": "The Legend of Zelda - Four Swords Adventures.ciso",
-    "disc:G4SP01": "The Legend of Zelda - Four Swords Adventures.ciso",
-    "disc:G4SJ01": "The Legend of Zelda - Four Swords Adventures.ciso",
 }

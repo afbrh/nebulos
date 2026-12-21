@@ -183,8 +183,6 @@ if (want("msr")) include(":recomp-common", ":core-msr")
 // nebulos-local, never pushed). No game data in them; read from the user's ROM at run time.
 if (want("mzm")) include(":recomp-common", ":core-mzm")
 if (want("mfusion")) include(":recomp-common", ":core-mfusion")
-// :core-fsw (GBA, Four Swords): Pedestal (../pedestal-src, local, never published; the library holds code recompiled from the ROM). Library built on the Mac.
-if (want("fsw")) include(":recomp-common", ":core-fsw")
 
 // :core-nsmbu (Switch, New Super Mario Bros. U Deluxe, 32-bit): the port in ../nsmbud-research/trial32 (local, never published: the shared Switch runtime
 // built for armv7); no game code in it. Its 32-bit program is built outside Gradle first (trial32/build.sh). See core-nsmbu/README-nsmbu.md.

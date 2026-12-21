@@ -12,7 +12,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.noryan.nebulos.duo
         INFOPLIST_FILE: App/Info.plist
         FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
-        OTHER_LDFLAGS: ["-framework", "NebulosShared"]
+        OTHER_LDFLAGS: ["-framework", "NebulosShared", "-lc++"]
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO

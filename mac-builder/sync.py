@@ -73,8 +73,8 @@ def known_rows():
     return rows
 
 
-# games the app places by their name (the Timeline's Four Swords spot): listed under the builder's name whatever the file is called
-FIXED_NAMES = {"The Legend of Zelda - Four Swords.gba"}
+# games the app places by their name: listed under the builder's name whatever the file is called (none now: Four Swords was removed 2026-12-21)
+FIXED_NAMES = set()
 
 
 def plan(roms, keys=None):

@@ -35,7 +35,6 @@ TARGETS = {
     "wwhd": [("internal", "wwhd/game"), ("internal", "staged/wwhd")],
     "oracles-ages": [("internal", "staged/oracles-ages")],
     "oracles-seasons": [("internal", "staged/oracles-seasons")],
-    "fsw": [("internal", "staged/fsw")],
     "mfusion": [("internal", "staged/mfusion")],
     "echoes": [("internal", "staged/echoes")],
     "corruption": [("internal", "staged/corruption")],
@@ -79,11 +78,11 @@ def lib_key(core, file_name):
 GRADLE_LIBS = {"zelda3": "libzelda3_main.so", "smw": "libsmw_main.so", "supermetroid": "libsupermetroid_main.so", "sunshine": "libsms.so",
                "shipwright": "libsoh.so", "twoship": "lib2ship.so"}
 # the game-library cores: their game file still goes to the device as a private copy (romcopy); the library is built and copied in addition
-LIBRARIES = set(GB_KEYS) | {"smb3", "zelda1", "metroid1", "smb1", "mzm", "mfusion", "fsw", "emerald", "ruby", "firered", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine", "tmc", "zelda2", "oracles-ages", "oracles-seasons", "ph", "st"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
+LIBRARIES = set(GB_KEYS) | {"smb3", "zelda1", "metroid1", "smb1", "mzm", "mfusion", "emerald", "ruby", "firered", "echoes", "corruption", "sotc", "darkcloud", "ico", "darkchronicle", "supermetroid", "sunshine", "tmc", "zelda2", "oracles-ages", "oracles-seasons", "ph", "st"}      # (cores with a library AND a game file the builder copies as a private copy; tphd/otherm/longshot have their own data kind)
 # every core with a staged library (its engine id is tracked per device: a new app build means building the library again)
 LIB_CORES = LIBRARIES | set(GRADLE_LIBS) | {"wwhd", "sm64", "jak", "tphd", "smg2", "longshot", "galaxy", "gow"}
 # free space the Mac needs while preparing (GB); 30 when not listed
-NEEDS_GB = {"gow": 24, "smb3": 2, "emerald": 8, "ruby": 8, "firered": 8, "sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "zelda1": 2, "metroid1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "tmc": 3, "zelda2": 2, "oracles-ages": 2, "oracles-seasons": 2, "ph": 3, "st": 3, "wwhd": 6, "fsw": 4, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
+NEEDS_GB = {"gow": 24, "smb3": 2, "emerald": 8, "ruby": 8, "firered": 8, "sotc": 5, "corruption": 20, "echoes": 3, "darkcloud": 3, "ico": 3, "darkchronicle": 3, "zelda1": 2, "metroid1": 2, "smb1": 2, "mzm": 2, "mfusion": 2, "tmc": 3, "zelda2": 2, "oracles-ages": 2, "oracles-seasons": 2, "ph": 3, "st": 3, "wwhd": 6, "galaxy": 12, "zelda3": 1, "smw": 1, "sm64": 1, "shipwright": 1, "twoship": 1, "longshot": 1}
 for _k in GB_KEYS:
     NEEDS_GB.setdefault(_k, 2)
 # Where a card target goes on a device with no card (or when the user keeps game data on internal storage): the folder each core looks in when the game's
@@ -1338,59 +1337,6 @@ def _apply_patches(repo, patches, tmp):
         r = git("apply", patch)
         if r.returncode:
             raise SystemExit(f"error: engine patch {patch.name} does not apply:\n{r.stderr[-500:]}")
-
-
-def _prepare_fsw(rom, ctx, log):
-    """Four Swords (GBA, US): Pedestal (../pedestal-src) recompiles the player's own ROM into C++ (gba_recompile), which is built for the device with the
-    Nebulos host (pedestal-src/nebulos). The library holds code made from the ROM, so it is only ever built here and copied to the device."""
-    sources = Path(os.environ.get("NEBULOS_SOURCES", Path(__file__).resolve().parent.parent.parent))
-    root = Path(__file__).resolve().parent.parent
-    src = sources / "pedestal-src"
-    sdl = sources / "botwrecomp-src/android/deps/out-static"
-    vpad = root / "recomp-common/src/main/cpp/recomp_vpad.c"
-    for need in (src / "nebulos/CMakeLists.txt", src / "gbarecomp/CMakeLists.txt", sdl, vpad):
-        if not need.exists():
-            raise SystemExit(f"error: {need} is not there")
-    cm, ninja, ndk = _cmake_tools("27")
-    work = Path(ctx["tmp"]) / "fsw-build"
-    rmtree_all(work)
-    work.mkdir(parents=True)
-    tool = src / "gbarecomp/build/gba_recompile"
-    if not tool.is_file():
-        log("  fsw: building the recompiler ...")
-        _sh([cm, "-S", src / "gbarecomp", "-B", src / "gbarecomp/build", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release"], work / "tool-configure.log", "configuring the recompiler")
-        _sh([cm, "--build", src / "gbarecomp/build", "--target", "gba_recompile"], work / "tool-build.log", "building the recompiler")
-    # the engine's local patches (pedestal-src/patches/gbarecomp): applied once, skipped when already in
-    _apply_patches(src / "gbarecomp", sorted((src / "patches/gbarecomp").glob("*.patch")), Path(ctx["tmp"]))
-    # the game's code and the replacement BIOS's code, made from the ROM on this Mac (never committed; see pedestal-src/CLAUDE.md)
-    shim = work / "bin"
-    shim.mkdir()
-    (shim / "sha1sum").write_text('#!/bin/sh\nexec shasum "$@"\n')
-    (shim / "sha1sum").chmod(0o755)
-    env = dict(os.environ, PATH=f"{shim}:{os.environ['PATH']}")
-    (src / "roms").mkdir(exist_ok=True)
-    shutil.copy2(rom, src / "roms/zelda_lttp_four_swords_usa.gba")
-    log("  fsw: recompiling the ROM ...")
-    for script in ("tools/regen.sh", "tools/regen_bios.sh"):
-        with open(work / f"{Path(script).stem}.log", "w") as f:
-            r = subprocess.run(["bash", str(src / script)], cwd=src, env=env, stdout=f, stderr=subprocess.STDOUT)
-        if r.returncode:
-            raise SystemExit(f"error: {script} failed:\n" + (work / f"{Path(script).stem}.log").read_text()[-700:])
-    log("  fsw: compiling for the device ...")
-    _sh([cm, "-S", src / "nebulos", "-B", work / "android", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
-         f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}", "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-30",
-         "-DCMAKE_BUILD_TYPE=Release", "-DNEBULOS_CORE=fsw", f"-DNEBULOS_SDL3_STATIC={sdl}", f"-DNEBULOS_VPAD_SOURCE={vpad}"],
-        work / "configure.log", "configuring")
-    _sh([cm, "--build", work / "android", "--target", "fsw_main"], work / "build.log", "compiling the game")
-    found = sorted((work / "android").rglob("libfsw_main.so"))
-    if not found:
-        raise SystemExit("error: the library was not made")
-    strip = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip"
-    if strip.is_file():
-        subprocess.run([str(strip), "--strip-unneeded", str(found[0])], check=False)
-    info = stage_library("fsw", found[0], ctx["stage"])
-    rmtree_all(work)
-    return info
 
 
 def _prepare_mfusion(rom, ctx, log):
