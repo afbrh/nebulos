@@ -24,7 +24,17 @@ fun MainViewController() = ComposeUIViewController {
             val saves = "${IosLibrary.root}/saves".also { platform.Foundation.NSFileManager.defaultManager.createDirectoryAtPath(it, true, null, null) }
             val rom = "${IosLibrary.root}/games/${g.fileName}"
             val port = IosSnesGames.portFor(g.title)
-            if (g.fileName.endsWith(".nds", true)) {
+            val n64 = g.fileName.substringAfterLast('.').lowercase() in listOf("z64", "n64", "v64")
+            val shipApi = if (!n64 || g.title.contains("3D", true)) null else if (g.title.contains("Ocarina of Time", true)) OotApi else if (g.title.contains("Majora", true)) MmApi else null
+            if (shipApi != null) {
+                // an N64 Zelda through its native port (Ship of Harkinian / 2 Ship 2 Harkinian): the first start makes the game files from the ROM
+                val home = "${IosLibrary.root}/data/${if (shipApi === OotApi) "shipwright" else "twoship"}"
+                val err = remember(g.id) { IosShip.prepare(shipApi, home) }
+                if (err == null) ShipScreen(shipApi, rom, home, close) else {
+                    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Text(err, color = Color.White, modifier = Modifier.padding(24.dp)) }
+                    androidx.compose.runtime.LaunchedEffect(err) { kotlinx.coroutines.delay(4000); close() }
+                }
+            } else if (g.fileName.endsWith(".nds", true)) {
                 // a DS game: the recompiled library for it (personal build) plays the ROM
                 val session = remember(g.id) { runCatching { IosDsSession(if (g.title.contains("Spirit Tracks", true)) StApi else PhApi, rom, "$saves/${g.title}.sav", "$saves/${g.title}.state", cornerRight = !g.title.contains("Spirit Tracks", true)) }.getOrNull() }
                 if (session != null) EmulatorScreen(session, close, externalKeys = { IosPad.keys() }) else { androidx.compose.runtime.LaunchedEffect(Unit) { close() } }

@@ -22,6 +22,9 @@ internal object ShipwrightFiles {
 
     /** `name -> value`, dotted names nest. Applied on top of the user's existing file on every launch. */
     private val PINNED: Map<String, Any> = linkedMapOf(
+        // the right stick is the camera (free look); the C buttons sit on X, Y, Select and the right stick click (see ShipwrightInput)
+        "gSettings.FreeLook.Enabled" to 1,
+        "gSettings.Controls.RightStickAim" to 1,
         // 60 fps by interpolation (game speed unchanged); never follow the display refresh rate
         "gSettings.InterpolationFPS" to FPS,
         "gSettings.MatchRefreshRate" to 0,
@@ -87,6 +90,11 @@ internal object ShipwrightFiles {
         val f = File(home, "shipofharkinian.json")
         val root = runCatching { JSONObject(f.readText()) }.getOrElse { JSONObject() }
         val cvars = root.optJSONObject("CVars") ?: JSONObject().also { root.put("CVars", it) }
+        // the C buttons moved off the right stick: bindings made by an older build are dropped once, so the new defaults are made
+        if (cvars.optInt("gNebulosPad", 0) < 2) {
+            cvars.optJSONObject("gSettings")?.remove("Controllers")
+            cvars.put("gNebulosPad", 2)
+        }
         for ((name, value) in PINNED) {
             val parts = name.split('.')
             var o = cvars

@@ -46,6 +46,21 @@ kotlin {
                         extraOpts("-libraryPath", "${ds}/build/$game/$dir-lib", "-staticLibrary", "lib${game}core.a")
                     }
             }
+            // Ship of Harkinian (Ocarina of Time): the whole game and its libraries in one static library (shipcore/build-ios.sh)
+            val ship = rootProject.file("shipcore")
+            if (ship.resolve("build/$dir/libshipcore.a").exists())
+                t.compilations.getByName("main").cinterops.create("shipcore") {
+                    defFile(project.file("src/nativeInterop/cinterop/shipcore.def"))
+                    includeDirs(ship)
+                    extraOpts("-libraryPath", "${ship}/build/$dir", "-staticLibrary", "libshipcore.a")
+                }
+            // 2 Ship 2 Harkinian (Majora's Mask): shipcore/build-ios-2ship.sh
+            if (ship.resolve("build/2ship-$dir/lib2shipcore.a").exists())
+                t.compilations.getByName("main").cinterops.create("twoshipcore") {
+                    defFile(project.file("src/nativeInterop/cinterop/twoshipcore.def"))
+                    includeDirs(ship)
+                    extraOpts("-libraryPath", "${ship}/build/2ship-$dir", "-staticLibrary", "lib2shipcore.a")
+                }
             // the snesrev ports (A Link to the Past, ...): snescore/build-ios.sh <game> makes snescore/build/<game>/<sim|device>/lib<game>core.a
             val snes = rootProject.file("snescore")
             listOf("zelda3" to "nbz3_", "smw" to "nbsmw_", "sm" to "nbsm_").forEach { (game, prefix) ->

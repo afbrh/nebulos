@@ -1,0 +1,333 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 35fcc9b02..28d7cec5b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -174,6 +174,26 @@ add_compile_definitions(CONTROLLERBUTTONS_T=uint32_t)
+ ################################################################################
+ # Sub-projects
+ ################################################################################
++if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
++    include(FetchContent)
++    set(PNG_STATIC ON CACHE BOOL "" FORCE)
++    set(PNG_SHARED OFF CACHE BOOL "" FORCE)
++    set(PNG_TESTS OFF CACHE BOOL "" FORCE)
++    set(PNG_TOOLS OFF CACHE BOOL "" FORCE)
++    set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
++    FetchContent_Declare(
++        PNG
++        GIT_REPOSITORY https://github.com/pnggroup/libpng.git
++        GIT_TAG v1.6.43
++        OVERRIDE_FIND_PACKAGE
++    )
++    FetchContent_MakeAvailable(PNG)
++    if(NOT TARGET PNG::PNG)
++        add_library(PNG::PNG ALIAS png_static)
++    endif()
++    set(PNG_PNG_INCLUDE_DIR ${png_SOURCE_DIR} ${png_BINARY_DIR} CACHE PATH "" FORCE)
++endif()
++
+ add_subdirectory(libultraship ${CMAKE_BINARY_DIR}/libultraship)
+ target_compile_definitions(libultraship PUBLIC INCLUDE_MPQ_SUPPORT)
+ # LUS ships no PCH of its own and these headers dominate its build. Done here rather than in the
+@@ -338,7 +358,7 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "Darwin")
+     set(CPACK_GENERATOR "Bundle")
+ endif()
+ 
+-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
++if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS"))
+     set(CPACK_PROJECT_CONFIG_FILE ${CMAKE_SOURCE_DIR}/CMake/Packaging-2.cmake)
+     include(CMake/Packaging.cmake)
+ endif()
+diff --git a/OTRExporter b/OTRExporter
+--- a/OTRExporter
++++ b/OTRExporter
+@@ -1 +1 @@
+-Subproject commit 07f3d88c47427bd4dd00b5f672821b69dfdf12b9
++Subproject commit 07f3d88c47427bd4dd00b5f672821b69dfdf12b9-dirty
+diff --git a/mm/2s2h/BenGui/Notification.cpp b/mm/2s2h/BenGui/Notification.cpp
+index 0bdd9ccf4..e1438e183 100644
+--- a/mm/2s2h/BenGui/Notification.cpp
++++ b/mm/2s2h/BenGui/Notification.cpp
+@@ -1,5 +1,5 @@
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ #include <ship/port/mobile/MobileImpl.h>
+ #endif
+ #include "Notification.h"
+@@ -133,7 +133,7 @@ void Window::UpdateElement() {
+ }
+ 
+ void Emit(Options notification) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     // Nebulos embedding: the host owns every overlay; 2Ship toasts (autosave, controller, ...) are dropped.
+     if (Ship::Mobile::NebulosEmbedded()) {
+         return;
+diff --git a/mm/2s2h/BenPort.cpp b/mm/2s2h/BenPort.cpp
+index b62b93989..91b6d571d 100644
+--- a/mm/2s2h/BenPort.cpp
++++ b/mm/2s2h/BenPort.cpp
+@@ -70,11 +70,13 @@ CrowdControl* CrowdControl::Instance;
+ #include "2s2h/PresetManager/PresetManager.h"
+ #include "2s2h/config/ConfigUpdaters.h"
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ #include <atomic>
+ #include <cstdlib>
+ #include <thread>
+ #include <ship/port/mobile/MobileImpl.h>
++#endif
++#ifdef __ANDROID__
+ extern "C" void Android_SetDataRootPath(const char* path) {
+     if (path != nullptr) {
+         Ship::Context::SetAndroidDataRootPath(path);
+@@ -286,7 +288,7 @@ namespace BenGui {
+ extern std::shared_ptr<BenGui::BenMenu> mBenMenu;
+ }
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ // Nebulos embedding: the host shows the loading screen / error panel; 2Ship shows nothing while it prepares its game files.
+ [[noreturn]] static void NebulosFatal(const std::string& title, const std::string& message) {
+     Ship::Mobile::NebulosEvent(2, title, message);
+@@ -348,7 +350,7 @@ static void NebulosExtract(const std::string& installPath, const std::string& da
+ #endif
+ 
+ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     // Nebulos embedding: prepare mm.o2r headlessly (no popups, no file picker, no ImGui frames) and go straight to the game.
+     if (Ship::Mobile::NebulosEmbedded()) {
+         CheckAndCreateModFolder();
+@@ -1052,7 +1054,7 @@ bool VerifyArchiveVersion(ArchiveVersion version) {
+ }
+ 
+ extern "C" void InitOTR(int argc, char* argv[]) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     Ship::Mobile::InitThreadDiagnostics();
+ #endif
+     OTRGlobals::Instance = new OTRGlobals();
+@@ -1264,7 +1266,7 @@ extern "C" void Graph_StartFrame() {
+ #endif
+ }
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ extern "C" void ResourceMgr_ReleaseGameStateTextures() {
+     // Called on the game/render thread after actors and the state arena are destroyed.
+     FrameInterpolation_ClearRecordings();
+@@ -1315,7 +1317,7 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
+ 
+ // C->C++ Bridge
+ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     Ship::Mobile::NebulosOnGameFrame();
+ #endif
+     {
+diff --git a/mm/2s2h/Extractor/Extract.cpp b/mm/2s2h/Extractor/Extract.cpp
+index 6b0d4cfa4..cabb92a92 100644
+--- a/mm/2s2h/Extractor/Extract.cpp
++++ b/mm/2s2h/Extractor/Extract.cpp
+@@ -40,8 +40,10 @@
+ #endif
+ 
+ #ifdef __ANDROID__
+-#include <SDL2/SDL.h>
+ #include <jni.h>
++#endif
++#if defined(__ANDROID__) || defined(__IOS__)
++#include <SDL2/SDL.h>
+ #include <string>
+ #include <chrono>
+ #include <thread>
+@@ -106,7 +108,7 @@ extern "C" void JNICALL Java_com_twoshipfork_mm_MainActivity_nativeHandleSelecte
+ #endif
+ 
+ void Extractor::ShowErrorBox(const char* title, const char* text) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     if (Ship::Mobile::NebulosEmbedded()) {
+         // Nebulos shows its own error panel; wait here until the host closes the game.
+         Ship::Mobile::NebulosEvent(2, title, text);
+diff --git a/mm/CMakeLists.txt b/mm/CMakeLists.txt
+index 68fde93ea..6f0688bb5 100644
+--- a/mm/CMakeLists.txt
++++ b/mm/CMakeLists.txt
+@@ -5,7 +5,7 @@ set(CMAKE_SYSTEM_VERSION 10.0 CACHE STRING "" FORCE)
+ project(2ship LANGUAGES C CXX)
+ set(CMAKE_CXX_STANDARD 20 CACHE STRING "The C++ standard to use")
+ 
+-if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
++if (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     enable_language(OBJCXX)
+     set(CMAKE_OBJC_FLAGS "${CMAKE_OBJC_FLAGS} -fobjc-arc")
+     set(CMAKE_OBJCXX_FLAGS "${CMAKE_OBJCXX_FLAGS} -fobjc-arc")
+@@ -37,6 +37,39 @@ FetchContent_Declare(
+ )
+ FetchContent_MakeAvailable(dr_libs)
+ 
++if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
++    FetchContent_Declare(libogg GIT_REPOSITORY https://github.com/xiph/ogg.git GIT_TAG v1.3.5)
++    FetchContent_MakeAvailable(libogg)
++    FetchContent_Declare(opus GIT_REPOSITORY https://github.com/xiph/opus.git GIT_TAG v1.5.2)
++    FetchContent_MakeAvailable(opus)
++    FetchContent_GetProperties(libogg SOURCE_DIR libogg_SOURCE_DIR BINARY_DIR libogg_BINARY_DIR)
++    set(OGG_INCLUDE_DIR ${libogg_SOURCE_DIR}/include ${libogg_BINARY_DIR}/include)
++    set(OGG_LIBRARY ogg)
++    FetchContent_Declare(libvorbis GIT_REPOSITORY https://github.com/xiph/vorbis.git GIT_TAG v1.3.7)
++    FetchContent_MakeAvailable(libvorbis)
++    FetchContent_Declare(opusfile GIT_REPOSITORY https://github.com/xiph/opusfile.git GIT_TAG v0.12)
++    FetchContent_Populate(opusfile)
++    FetchContent_GetProperties(opus SOURCE_DIR opus_SOURCE_DIR)
++    add_library(opusfile STATIC
++        ${opusfile_SOURCE_DIR}/src/info.c
++        ${opusfile_SOURCE_DIR}/src/internal.c
++        ${opusfile_SOURCE_DIR}/src/opusfile.c
++        ${opusfile_SOURCE_DIR}/src/stream.c
++    )
++    target_include_directories(opusfile PUBLIC
++        ${opusfile_SOURCE_DIR}/include ${opus_SOURCE_DIR}/include ${opus_SOURCE_DIR}/include/opus
++        ${libogg_SOURCE_DIR}/include ${libogg_BINARY_DIR}/include
++    )
++    target_compile_options(opusfile PRIVATE -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0)
++    # opus headers are flat in include/, but the code uses <opus/opus.h>
++    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/_deps/opus-src/include/opus)
++    file(GLOB _opus_headers ${CMAKE_BINARY_DIR}/_deps/opus-src/include/opus_*.h ${CMAKE_BINARY_DIR}/_deps/opus-src/include/opus.h)
++    foreach(_h ${_opus_headers})
++        get_filename_component(_hname ${_h} NAME)
++        file(COPY ${_h} DESTINATION ${CMAKE_BINARY_DIR}/_deps/opus-src/include/opus/)
++    endforeach()
++endif()
++
+ ################################################################################
+ # Global configuration types
+ ################################################################################
+@@ -176,7 +209,9 @@ set(ALL_FILES
+ ################################################################################
+ # Target
+ ################################################################################
+-if (NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
++if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
++    add_library(${PROJECT_NAME} STATIC ${ALL_FILES})
++elseif (NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
+     add_executable(${PROJECT_NAME} ${ALL_FILES})
+ else()
+     add_library(${PROJECT_NAME} SHARED ${ALL_FILES})
+@@ -228,7 +263,7 @@ endif()
+ ################################################################################
+ # Compile definitions
+ ################################################################################
+-if (NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
++if (NOT (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS"))
+     find_package(SDL2)
+ endif()
+ set(SDL2-INCLUDE ${SDL2_INCLUDE_DIRS})
+@@ -238,6 +273,9 @@ if (BUILD_CROWD_CONTROL)
+     set(SDL2-NET-INCLUDE ${SDL_NET_INCLUDE_DIRS})
+ endif()
+ 
++if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
++    target_include_directories(${PROJECT_NAME} PRIVATE ${png_BINARY_DIR})
++endif()
+ target_include_directories(${PROJECT_NAME} PRIVATE assets
+ 	${CMAKE_CURRENT_SOURCE_DIR}/include/
+ 	${CMAKE_CURRENT_SOURCE_DIR}/include/PR
+@@ -434,7 +472,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+                 -Wno-stringop-overflow
+             >
+         )
+-    elseif (CMAKE_SYSTEM_NAME STREQUAL "Android")
++    elseif (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+         target_compile_options(${PROJECT_NAME} PRIVATE
+             -O2
+ 
+@@ -551,7 +589,7 @@ endif()
+ if (CMAKE_GENERATOR MATCHES "Visual Studio")
+     set(VS_COPY_ASSETS_CMD ${CMAKE_COMMAND} -E copy_directory_if_different $<TARGET_FILE_DIR:2ship>/assets ${CMAKE_BINARY_DIR}/mm/assets)
+ endif()
+-if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS|Android")
++if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS|Android|iOS")
+     add_custom_command(
+         TARGET ${PROJECT_NAME}
+         POST_BUILD
+@@ -616,6 +654,20 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+         -lglad
+         Threads::Threads
+     )
++elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
++    set(THREADS_PREFER_PTHREAD_FLAG ON)
++    find_package(Threads REQUIRED)
++    set(ADDITIONAL_LIBRARY_DEPENDENCIES
++        "libultraship;"
++        "ZAPDLib;"
++        SDL2::SDL2
++        ogg
++        opus
++        vorbis
++        vorbisfile
++        opusfile
++        Threads::Threads
++    )
+ elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
+     set(THREADS_PREFER_PTHREAD_FLAG ON)
+     find_package(Threads REQUIRED)
+@@ -711,15 +763,17 @@ INSTALL(FILES $<TARGET_PDB_FILE:2ship> DESTINATION ./debug COMPONENT 2s2h)
+ INSTALL(FILES ${CMAKE_BINARY_DIR}/mm/2ship.o2r DESTINATION . COMPONENT 2s2h)
+ endif()
+ 
++if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+ find_program(CURL NAMES curl DOC "Path to the curl program.  Used to download files.")
+ execute_process(COMMAND ${CURL} -sSfL https://raw.githubusercontent.com/gabomdq/SDL_GameControllerDB/master/gamecontrollerdb.txt -o ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt OUTPUT_VARIABLE RESULT)
++endif()
+ 
+ if("${CMAKE_SYSTEM_NAME}" STREQUAL "Darwin")
+ configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/macosx/Info.plist.in ${CMAKE_BINARY_DIR}/macosx/Info.plist @ONLY)
+ INSTALL(TARGETS 2ship DESTINATION ../MacOS COMPONENT 2s2h)
+ INSTALL(FILES ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt DESTINATION ../MacOS COMPONENT 2s2h)
+ INSTALL(FILES ${CMAKE_BINARY_DIR}/mm/2ship.o2r DESTINATION ../Resources COMPONENT 2s2h)
+-elseif(NOT "${CMAKE_SYSTEM_NAME}" MATCHES "NintendoSwitch|CafeOS")
++elseif(NOT "${CMAKE_SYSTEM_NAME}" MATCHES "NintendoSwitch|CafeOS|iOS")
+ INSTALL(FILES ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt DESTINATION . COMPONENT 2s2h)
+ endif()
+ 
+diff --git a/mm/src/code/game.c b/mm/src/code/game.c
+index afef9a613..e25fde30e 100644
+--- a/mm/src/code/game.c
++++ b/mm/src/code/game.c
+@@ -14,7 +14,7 @@
+ 
+ #include "2s2h/GameInteractor/GameInteractor.h"
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ void ResourceMgr_ReleaseGameStateTextures(void);
+ #endif
+ 
+@@ -269,7 +269,7 @@ void GameState_Destroy(GameState* gameState) {
+     THA_Destroy(&gameState->tha);
+     GameAlloc_Cleanup(&gameState->alloc);
+     gGameState = NULL;
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     ResourceMgr_ReleaseGameStateTextures();
+ #endif
+ }
+diff --git a/mm/src/code/main.c b/mm/src/code/main.c
+index fb4db1c72..850084f18 100644
+--- a/mm/src/code/main.c
++++ b/mm/src/code/main.c
+@@ -123,7 +123,9 @@ void wait_for_java_setup() {
+ 
+ void InitOTR(int argc, char* argv[]);
+ void Heaps_Free(void);
+-#ifdef __GNUC__
++#if defined(__IOS__)
++#define SDL_main nb2s_game_main
++#elif defined(__GNUC__)
+ #define SDL_main main
+ #endif
+ int SDL_main(int argc, char* argv[] /* void* arg*/) {

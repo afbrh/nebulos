@@ -89,9 +89,7 @@ untracked.
 
 `InputRouter -> TwoshipSession.injectButton/injectAxis -> MainActivity.setButton/setAxis (JNI) -> SDL2 virtual joystick`
 (libultraship `attachController`, standard SDL layout, the same default N64 bindings as Ship of Harkinian). Mapping: A/B 1:1,
-**L1 = L, R1 = R, L2 or R2 = Z**, Start, D-pad, left stick = control stick, right stick = the four C buttons (Majora's Mask puts
-items on C-left / C-down / C-right and the camera on C-up), **X = C-right, Y = C-down** (also on the right-stick axes, as in the OoT
-core); Select/L3/R3 unused. The physical controller never reaches SDL (`TwoshipActivity` consumes every key and joystick motion).
+**L1 = L, R1 = R, L2 or R2 = Z**, Start, D-pad, left stick = control stick, **right stick = camera (free look pinned on, right-stick first-person aiming too)**, C buttons on pad buttons: **X = C-left, Y = C-down, Select = C-up, R3 = C-right**; L3 unused. (Changed 2026-12-21; an older config's controller bindings are dropped once, `gNebulosPad`.) The physical controller never reaches SDL (`TwoshipActivity` consumes every key and joystick motion).
 
 ## Menu / session
 

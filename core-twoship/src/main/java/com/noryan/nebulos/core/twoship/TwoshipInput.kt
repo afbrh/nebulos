@@ -7,13 +7,14 @@ import com.noryan.nebulos.api.Pad
  * a:b0 b:b1 x:b2 y:b3 back:b4 guide:b5 start:b6 lstick:b7 rstick:b8 lshoulder:b9 rshoulder:b10 dpad:b11-14, axes lx ly rx ry lt rt).
  *
  * 2 Ship 2 Harkinian's default bindings (libultraship's shared ControllerDefaultMappings, same as Ship of Harkinian) (device independent): A = b0, B = b1, Start = b6, L = left shoulder (b9), Z = left trigger axis (a4),
- * R = right trigger axis (a5), D-pad = b11-14, main stick = left stick, C buttons = right stick directions.
- * So: Pad.A/B 1:1 (N64 A/B), L1 = L, R1 = R, L2 or R2 = Z, Start, D-pad, sticks (right stick = the four C buttons),
- * plus X = C-right and Y = C-down (driven onto the right-stick axes by the session).
+ * R = right trigger axis (a5), D-pad = b11-14, main stick = left stick, C buttons = X / Y / Select / right-stick click, right stick = camera (free look).
+ * So: Pad.A/B 1:1 (N64 A/B), L1 = L, R1 = R, L2 or R2 = Z, Start, D-pad, sticks (right stick = camera),
+ * the C buttons are pad buttons: X = C-left, Y = C-down, Select = C-up, R3 = C-right (the right stick is the camera, free look).
  */
 internal object TwoshipInput {
     const val SOUTH = 0; const val EAST = 1; const val START = 6
     const val LEFT_SHOULDER = 9
+    const val X_BTN = 2; const val Y_BTN = 3; const val BACK = 4; const val RIGHT_STICK = 8
     const val DPAD_UP = 11; const val DPAD_DOWN = 12; const val DPAD_LEFT = 13; const val DPAD_RIGHT = 14
 
     const val AXIS_LEFTX = 0; const val AXIS_LEFTY = 1; const val AXIS_RIGHTX = 2; const val AXIS_RIGHTY = 3
@@ -28,12 +29,16 @@ internal object TwoshipInput {
         Pad.B -> EAST
         Pad.L1 -> LEFT_SHOULDER
         Pad.START -> START
+        // the C buttons (the right stick is the camera): X = C-left, Y = C-down, Select = C-up, right stick click = C-right
+        Pad.X -> X_BTN
+        Pad.Y -> Y_BTN
+        Pad.SELECT -> BACK
+        Pad.R3 -> RIGHT_STICK
         Pad.DPAD_UP -> DPAD_UP
         Pad.DPAD_DOWN -> DPAD_DOWN
         Pad.DPAD_LEFT -> DPAD_LEFT
         Pad.DPAD_RIGHT -> DPAD_RIGHT
-        // R1 (N64 R), L2/R2 (N64 Z) go through the trigger axes and X/Y (C-right / C-down) through the right-stick axes (session);
-        // SELECT/L3/R3 have no N64 equivalent
+        // R1 (N64 R) and L2/R2 (N64 Z) go through the trigger axes; L3 has no N64 equivalent
         else -> null
     }
 

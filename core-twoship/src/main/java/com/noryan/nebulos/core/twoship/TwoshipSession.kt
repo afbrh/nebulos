@@ -41,13 +41,9 @@ internal class TwoshipSession(private val activity: TwoshipActivity) : CoreSessi
     private var l2 = 0f
     private var r1 = 0f
     private var r2 = 0f
-    private var xHeld = 0f // X = C-right, Y = C-down: digital presses on the right-stick axes (the C buttons)
-    private var yHeld = 0f
 
     override fun injectButton(pad: Pad, pressed: Boolean) {
         if (pad == Pad.R1) { r1 = if (pressed) 1f else 0f; call { activity.setAxis(TwoshipInput.AXIS_RTRIG, TwoshipInput.trigger(r1).toShort()) }; return }
-        if (pad == Pad.X) { xHeld = if (pressed) 1f else 0f; call { rx() }; return }
-        if (pad == Pad.Y) { yHeld = if (pressed) 1f else 0f; call { ry() }; return }
         val b = TwoshipInput.button(pad) ?: return
         call { activity.setButton(b, pressed) }
     }
@@ -76,8 +72,8 @@ internal class TwoshipSession(private val activity: TwoshipActivity) : CoreSessi
     private fun z() = activity.setAxis(TwoshipInput.AXIS_LTRIG, TwoshipInput.trigger(maxOf(l2, r2)).toShort())
     private fun lx() = activity.setAxis(TwoshipInput.AXIS_LEFTX, TwoshipInput.stick(dirs[2], dirs[3]).toShort())
     private fun ly() = activity.setAxis(TwoshipInput.AXIS_LEFTY, TwoshipInput.stick(dirs[0], dirs[1]).toShort())
-    private fun rx() = activity.setAxis(TwoshipInput.AXIS_RIGHTX, TwoshipInput.stick(dirs[6], maxOf(dirs[7], xHeld)).toShort())
-    private fun ry() = activity.setAxis(TwoshipInput.AXIS_RIGHTY, TwoshipInput.stick(dirs[4], maxOf(dirs[5], yHeld)).toShort())
+    private fun rx() = activity.setAxis(TwoshipInput.AXIS_RIGHTX, TwoshipInput.stick(dirs[6], dirs[7]).toShort())
+    private fun ry() = activity.setAxis(TwoshipInput.AXIS_RIGHTY, TwoshipInput.stick(dirs[4], dirs[5]).toShort())
 
     private inline fun call(block: () -> Unit) {
         try { block() } catch (_: UnsatisfiedLinkError) { /* native library not loaded yet */ }

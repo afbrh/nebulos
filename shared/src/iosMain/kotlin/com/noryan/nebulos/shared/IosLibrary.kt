@@ -34,7 +34,7 @@ object IosLibrary {
                 ShelfGame(title.lowercase().hashCode().toLong() and 0x7fffffffL, title, f, extToSystem(f.substringAfterLast('.', "").lowercase()))
             }
 
-    private fun extToSystem(ext: String) = when (ext) { "gb" -> "GB"; "gbc" -> "GBC"; "gba" -> "GBA"; "nes" -> "NES"; "sfc", "smc" -> "SNES"; else -> "OTHER" }
+    private fun extToSystem(ext: String) = when (ext) { "gb" -> "GB"; "gbc" -> "GBC"; "gba" -> "GBA"; "nes" -> "NES"; "sfc", "smc" -> "SNES"; "z64", "n64", "v64" -> "N64"; else -> "OTHER" }
 
     private fun load(path: String): ImageBitmap? {
         val data = NSData.dataWithContentsOfFile(path) ?: return null

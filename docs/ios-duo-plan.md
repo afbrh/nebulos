@@ -74,3 +74,7 @@ Built on the Mac from the player's own ROMs and linked into the app (the librari
 - iOS side: `IosDs.kt` (`IosDsSession`, `PhApi`, `StApi`), routed by `.nds` in `MainViewController`. `IosPad.kt`: a game controller (GameController framework) for every iOS game: buttons 1:1, left stick, D-pad. Shared `EmulatorScreen`: `EmuSession.dual` (the Nebulos view: the touch screen alone, 4:3, as large as it fits; menu rows SCREEN: TOUCH / TOP / BOTH and CORNER MAP, bottom right for PH, bottom left for ST; a finger is the stylus), `analog` (an on-screen analog stick in place of the cross), MIC button.
 - The analog stick is the port's own (`st_stick` + `st_pad` hooks for Spirit Tracks, `ph_stick` for Phantom Hourglass): Link walks the way it is pushed, slowly near the middle, running at the rim. A finger on the touch screen comes first. Physical controller stick -> the same path.
 - Checked in the Duo simulator: both games boot into their intro cutscenes (PH on both screens; ST in the Touch view with the on-screen stick). NOT checked: playing past the intro, that the stick walks Link, stylus taps, sound, save and states, speed on a real iPhone (software 3D, no JIT), the real device install.
+
+
+## Ocarina of Time (N64) on iOS (2026-12-21)
+Ship of Harkinian runs inside the iOS app (simulator verified: title, file select, name entry, intro cutscene, relaunch after a restart). Recipe and gotchas: `shipcore/README.md`. Majora's Mask (2 Ship 2 Harkinian) runs the same way (title and file select verified). Next: a device build, sound and speed checks.

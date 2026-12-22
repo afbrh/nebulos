@@ -1,0 +1,590 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b442e5d6..0cf26c88 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -11,6 +11,7 @@ endif()
+ project(libultraship LANGUAGES C CXX)
+ 
+ if (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
++    enable_language(OBJC)
+     enable_language(OBJCXX)
+     set(CMAKE_OBJC_FLAGS "${CMAKE_OBJC_FLAGS} -fobjc-arc")
+     set(CMAKE_OBJCXX_FLAGS "${CMAKE_OBJCXX_FLAGS} -fobjc-arc")
+@@ -59,7 +60,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
+ endif()
+ 
+ # === Platform Specific Configuration ===
+-if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
++if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND NOT NEBULOS_IOS)
+     include(cmake/ios-toolchain-populate.cmake)
+ endif()
+ 
+diff --git a/cmake/dependencies/ios.cmake b/cmake/dependencies/ios.cmake
+index aad5c586..bafc9112 100644
+--- a/cmake/dependencies/ios.cmake
++++ b/cmake/dependencies/ios.cmake
+@@ -10,6 +10,15 @@ if (NOT ${SDL2_FOUND})
+         OVERRIDE_FIND_PACKAGE
+     )
+     FetchContent_MakeAvailable(SDL2)
++    # SDL's .m files must be compiled as Objective-C (not Objective-C++, which would add a C++ -std flag).
++    get_target_property(_sdl_srcs SDL2-static SOURCES)
++    set(_sdl_m_srcs "")
++    foreach(_src ${_sdl_srcs})
++        if(_src MATCHES "\\.m$")
++            list(APPEND _sdl_m_srcs ${_src})
++        endif()
++    endforeach()
++    set_source_files_properties(${_sdl_m_srcs} TARGET_DIRECTORY SDL2-static PROPERTIES LANGUAGE OBJC)
+ endif()
+ 
+ #=================== nlohmann-json ===================
+diff --git a/include/ship/port/mobile/MobileImpl.h b/include/ship/port/mobile/MobileImpl.h
+index ea68682f..89d2a15f 100644
+--- a/include/ship/port/mobile/MobileImpl.h
++++ b/include/ship/port/mobile/MobileImpl.h
+@@ -11,7 +11,12 @@ class Mobile {
+   public:
+     static void ImGuiProcessEvent(bool wantsTextInput);
+     static void SetToggleButtonVisible(bool visible);
+-#ifdef __ANDROID__
++#ifdef __IOS__
++    // iOS embedding (Nebulos): UIKit work has to happen on the main thread while the game runs on its own thread.
++    static bool IsMainThread();
++    static void RunOnMainThread(void (*fn)(void*), void* ctx);
++#endif
++#if defined(__ANDROID__) || defined(__IOS__)
+     static bool ConsumeGamepadBackPress();
+     static void InjectMenuNavKeys();
+     static bool HasTouchCameraInput();
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index f6dbc948..38d01ab8 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -150,7 +150,9 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+         __IOS__
+     )
+ 
+-    set_xcode_property(${PROJECT_NAME} PRODUCT_BUNDLE_IDENTIFIER ${BUNDLE_ID} All)
++    if(COMMAND set_xcode_property)
++        set_xcode_property(${PROJECT_NAME} PRODUCT_BUNDLE_IDENTIFIER ${BUNDLE_ID} All)
++    endif()
+ 
+     if(NOT SIGN_LIBRARY)
+         set_target_properties(${PROJECT_NAME} PROPERTIES
+@@ -165,10 +167,12 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+             )
+         endif()
+ 
+-        set_target_properties(zip PROPERTIES
+-            XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY ""
+-            XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
+-        )
++        if(TARGET zip)
++            set_target_properties(zip PROPERTIES
++                XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY ""
++                XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
++            )
++        endif()
+     endif()
+ else()
+     target_compile_definitions(libultraship PRIVATE
+diff --git a/src/fast/backends/gfx_sdl2.cpp b/src/fast/backends/gfx_sdl2.cpp
+index 25e2e745..b546c57e 100644
+--- a/src/fast/backends/gfx_sdl2.cpp
++++ b/src/fast/backends/gfx_sdl2.cpp
+@@ -13,6 +13,9 @@
+ #include "ship/controller/controldeck/ControlDeck.h"
+ #include "ship/window/FileDropMgr.h"
+ #include "fast/backends/gfx_sdl.h"
++#ifdef __IOS__
++#include "ship/port/mobile/MobileImpl.h"
++#endif
+ 
+ #ifdef __OpenBSD__
+ #include <sys/sysctl.h>
+@@ -316,6 +319,26 @@ static LRESULT CALLBACK gfx_sdl_wnd_proc(HWND h_wnd, UINT message, WPARAM w_para
+ 
+ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bool startFullScreen, uint32_t width,
+                                 uint32_t height, int32_t posX, int32_t posY) {
++#ifdef __IOS__
++    // UIKit windows must be created on the main thread; the game runs on its own thread (Nebulos embedding).
++    if (!Ship::Mobile::IsMainThread()) {
++        struct Args {
++            GfxWindowBackendSDL2* self;
++            const char* gfxApiName;
++            const char* gameName;
++            bool startFullScreen;
++            uint32_t width, height;
++            int32_t posX, posY;
++        } args{ this, gfxApiName, gameName, startFullScreen, width, height, posX, posY };
++        Ship::Mobile::RunOnMainThread(
++            [](void* p) {
++                auto* a = static_cast<Args*>(p);
++                a->self->Init(a->gameName, a->gfxApiName, a->startFullScreen, a->width, a->height, a->posX, a->posY);
++            },
++            &args);
++        return;
++    }
++#endif
+     mWindowWidth = width;
+     mWindowHeight = height;
+ 
+diff --git a/src/libultraship/controller/controldevice/controller/mapping/ControllerDefaultMappings.cpp b/src/libultraship/controller/controldevice/controller/mapping/ControllerDefaultMappings.cpp
+index c431c346..7e40cda2 100644
+--- a/src/libultraship/controller/controldevice/controller/mapping/ControllerDefaultMappings.cpp
++++ b/src/libultraship/controller/controldevice/controller/mapping/ControllerDefaultMappings.cpp
+@@ -80,6 +80,14 @@ void ControllerDefaultMappings::SetDefaultSDLButtonToButtonMappings(
+         { BTN_DDOWN, { SDL_CONTROLLER_BUTTON_DPAD_DOWN } },
+         { BTN_DLEFT, { SDL_CONTROLLER_BUTTON_DPAD_LEFT } },
+         { BTN_DRIGHT, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT } },
++#if defined(__ANDROID__) || defined(__IOS__)
++        // Nebulos: the right stick is the camera (free look), so the C buttons sit on separate buttons of the pad:
++        // C-left = X, C-down = Y, C-up = Select (back), C-right = right stick click
++        { BTN_CLEFT, { SDL_CONTROLLER_BUTTON_X } },
++        { BTN_CDOWN, { SDL_CONTROLLER_BUTTON_Y } },
++        { BTN_CUP, { SDL_CONTROLLER_BUTTON_BACK } },
++        { BTN_CRIGHT, { SDL_CONTROLLER_BUTTON_RIGHTSTICK } },
++#endif
+     });
+ }
+ 
+@@ -95,10 +103,12 @@ void ControllerDefaultMappings::SetDefaultSDLAxisDirectionToButtonMappings(
+     Ship::ControllerDefaultMappings::SetDefaultSDLAxisDirectionToButtonMappings({
+         { BTN_R, { { SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1 } } },
+         { BTN_Z, { { SDL_CONTROLLER_AXIS_TRIGGERLEFT, 1 } } },
++#if !defined(__ANDROID__) && !defined(__IOS__)
+         { BTN_CUP, { { SDL_CONTROLLER_AXIS_RIGHTY, -1 } } },
+         { BTN_CDOWN, { { SDL_CONTROLLER_AXIS_RIGHTY, 1 } } },
+         { BTN_CLEFT, { { SDL_CONTROLLER_AXIS_RIGHTX, -1 } } },
+         { BTN_CRIGHT, { { SDL_CONTROLLER_AXIS_RIGHTX, 1 } } },
++#endif
+     });
+ }
+ } // namespace LUS
+diff --git a/src/ship/CMakeLists.txt b/src/ship/CMakeLists.txt
+index 9de898b4..6c7b6d64 100644
+--- a/src/ship/CMakeLists.txt
++++ b/src/ship/CMakeLists.txt
+@@ -76,6 +76,9 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     set(Source_Files__Port
+         ${CMAKE_CURRENT_SOURCE_DIR}/port/mobile/MobileImpl.cpp
+     )
++    if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
++        list(APPEND Source_Files__Port ${CMAKE_CURRENT_SOURCE_DIR}/port/mobile/MobileIos.mm)
++    endif()
+ endif()
+ 
+ source_group("port" FILES ${Source_Files__Port})
+diff --git a/src/ship/Context.cpp b/src/ship/Context.cpp
+index 3afb4560..dc26723b 100644
+--- a/src/ship/Context.cpp
++++ b/src/ship/Context.cpp
+@@ -406,6 +406,11 @@ std::string Context::GetAppBundlePath() {
+ #endif
+ 
+ #ifdef __IOS__
++    if (const char* shipHome = std::getenv("SHIP_HOME")) {
++        if (shipHome[0] != '\0') {
++            return shipHome;
++        }
++    }
+     const char* home = getenv("HOME");
+     return std::string(home) + "/Documents";
+ #endif
+@@ -475,6 +480,11 @@ std::string Context::GetAppDirectoryPath(std::string appName) {
+ #endif
+ 
+ #ifdef __IOS__
++    if (const char* shipHome = std::getenv("SHIP_HOME")) {
++        if (shipHome[0] != '\0') {
++            return shipHome;
++        }
++    }
+     const char* home = getenv("HOME");
+     return std::string(home) + "/Documents";
+ #endif
+diff --git a/src/ship/audio/Audio.cpp b/src/ship/audio/Audio.cpp
+index f09a6898..d62b31b8 100644
+--- a/src/ship/audio/Audio.cpp
++++ b/src/ship/audio/Audio.cpp
+@@ -1,6 +1,6 @@
+ #include "ship/audio/Audio.h"
+ 
+-#ifdef __APPLE__
++#if defined(__APPLE__) && !defined(__IOS__)
+ #include "ship/audio/CoreAudioAudioPlayer.h"
+ #endif
+ 
+@@ -20,7 +20,7 @@ void Audio::InitAudioPlayer() {
+             mAudioPlayer = std::make_shared<WasapiAudioPlayer>(this->mAudioSettings);
+             break;
+ #endif
+-#ifdef __APPLE__
++#if defined(__APPLE__) && !defined(__IOS__)
+         case AudioBackend::COREAUDIO:
+             mAudioPlayer = std::make_shared<CoreAudioAudioPlayer>(this->mAudioSettings);
+             break;
+@@ -45,7 +45,7 @@ void Audio::Init() {
+ #ifdef _WIN32
+     mAvailableAudioBackends->push_back(AudioBackend::WASAPI);
+ #endif
+-#ifdef __APPLE__
++#if defined(__APPLE__) && !defined(__IOS__)
+     mAvailableAudioBackends->push_back(AudioBackend::COREAUDIO);
+ #endif
+     mAvailableAudioBackends->push_back(AudioBackend::SDL);
+diff --git a/src/ship/config/Config.cpp b/src/ship/config/Config.cpp
+index 2d28cd00..eb4c33e2 100644
+--- a/src/ship/config/Config.cpp
++++ b/src/ship/config/Config.cpp
+@@ -261,7 +261,7 @@ AudioBackend Config::GetCurrentAudioBackend() {
+     return AudioBackend::WASAPI;
+ #endif
+ 
+-#ifdef __APPLE__
++#if defined(__APPLE__) && !defined(__IOS__)
+     return AudioBackend::COREAUDIO;
+ #endif
+ 
+diff --git a/src/ship/port/mobile/MobileIos.mm b/src/ship/port/mobile/MobileIos.mm
+new file mode 100644
+index 00000000..02f8ab84
+--- /dev/null
++++ b/src/ship/port/mobile/MobileIos.mm
+@@ -0,0 +1,286 @@
++// Nebulos iOS embedding: the host app (Nebulos) owns main(), the UI and the touch controls. Ship of Harkinian runs on its own
++// thread and renders into an SDL/UIKit view that the host places inside its own view hierarchy.
++#ifdef __IOS__
++#include "ship/port/mobile/MobileImpl.h"
++
++#import <UIKit/UIKit.h>
++#include <SDL2/SDL.h>
++#include <SDL2/SDL_syswm.h>
++#include <atomic>
++#include <fstream>
++#include <nlohmann/json.hpp>
++#include <utility>
++#include <vector>
++#include <chrono>
++#include <cstdlib>
++#include <mutex>
++#include <pthread.h>
++#include <string>
++#include <thread>
++
++extern "C" int nbsoh_game_main(int argc, char* argv[]);
++
++// ---- main-thread helpers ------------------------------------------------------------------------------------------------
++bool Ship::Mobile::IsMainThread() {
++    return pthread_main_np() != 0;
++}
++
++void Ship::Mobile::RunOnMainThread(void (*fn)(void*), void* ctx) {
++    if (IsMainThread()) {
++        fn(ctx);
++        return;
++    }
++    dispatch_sync(dispatch_get_main_queue(), ^{
++      fn(ctx);
++    });
++}
++
++// ---- state shared with the host ----------------------------------------------------------------------------------------
++// 0 = idle, 1 = preparing game files, 2 = running (frames on screen), 3 = error
++static std::atomic<int> sState{ 0 };
++static std::atomic<float> sProgress{ 0.0f };
++static std::mutex sTextMutex;
++static std::string sText;
++static std::atomic<bool> sPaused{ false };
++
++static SDL_Joystick* sPad = nullptr;
++static int sPadId = -1;
++
++bool Ship::Mobile::NebulosEmbedded() {
++    return true;
++}
++
++void Ship::Mobile::NebulosEvent(int kind, const std::string& a, const std::string& b) {
++    std::lock_guard<std::mutex> lock(sTextMutex);
++    switch (kind) {
++        case 0:
++            sState = 2;
++            break;
++        case 2:
++            sText = a + ": " + b;
++            sState = 3;
++            break;
++        case 3:
++            sText = a;
++            sProgress = std::strtof(b.c_str(), nullptr);
++            if (sState.load() != 3) {
++                sState = 1;
++            }
++            break;
++        default:
++            break;
++    }
++}
++
++static void AttachPad() {
++    if (sPad != nullptr) {
++        return;
++    }
++    sPadId = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, 6, 18, 0);
++    if (sPadId == -1) {
++        SDL_Log("Nebulos: could not create the virtual controller");
++        return;
++    }
++    SDL_JoystickGUID guid = SDL_JoystickGetDeviceGUID(sPadId);
++    char guidStr[33];
++    SDL_JoystickGetGUIDString(guid, guidStr, sizeof(guidStr));
++    char mapping[512];
++    SDL_snprintf(mapping, sizeof(mapping),
++                 "%s,Touch Overlay,"
++                 "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,"
++                 "leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,"
++                 "dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,"
++                 "leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,"
++                 "platform:iOS,",
++                 guidStr);
++    SDL_GameControllerAddMapping(mapping);
++    sPad = SDL_JoystickOpen(sPadId);
++    if (sPad != nullptr) {
++        // triggers (N64 Z and R) rest at the axis minimum
++        SDL_JoystickSetVirtualAxis(sPad, 4, -SDL_MAX_SINT16);
++        SDL_JoystickSetVirtualAxis(sPad, 5, -SDL_MAX_SINT16);
++    }
++}
++
++void Ship::Mobile::NebulosOnGameFrame() {
++    static std::atomic<int> frames{ 0 };
++    if (frames.load() < 6 && ++frames == 6) {
++        AttachPad();
++        NebulosEvent(0, "", "");
++    }
++    while (sPaused.load()) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(8));
++    }
++}
++
++// ---- stubs for the touch overlay features of the Android build ------------------------------------------------------------
++void Ship::Mobile::SetToggleButtonVisible(bool) {}
++bool Ship::Mobile::ConsumeGamepadBackPress() { return false; }
++void Ship::Mobile::InjectMenuNavKeys() {}
++bool Ship::Mobile::HasTouchCameraInput() { return false; }
++void Ship::Mobile::HandleTouchCamera(float*, float*) {}
++void Ship::Mobile::SetFreeLookTouchEnabled(bool) {}
++void Ship::Mobile::SetFirstPersonAimingActive(bool) {}
++bool Ship::Mobile::IsTouchItemButtonPulse() { return false; }
++bool Ship::Mobile::IsTouchItemButtonHeld() { return false; }
++extern "C" bool Ship_Mobile_HasTouchCameraInput(void) { return false; }
++extern "C" void Ship_Mobile_HandleTouchCamera(float*, float*) {}
++extern "C" bool Ship_Mobile_IsTouchItemButtonPulse(void) { return false; }
++extern "C" bool Ship_Mobile_IsItemButtonHeld(void) { return false; }
++
++// ---- host API (called from Kotlin / the test app) -------------------------------------------------------------------------
++static std::string sHome;
++static std::string sRom;
++
++
++// ---- Nebulos settings pinned on every start: 60 fps by frame interpolation (game logic stays at 20 Hz), right stick = camera ----
++static void PinConfig(const std::string& home) {
++    const std::string path = home + "/shipofharkinian.json";
++    nlohmann::json root;
++    {
++        std::ifstream in(path);
++        if (in.good()) {
++            try { in >> root; } catch (...) { root = nlohmann::json::object(); }
++        }
++    }
++    if (!root.is_object()) root = nlohmann::json::object();
++    nlohmann::json& cvars = root["CVars"];
++    if (!cvars.is_object()) cvars = nlohmann::json::object();
++    // the C buttons moved off the right stick: controller bindings made by an older build are dropped once, so the defaults are rebuilt
++    if (cvars.value("gNebulosPad", 0) < 2) {
++        if (cvars.contains("gSettings") && cvars["gSettings"].is_object()) cvars["gSettings"].erase("Controllers");
++        cvars["gNebulosPad"] = 2;
++    }
++    const std::vector<std::pair<std::string, int>> pins = {
++        { "gSettings.InterpolationFPS", 60 },
++        { "gSettings.MatchRefreshRate", 0 },
++        { "gSettings.VsyncEnabled", 1 },
++        { "gSettings.FreeLook.Enabled", 1 },
++        { "gSettings.Controls.RightStickAim", 1 },
++        { "gSettings.Notifications.Mute", 1 },
++        { "gSettings.OpenMenuBar", 0 },
++        { "gAudioEditor.SeqNameNotification", 0 },
++        { "gEnhancements.AutosaveNotification", 0 },
++    };
++    for (const auto& [name, value] : pins) {
++        nlohmann::json* o = &cvars;
++        size_t start = 0;
++        for (;;) {
++            size_t dot = name.find('.', start);
++            if (dot == std::string::npos) { (*o)[name.substr(start)] = value; break; }
++            nlohmann::json& n = (*o)[name.substr(start, dot - start)];
++            if (!n.is_object()) n = nlohmann::json::object();
++            o = &n;
++            start = dot + 1;
++        }
++    }
++    std::ofstream out(path);
++    out << root.dump(4);
++}
++
++static void GameThread() {
++    SDL_SetMainReady();
++    setenv("SHIP_HOME", sHome.c_str(), 1);
++    setenv("NEBULOS_EMBED", "1", 1);
++    if (!sRom.empty()) {
++        setenv("NEBULOS_SOH_ROM", sRom.c_str(), 1);
++    }
++    static char arg0[] = "soh";
++    char* argv[] = { arg0, nullptr };
++    nbsoh_game_main(1, argv);
++    sState = 0;
++}
++
++extern "C" {
++
++// Starts the game on its own thread. home = data folder (needs soh.o2r and assets/), rom = ROM path (only needed when oot.o2r
++// does not exist yet). Safe to call once per process.
++void nbsoh_start(const char* home, const char* rom) {
++    static std::atomic<bool> started{ false };
++    if (started.exchange(true)) {
++        return;
++    }
++    sHome = home ? home : "";
++    PinConfig(sHome);
++    sRom = rom ? rom : "";
++    sState = 1;
++    std::thread(GameThread).detach();
++}
++
++int nbsoh_state(void) { return sState.load(); }
++float nbsoh_progress(void) { return sProgress.load(); }
++const char* nbsoh_text(void) {
++    static thread_local std::string copy;
++    std::lock_guard<std::mutex> lock(sTextMutex);
++    copy = sText;
++    return copy.c_str();
++}
++
++void nbsoh_set_paused(int paused) { sPaused = paused != 0; }
++
++void nbsoh_set_button(int button, int value) {
++    if (sPad == nullptr) {
++        return;
++    }
++    if (button < 0) {
++        SDL_JoystickSetVirtualAxis(sPad, -button, value ? SDL_MAX_SINT16 : -SDL_MAX_SINT16);
++    } else {
++        SDL_JoystickSetVirtualButton(sPad, button, value);
++    }
++}
++
++void nbsoh_set_axis(int axis, int value) {
++    if (sPad != nullptr) {
++        SDL_JoystickSetVirtualAxis(sPad, axis, (Sint16)value);
++    }
++}
++
++void nbsoh_release_all(void) {
++    if (sPad == nullptr) {
++        return;
++    }
++    for (int i = 0; i < 15; i++) {
++        SDL_JoystickSetVirtualButton(sPad, i, 0);
++    }
++    for (int a = 0; a < 6; a++) {
++        SDL_JoystickSetVirtualAxis(sPad, a, a >= 4 ? -SDL_MAX_SINT16 : 0);
++    }
++}
++
++// Main thread only. Moves the game's UIKit view into `container` (a UIView*) and hides SDL's own window.
++// Returns 1 when the game view exists and was attached.
++int nbsoh_attach_view(void* container) {
++    SDL_Window* window = SDL_GetWindowFromID(1);
++    if (window == nullptr || container == nullptr) {
++        return 0;
++    }
++    SDL_SysWMinfo info;
++    SDL_VERSION(&info.version);
++    if (!SDL_GetWindowWMInfo(window, &info)) {
++        return 0;
++    }
++    UIWindow* uiWindow = info.info.uikit.window;
++    UIView* view = uiWindow.rootViewController.view;
++    UIView* host = (__bridge UIView*)container;
++    if (view == nil || host == nil) {
++        return 0;
++    }
++    if (view.superview != host) {
++        view.frame = host.bounds;
++        view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++        [host addSubview:view];
++        uiWindow.hidden = YES;
++    }
++    return 1;
++}
++
++} // extern "C"
++#endif
++
++#ifdef __IOS__
++// macUtils.mm is macOS-only; iOS windows are never "native fullscreen" windows.
++extern "C" {
++void toggleNativeMacOSFullscreen(SDL_Window*) {}
++bool isNativeMacOSFullscreenActive(SDL_Window*) { return true; }
++}
++#endif
+diff --git a/src/ship/window/gui/Gui.cpp b/src/ship/window/gui/Gui.cpp
+index f83c7c73..164c8405 100644
+--- a/src/ship/window/gui/Gui.cpp
++++ b/src/ship/window/gui/Gui.cpp
+@@ -52,7 +52,7 @@ IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARA
+ namespace Ship {
+ #define TOGGLE_BTN ImGuiKey_F1
+ #define TOGGLE_PAD_BTN ImGuiKey_GamepadBack
+-#if defined(__ANDROID__)
++#if defined(__ANDROID__) || defined(__IOS__)
+ #define TOGGLE_BACK_BTN ImGuiKey_AppBack
+ #endif
+ 
+@@ -116,7 +116,7 @@ void Gui::Init(GuiWindowInitData windowImpl) {
+     mImGuiIo->Fonts->AddFontFromMemoryCompressedBase85TTF(fontawesome_compressed_data_base85, iconFontSize,
+                                                           &iconsConfig, sIconsRanges);
+ 
+-#if defined(__ANDROID__)
++#if defined(__ANDROID__) || defined(__IOS__)
+     // Scale everything by 2 for Android
+     ImGui::GetStyle().ScaleAllSizes(2.0f);
+     mImGuiIo->FontGlobalScale = 2.0f;
+@@ -543,7 +543,7 @@ void Gui::DrawMenu() {
+ 
+     ImGui::DockSpace(dockId, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_None | ImGuiDockNodeFlags_NoDockingInCentralNode);
+ 
+-#if defined(__ANDROID__)
++#if defined(__ANDROID__) || defined(__IOS__)
+     Ship::Mobile::InjectMenuNavKeys();
+ 
+     bool anyMenuKeyPressed = (
+@@ -628,7 +628,7 @@ void Gui::HandleMouseCapture() {
+ 
+ void Gui::StartFrame() {
+     HandleMouseCapture();
+-#if defined(__ANDROID__)
++#if defined(__ANDROID__) || defined(__IOS__)
+     // On first launch FOCUS_GAINED never fires so gamepads list stays empty.
+     // SetGamepadMode sets WantUpdateGamepadsList without touching the event queue.
+     {
+@@ -645,7 +645,7 @@ void Gui::StartFrame() {
+ #endif
+     ImGuiBackendNewFrame();
+     ImGuiWMNewFrame();
+-#if defined(__ANDROID__)
++#if defined(__ANDROID__) || defined(__IOS__)
+     // ImGui_ImplSDL2_NewFrame clears HasGamepad (virtual joystick has no controller db entry).
+     // Restore it so NavUpdate accepts InjectMenuNavKeys() events.
+     mImGuiIo->BackendFlags |= ImGuiBackendFlags_HasGamepad;

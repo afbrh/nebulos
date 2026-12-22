@@ -1,0 +1,2 @@
+headers = nb_ship.h
+package = nebulos.ship

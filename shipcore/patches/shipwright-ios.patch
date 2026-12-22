@@ -1,0 +1,421 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ace4ad6ad..b1051d063 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -177,7 +177,7 @@ add_compile_definitions(CONTROLLERBUTTONS_T=uint32_t)
+ ################################################################################
+ # libpng is not in the Android NDK sysroot; build it from source for Android
+ # so that ZAPDTR/ZAPD/CMakeLists.txt's find_package(PNG REQUIRED) succeeds.
+-if(CMAKE_SYSTEM_NAME STREQUAL "Android")
++if(CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     include(FetchContent)
+     set(PNG_STATIC ON CACHE BOOL "" FORCE)
+     set(PNG_SHARED OFF CACHE BOOL "" FORCE)
+@@ -228,7 +228,7 @@ endif()
+ 
+ find_package(Python3 COMPONENTS Interpreter)
+ 
+-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
++if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS"))
+ 
+ # Target to generate OTRs
+ add_custom_target(
+@@ -326,7 +326,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Windows|NintendoSwitch|CafeOS")
+ install(FILES ${CMAKE_SOURCE_DIR}/README.md DESTINATION . COMPONENT ship RENAME readme.txt )
+ endif()
+ 
+-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
++if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS"))
+ if(CMAKE_SYSTEM_NAME MATCHES "Linux")
+     set(CPACK_GENERATOR "External")
+ elseif(CMAKE_SYSTEM_NAME MATCHES "Windows|NintendoSwitch|CafeOS")
+diff --git a/soh/CMakeLists.txt b/soh/CMakeLists.txt
+index 71a2136dd..6819ada80 100644
+--- a/soh/CMakeLists.txt
++++ b/soh/CMakeLists.txt
+@@ -6,7 +6,7 @@ project(soh LANGUAGES C CXX)
+ set(CMAKE_CXX_STANDARD 20 CACHE STRING "The C++ standard to use")
+ set(CMAKE_C_STANDARD 23 CACHE STRING "The C standard to use")
+ 
+-if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
++if (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     enable_language(OBJCXX)
+     set(CMAKE_OBJC_FLAGS "${CMAKE_OBJC_FLAGS} -fobjc-arc")
+     set(CMAKE_OBJCXX_FLAGS "${CMAKE_OBJCXX_FLAGS} -fobjc-arc")
+@@ -159,7 +159,7 @@ endif()
+ # handle speechsynthesizer removals
+ if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
+     list(FILTER soh__ EXCLUDE REGEX "soh/Enhancements/speechsynthesizer/Darwin")
+-elseif (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
++elseif (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     list(FILTER soh__ EXCLUDE REGEX "soh/Enhancements/speechsynthesizer/SAPI")
+ else()
+     list(FILTER soh__ EXCLUDE REGEX "soh/Enhancements/speechsynthesizer/(Darwin|SAPI)")
+@@ -232,7 +232,9 @@ set(ALL_FILES
+ ################################################################################
+ # Target
+ ################################################################################
+-if (NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
++if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
++    add_library(${PROJECT_NAME} STATIC ${ALL_FILES})
++elseif (NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
+     add_executable(${PROJECT_NAME} ${ALL_FILES})
+ else()
+     add_library(${PROJECT_NAME} SHARED ${ALL_FILES})
+@@ -307,7 +309,7 @@ FetchContent_Declare(
+ )
+ FetchContent_MakeAvailable(dr_libs)
+ 
+-if (CMAKE_SYSTEM_NAME STREQUAL "Android")
++if (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     FetchContent_Declare(
+         libogg
+         GIT_REPOSITORY https://github.com/xiph/ogg.git
+@@ -358,7 +360,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Android")
+     target_compile_options(opusfile PRIVATE -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0)
+ endif()
+ 
+-if (NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
++if (NOT (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS"))
+ find_package(SDL2)
+ endif()
+ set(SDL2-INCLUDE ${SDL2_INCLUDE_DIRS})
+@@ -406,7 +408,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE assets
+     .
+ )
+ 
+-if (CMAKE_SYSTEM_NAME STREQUAL "Android")
++if (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     # opus headers are flat in include/, but code uses <opus/opus.h>
+     # Create an opus/ subdir symlink at configure time
+     file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/_deps/opus-src/include/opus)
+@@ -655,7 +657,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+                 -Wno-stringop-overflow
+             >
+         )
+-    elseif (CMAKE_SYSTEM_NAME STREQUAL "Android")
++    elseif (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+         target_compile_options(${PROJECT_NAME} PRIVATE
+             -O2
+             -U_FORTIFY_SOURCE
+@@ -725,7 +727,7 @@ if (CMAKE_GENERATOR MATCHES "Visual Studio")
+     COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/soh/assets/xml ${CMAKE_BINARY_DIR}/soh/assets/xml
+     )
+ endif()
+-if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS|Android")
++if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS|Android|iOS")
+     add_custom_command(
+         TARGET ${PROJECT_NAME}
+         POST_BUILD
+@@ -814,7 +816,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "CafeOS")
+     target_include_directories(${PROJECT_NAME} PRIVATE
+         ${DEVKITPRO}/portlibs/wiiu/include/
+     )
+-elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
++elseif(CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     set(THREADS_PREFER_PTHREAD_FLAG ON)
+     find_package(Threads REQUIRED)
+     set(ADDITIONAL_LIBRARY_DEPENDENCIES
+@@ -863,7 +865,7 @@ INSTALL(FILES $<TARGET_PDB_FILE:soh> DESTINATION ./debug COMPONENT ship)
+ INSTALL(FILES ${CMAKE_BINARY_DIR}/soh/soh.o2r DESTINATION . COMPONENT ship)
+ endif()
+ 
+-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
++if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS"))
+ find_program(CURL NAMES curl DOC "Path to the curl program.  Used to download files.")
+ execute_process(COMMAND ${CURL} -sSfL https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt -o ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt OUTPUT_VARIABLE RESULT)
+ endif()
+@@ -873,7 +875,7 @@ configure_file( ${CMAKE_CURRENT_SOURCE_DIR}/macosx/Info.plist.in ${CMAKE_BINARY_
+ INSTALL(TARGETS soh DESTINATION ../MacOS COMPONENT ship)
+ INSTALL(FILES ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt DESTINATION ../MacOS COMPONENT ship)
+ INSTALL(FILES ${CMAKE_BINARY_DIR}/soh/soh.o2r DESTINATION ../Resources COMPONENT ship)
+-elseif(NOT "${CMAKE_SYSTEM_NAME}" MATCHES "NintendoSwitch|CafeOS|Android")
++elseif(NOT "${CMAKE_SYSTEM_NAME}" MATCHES "NintendoSwitch|CafeOS|Android|iOS")
+ INSTALL(FILES ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt DESTINATION . COMPONENT ship)
+ endif()
+ 
+diff --git a/soh/soh/Enhancements/bootcommands.c b/soh/soh/Enhancements/bootcommands.c
+index 414e8dcb8..6c83bd9fe 100644
+--- a/soh/soh/Enhancements/bootcommands.c
++++ b/soh/soh/Enhancements/bootcommands.c
+@@ -11,7 +11,7 @@ void BootCommands_Init() {
+     CVarClear(CVAR_GENERAL("OnFileSelectNameEntry")); // Clear when soh is killed on the file name entry page
+     CVarClear(CVAR_GENERAL("BetterDebugWarpScreenMQMode"));
+     CVarClear(CVAR_GENERAL("BetterDebugWarpScreenMQModeScene"));
+-#if defined(__SWITCH__) || defined(__WIIU__) || defined(__ANDROID__)
++#if defined(__SWITCH__) || defined(__WIIU__) || defined(__ANDROID__) || defined(__IOS__)
+     CVarRegisterInteger(CVAR_IMGUI_CONTROLLER_NAV, 1); // always enable controller nav on switch/wii u/android
+ #endif
+ }
+diff --git a/soh/soh/Extractor/Extract.cpp b/soh/soh/Extractor/Extract.cpp
+index 41b16d753..d7d1ee1b8 100644
+--- a/soh/soh/Extractor/Extract.cpp
++++ b/soh/soh/Extractor/Extract.cpp
+@@ -19,6 +19,8 @@
+ 
+ #ifdef __ANDROID__
+ #include <jni.h>
++#endif
++#if defined(__ANDROID__) || defined(__IOS__)
+ #include <SDL2/SDL.h>
+ #include <chrono>
+ #include <thread>
+@@ -141,7 +143,7 @@ extern "C" void JNICALL Java_com_dishii_soh_MainActivity_nativeHandleSelectedFil
+ #endif
+ 
+ void Extractor::ShowErrorBox(const char* title, const char* text) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     if (Ship::Mobile::NebulosEmbedded()) {
+         // Nebulos shows its own error panel; wait here until the host closes the game.
+         Ship::Mobile::NebulosEvent(2, title, text);
+diff --git a/soh/soh/Notification/Notification.cpp b/soh/soh/Notification/Notification.cpp
+index eda67a44d..f1a31b9f7 100644
+--- a/soh/soh/Notification/Notification.cpp
++++ b/soh/soh/Notification/Notification.cpp
+@@ -2,7 +2,7 @@
+ #include "Notification.h"
+ #include <libultraship/libultraship.h>
+ #include "soh/OTRGlobals.h"
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ #include <ship/port/mobile/MobileImpl.h>
+ #endif
+ 
+@@ -129,7 +129,7 @@ void Window::UpdateElement() {
+ }
+ 
+ void Emit(Options notification) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     // Nebulos embedding: the host owns every overlay; SoH toasts (autosave, controller, sequence name...) are dropped.
+     if (Ship::Mobile::NebulosEmbedded()) {
+         return;
+diff --git a/soh/soh/OTRGlobals.cpp b/soh/soh/OTRGlobals.cpp
+index 814a88d7a..c95c02499 100644
+--- a/soh/soh/OTRGlobals.cpp
++++ b/soh/soh/OTRGlobals.cpp
+@@ -123,7 +123,7 @@
+ 
+ #include "soh/config/ConfigUpdaters.h"
+ #include "soh/ShipInit.hpp"
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ #include <ship/port/mobile/MobileImpl.h>
+ extern "C" int func_808334B4(Player* player);
+ static bool sAimingThisFrame = false;
+@@ -289,7 +289,7 @@ OTRGlobals::OTRGlobals() {
+     context->InitConfiguration();
+     context->InitConsoleVariables();
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     Ship::Mobile::SetToggleButtonVisible(CVarGetInteger("gDroidHideToggleButton", 0) == 0);
+     Ship::Mobile::SetFreeLookTouchEnabled(CVarGetInteger("gDroidFreeLookTouch", 0) != 0);
+ #endif
+@@ -402,7 +402,7 @@ namespace SohGui {
+ extern std::shared_ptr<SohGui::SohMenu> mSohMenu;
+ }
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ // Nebulos embedding: the host shows the loading screen / error panel; SoH shows nothing while it prepares its game files.
+ [[noreturn]] static void NebulosFatal(const std::string& title, const std::string& message) {
+     Ship::Mobile::NebulosEvent(2, title, message);
+@@ -522,7 +522,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+     CheckAndCreateModFolder();
+ #endif
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     // Nebulos embedding: prepare oot.o2r headlessly (no popups, no file picker, no ImGui frames) and go straight to the game.
+     if (Ship::Mobile::NebulosEmbedded()) {
+         NebulosExtract(installPath, dataPath, appShortName);
+@@ -531,7 +531,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+ #endif
+ 
+     while (!extractDone) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+         // Rendering while a Java dialog is open causes the SDL surface to flicker; yield instead.
+         if (SohGui::PopupsQueued() > 0 && !extractionTask.has_value()) {
+             std::this_thread::sleep_for(std::chrono::milliseconds(16));
+@@ -552,7 +552,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+                     extractStep = args.empty() ? ES_EXTRACT : ES_EXTRACT_ARGS;
+ #endif
+                 } else {
+-#if defined(__ANDROID__)
++#if defined(__ANDROID__) || defined(__IOS__)
+                     // On Android, missing soh.o2r means we need to extract from ROM
+                     if (!std::filesystem::exists(portArchivePath)) {
+                         extractStep = ES_EXTRACT;
+@@ -653,7 +653,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+             case ES_EXTRACT_ARGS: {
+ #if !defined(__SWITCH__) && !defined(__WIIU__)
+                 if (args.empty()) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+                     // Skip "Run SoH?" popup on Android — ImGui popups don't register touch reliably
+                     extractStep = ES_VERIFY;
+                     continue;
+@@ -725,7 +725,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+                         continue;
+                     }
+                     case PS_LOCAL: {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+                         // On Android, skip auto-discovery and use file picker instead
+                         promptStep = PS_FIRST;
+                         continue;
+@@ -747,7 +747,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+                         continue;
+                     }
+                     case PS_FIRST: {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+                         // On Android, file picker blocks SDL thread — run on thread pool so render loop stays alive
+                         extractionTask = threadPool->submit_task([&]() -> void {
+                             if (!extract.ManuallySearchForRomMatchingType(RomSearchMode::Both)) {
+@@ -781,7 +781,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+                         SohGui::RegisterPopup(
+                             "Extraction Complete", "ROM Extracted. Extract another?", "Yes", "No",
+                             [&]() {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+                                 // nativeDialogResult fires on the Java UI thread.
+                                 // ManuallySearchForRomMatchingType opens a file picker and busy-waits
+                                 // for nativeHandleSelectedFile — also dispatched on the UI thread — deadlock.
+@@ -1603,7 +1603,7 @@ extern "C" void InitOTR(int argc, char* argv[]) {
+     CustomMessageManager::Instance = new CustomMessageManager();
+     ItemTableManager::Instance = new ItemTableManager();
+     GameInteractor::Instance = new GameInteractor();
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayerFirstPersonControl>([](Player* player) {
+         sAimingThisFrame = true;
+     });
+@@ -1887,7 +1887,7 @@ void RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>
+ 
+ // C->C++ Bridge
+ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     Ship::Mobile::NebulosOnGameFrame();
+ #endif
+     {
+diff --git a/soh/src/code/main.c b/soh/src/code/main.c
+index 97e36774b..842e34d12 100644
+--- a/soh/src/code/main.c
++++ b/soh/src/code/main.c
+@@ -71,6 +71,9 @@ int SDL_main(int argc, char* argv[]) {
+ #elif defined(__ANDROID__)
+ int SDL_main(int argc, char* argv[]) {
+     wait_for_java_setup();
++#elif defined(__IOS__)
++// Nebulos iOS: the host app owns main(); it runs the game on its own thread through this entry point.
++int nbsoh_game_main(int argc, char* argv[]) {
+ #else //_WIN32
+ int main(int argc, char* argv[]) {
+ #endif
+diff --git a/soh/src/code/z_bgcheck.c b/soh/src/code/z_bgcheck.c
+index 3ae4cabfd..80a74c2e3 100644
+--- a/soh/src/code/z_bgcheck.c
++++ b/soh/src/code/z_bgcheck.c
+@@ -399,7 +399,7 @@ s32 CollisionPoly_LineVsPoly(CollisionPoly* poly, Vec3s* vtxList, Vec3f* posA, V
+         (poly->normal.x * posB->x + poly->normal.y * posB->y + poly->normal.z * posB->z) * COLPOLY_NORMAL_FRAC +
+         plane.originDist;
+ 
+-#if defined(__SWITCH__) || defined(__WIIU__) || defined(__ANDROID__)
++#if defined(__SWITCH__) || defined(__WIIU__) || defined(__ANDROID__) || defined(__IOS__)
+     // on some platforms this ends up as very small numbers due to rounding issues
+     if (IS_ZERO(planeDistA)) {
+         planeDistA = 0.0f;
+diff --git a/soh/src/code/z_camera.c b/soh/src/code/z_camera.c
+index 43de35261..db5ce426f 100644
+--- a/soh/src/code/z_camera.c
++++ b/soh/src/code/z_camera.c
+@@ -9,7 +9,7 @@
+ #include "soh/frame_interpolation.h"
+ #include "soh/Enhancements/controls/Mouse.h"
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ extern bool Ship_Mobile_HasTouchCameraInput(void);
+ extern void Ship_Mobile_HandleTouchCamera(f32* camX, f32* camY);
+ #endif
+@@ -1429,7 +1429,7 @@ s32 SetCameraManual(Camera* camera) {
+     Mouse_HandleThirdPerson(&newCamX, &newCamY);
+ 
+     if ((fabsf(newCamX) >= 15.0f || fabsf(newCamY) >= 15.0f
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+         || Ship_Mobile_HasTouchCameraInput()
+ #endif
+         ) && camera->play->manualCamera == false) {
+@@ -1501,7 +1501,7 @@ s32 Camera_Free(Camera* camera) {
+     /* Disable mouse movement when holding down the shield */
+     if (!(camera->player->stateFlags1 & 0x400000)) {
+         Mouse_HandleThirdPerson(&newCamX, &newCamY);
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+         f32 touchX = 0.0f, touchY = 0.0f;
+         Ship_Mobile_HandleTouchCamera(&touchX, &touchY);
+         newCamX += touchX * 5.0f;
+diff --git a/soh/src/overlays/actors/ovl_player_actor/z_player.c b/soh/src/overlays/actors/ovl_player_actor/z_player.c
+index d62bac8d5..0bc75bbe6 100644
+--- a/soh/src/overlays/actors/ovl_player_actor/z_player.c
++++ b/soh/src/overlays/actors/ovl_player_actor/z_player.c
+@@ -37,7 +37,7 @@
+ #include <stdlib.h>
+ #include <assert.h>
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+ extern bool Ship_Mobile_HasTouchCameraInput(void);
+ extern void Ship_Mobile_HandleTouchCamera(f32* camX, f32* camY);
+ extern bool Ship_Mobile_IsTouchItemButtonPulse(void);
+@@ -2554,7 +2554,7 @@ void Player_ProcessItemButtons(Player* this, PlayState* play) {
+             }
+         }
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+         if (Ship_Mobile_IsTouchItemButtonPulse() && this->heldItemButton > 0 &&
+             this->heldItemButton < (s8)ARRAY_COUNT(sItemButtons)) {
+             sControlInput->press.button |= sItemButtons[this->heldItemButton];
+@@ -2580,7 +2580,7 @@ void Player_ProcessItemButtons(Player* this, PlayState* play) {
+             if ((item < ITEM_NONE_FE) && (Player_ItemToItemAction(item) == this->heldItemAction)) {
+                 sHeldItemButtonIsHeldDown = true;
+             }
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+             if (Ship_Mobile_IsItemButtonHeld()) {
+                 sHeldItemButtonIsHeldDown = true;
+             }
+@@ -12673,7 +12673,7 @@ s16 func_8084ABD8(PlayState* play, Player* this, s32 arg2, s16 arg3) {
+ 
+     GameInteractor_ExecuteOnPlayerFirstPersonControl(this);
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+     f32 touchCamX = 0.0f, touchCamY = 0.0f;
+     Ship_Mobile_HandleTouchCamera(&touchCamX, &touchCamY);
+ #endif
+@@ -12729,7 +12729,7 @@ s16 func_8084ABD8(PlayState* play, Player* this, s32 arg2, s16 arg3) {
+         if (fabsf(sControlInput->cur.gyro_x) > 0.01f) {
+             temp3 += (-sControlInput->cur.gyro_x) * 750.0f;
+         }
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+         temp3 += (s32)(touchCamY * -5.0f * invertYAxisMulti * yAxisMulti);
+ #endif
+         this->actor.focus.rot.x += temp3;
+@@ -12753,7 +12753,7 @@ s16 func_8084ABD8(PlayState* play, Player* this, s32 arg2, s16 arg3) {
+         if (fabsf(sControlInput->cur.gyro_y) > 0.01f) {
+             temp3 += (sControlInput->cur.gyro_y) * 750.0f * invertXAxisMulti;
+         }
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__IOS__)
+         temp3 += (s32)(touchCamX * -5.0f * invertXAxisMulti * xAxisMulti);
+ #endif
+         temp2 += temp3;

@@ -6,13 +6,19 @@ targets:
   NebulosDuo:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes: ["ShipData/**"]
+      - path: App/ShipData
+        type: folder
+        buildPhase: resources
+        optional: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.noryan.nebulos.duo
         INFOPLIST_FILE: App/Info.plist
         FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
-        OTHER_LDFLAGS: ["-framework", "NebulosShared", "-lc++"]
+        OTHER_LDFLAGS: ["-framework", "NebulosShared", "-lc++", "-lz", "-lbz2", "-liconv", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreAudio", "-framework", "AudioToolbox", "-framework", "AVFoundation", "-framework", "GameController", "-framework", "CoreHaptics", "-framework", "CoreMotion", "-framework", "CoreVideo", "-framework", "ImageIO", "-framework", "UniformTypeIdentifiers", "-framework", "CoreBluetooth", "-framework", "OpenGLES"]
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
