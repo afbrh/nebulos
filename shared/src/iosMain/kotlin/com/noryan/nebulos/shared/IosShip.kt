@@ -191,34 +191,16 @@ private fun ShipPad(api: ShipApi) {
     }
     val yellow = Color(0xFFFFD84A); val green = Color(0xFF58D07A); val blue = Color(0xFF6FA8FF)
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp)) {
-        // main stick
-        var knob by remember { mutableStateOf(Offset.Zero) }
-        Box(Modifier.align(Alignment.BottomStart).size(150.dp).clip(RoundedCornerShape(75.dp)).background(Color(0x33FFFFFF))
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false); down.consume()
-                    val c = Offset(size.width / 2f, size.height / 2f); val rad = size.width / 2f
-                    fun upd(p: Offset) {
-                        var d = p - c
-                        val len = kotlin.math.sqrt(d.x * d.x + d.y * d.y)
-                        if (len > rad) d = Offset(d.x / len * rad, d.y / len * rad)
-                        knob = d
-                        api.axis(0, (d.x / rad * MAX).toInt()); api.axis(1, (d.y / rad * MAX).toInt())
-                    }
-                    upd(down.position)
-                    while (true) { val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break; if (!ch.pressed) break; ch.consume(); upd(ch.position) }
-                    knob = Offset.Zero; api.axis(0, 0); api.axis(1, 0)
-                }
-            }, contentAlignment = Alignment.Center) {
-            Box(Modifier.offset { IntOffset(knob.x.toInt(), knob.y.toInt()) }.size(56.dp).clip(RoundedCornerShape(28.dp)).background(Color(0x88FFFFFF)))
-        }
+        // main stick (left) and camera stick (right): the pad's two sticks
+        PadStick(Modifier.align(Alignment.BottomStart), 150, api, 0, 1)
+        PadStick(Modifier.align(Alignment.BottomEnd), 110, api, 2, 3)
         // A and B
-        Box(Modifier.align(Alignment.BottomEnd).size(190.dp)) {
+        Box(Modifier.align(Alignment.BottomCenter).padding(start = 40.dp).size(width = 150.dp, height = 110.dp)) {
             Btn("A", Modifier.align(Alignment.BottomEnd).padding(bottom = 20.dp), 64, blue) { api.button(0, it) }
             Btn("B", Modifier.align(Alignment.BottomStart).padding(bottom = 6.dp, start = 8.dp), 54, green) { api.button(1, it) }
         }
         // C buttons (the right stick of the pad): a diamond above A and B
-        Box(Modifier.align(Alignment.BottomEnd).padding(bottom = 170.dp, end = 10.dp).size(130.dp)) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(bottom = 140.dp, end = 10.dp).size(130.dp)) {
             Btn("C^", Modifier.align(Alignment.TopCenter), 40, yellow) { api.button(4, it) }
             Btn("Cv", Modifier.align(Alignment.BottomCenter), 40, yellow) { api.button(3, it) }
             Btn("C<", Modifier.align(Alignment.CenterStart), 40, yellow) { api.button(2, it) }
@@ -234,5 +216,31 @@ private fun ShipPad(api: ShipApi) {
         Box(Modifier.align(Alignment.TopCenter).padding(top = 52.dp).width(88.dp).height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = if (startDown) 0.6f else 0.26f))
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); startDown = true; api.button(6, true); waitForUpOrCancellation(); startDown = false; api.button(6, false) } },
             contentAlignment = Alignment.Center) { Text("START", color = Color.White, fontSize = 13.sp, maxLines = 1) }
+    }
+}
+
+/** An analog stick on the touch pad: the knob follows the finger inside the ring; [ax] / [ay] are the SDL axes it drives (0/1 main stick, 2/3 camera). */
+@Composable
+private fun PadStick(mod: Modifier, sizeDp: Int, api: ShipApi, ax: Int, ay: Int) {
+    var knob by remember { mutableStateOf(Offset.Zero) }
+    Box(mod.size(sizeDp.dp).clip(RoundedCornerShape((sizeDp / 2).dp)).background(Color(0x33FFFFFF))
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false); down.consume()
+                val c = Offset(size.width / 2f, size.height / 2f); val rad = size.width / 2f
+                fun upd(p: Offset) {
+                    var d = p - c
+                    val len = kotlin.math.sqrt(d.x * d.x + d.y * d.y)
+                    if (len > rad) d = Offset(d.x / len * rad, d.y / len * rad)
+                    knob = d
+                    api.axis(ax, (d.x / rad * MAX).toInt()); api.axis(ay, (d.y / rad * MAX).toInt())
+                }
+                upd(down.position)
+                while (true) { val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break; if (!ch.pressed) break; ch.consume(); upd(ch.position) }
+                knob = Offset.Zero; api.axis(ax, 0); api.axis(ay, 0)
+            }
+        }, contentAlignment = Alignment.Center) {
+        Box(Modifier.offset { IntOffset(knob.x.toInt(), knob.y.toInt()) }.size((sizeDp * 0.37f).dp).clip(RoundedCornerShape(sizeDp.dp)).background(Color(0x88FFFFFF)))
+        if (ax == 2) Text("CAM", color = Color(0x66FFFFFF), fontSize = 10.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
     }
 }
