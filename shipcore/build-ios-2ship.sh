@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 SRC=$(cd ../../twoship-src && pwd)
 KIND=${1:-sim}
 if [ "$KIND" = sim ]; then SYSROOT=iphonesimulator; PLAT=ios-simulator; else SYSROOT=iphoneos; PLAT=ios; fi
-B=$SRC/build-ios
+if [ "$KIND" = sim ]; then B=$SRC/build-ios; else B=$SRC/build-ios-$KIND; fi
 # Two engines in one app: the Objective-C class names of 2Ship's copy are renamed so they do not clash with Ship of Harkinian's copy
 RENAME=$(cat objc-rename-2ship.txt)
 if [ ! -f $B/build.ninja ]; then
