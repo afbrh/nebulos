@@ -206,6 +206,13 @@ private fun ShipPad(api: ShipApi) {
             Btn("C<", Modifier.align(Alignment.CenterStart), 40, yellow) { api.button(2, it) }
             Btn("C>", Modifier.align(Alignment.CenterEnd), 40, yellow) { api.button(8, it) }
         }
+        // D-pad (the games put four more items on it): above the main stick
+        Box(Modifier.align(Alignment.BottomStart).padding(bottom = 170.dp, start = 24.dp).size(104.dp)) {
+            Btn("^", Modifier.align(Alignment.TopCenter), 34) { api.button(11, it) }
+            Btn("v", Modifier.align(Alignment.BottomCenter), 34) { api.button(12, it) }
+            Btn("<", Modifier.align(Alignment.CenterStart), 34) { api.button(13, it) }
+            Btn(">", Modifier.align(Alignment.CenterEnd), 34) { api.button(14, it) }
+        }
         // shoulders: L and Z on the left, R on the right
         Row(Modifier.align(Alignment.TopStart).padding(top = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Btn("L", Modifier, 48) { api.button(9, it) }

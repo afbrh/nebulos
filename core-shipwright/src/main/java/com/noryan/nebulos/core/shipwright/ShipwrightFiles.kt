@@ -25,6 +25,7 @@ internal object ShipwrightFiles {
         // the right stick is the camera (free look); the C buttons sit on X, Y, Select and the right stick click (see ShipwrightInput)
         "gSettings.FreeLook.Enabled" to 1,
         "gSettings.Controls.RightStickAim" to 1,
+        "gEnhancements.DpadEquips" to 1,   // four more item slots on the D-pad
         // 60 fps by interpolation (game speed unchanged); never follow the display refresh rate
         "gSettings.InterpolationFPS" to FPS,
         "gSettings.MatchRefreshRate" to 0,

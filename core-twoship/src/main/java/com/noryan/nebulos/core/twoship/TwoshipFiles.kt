@@ -26,6 +26,7 @@ internal object TwoshipFiles {
         // the right stick is the camera (free look); the C buttons sit on X, Y, Select and the right stick click (see TwoshipInput)
         "gEnhancements.Camera.FreeLook.Enable" to 1,
         "gEnhancements.Camera.FirstPerson.RightStickEnabled" to 1,
+        "gEnhancements.Dpad.DpadEquips" to 1,   // four more item slots on the D-pad
         // 60 fps by interpolation (game logic stays at its native 20 Hz); never follow the display refresh rate
         "gInterpolationFPS" to FPS,
         "gMatchRefreshRate" to 0,
