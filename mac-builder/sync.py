@@ -73,8 +73,8 @@ def known_rows():
     return rows
 
 
-# games the app places by their name: listed under the builder's name whatever the file is called (none now: Four Swords was removed 2026-12-21)
-FIXED_NAMES = set()
+# games the app places by their name (the Timeline's Four Swords spot): listed under the builder's name whatever the file is called
+FIXED_NAMES = {"The Legend of Zelda - Four Swords.gba"}
 
 
 def plan(roms, keys=None):
@@ -226,12 +226,22 @@ def cmd_devices(a):
     print(json.dumps(devs))
 
 
+def held(serial, rows):
+    """What the device holds now (nothing is saved here). Without the app on it (wiped, or never set up) it holds nothing, whatever the notes say."""
+    if not serial:
+        return {}
+    code, installed, _ = adb(serial, "shell", "pm", "list", "packages", PACKAGE)
+    if code == 0 and f"package:{PACKAGE}" not in installed.split():
+        return {}
+    mine = dict(state().get(serial, {}))
+    adopt(serial, rows, mine)
+    return mine
+
+
 def cmd_scan(a):
     rows = plan(a.roms, a.keys)
     serial = a.serial or ""
-    mine = dict(state().get(serial, {})) if serial else {}
-    if serial:
-        adopt(serial, rows, mine)          # (not saved here)
+    mine = held(serial, rows)
     for r in rows:
         r["onDevice"] = r["key"] in mine
     print(json.dumps(rows))
@@ -271,7 +281,7 @@ def package_rows(allrows, roms):
     """The found, supported games of every collection, each once."""
     rows = [r for r in allrows if r["found"] and r["supported"]]
     out_rows = []
-    for cid, _, _ in packages.COLLECTIONS:
+    for cid, _ in packages.COLLECTIONS:
         out_rows += [r for r in packages.members(cid, rows) if r not in out_rows]
     return out_rows
 
@@ -280,11 +290,9 @@ def cmd_packages(a):
     """JSON for the app: each collection with its games, what is built, what is on the device."""
     allrows = plan(a.roms, a.keys)
     serial = a.serial or ""
-    mine = dict(state().get(serial, {})) if serial else {}
-    if serial:
-        adopt(serial, allrows, mine)          # (not saved here)
+    mine = held(serial, allrows)
     result = []
-    for cid, name, _ in packages.COLLECTIONS:
+    for cid, name in packages.COLLECTIONS:
         games = []
         for r in packages.members(cid, [r for r in allrows if r["found"] and r["supported"]]):
             st, note = packages.state(WORK, SOURCES, r, str(VIEW))

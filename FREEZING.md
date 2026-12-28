@@ -119,3 +119,5 @@ the same repository, so they are reachable by tag only: always tag before removi
 - `-Pnebulos.cores=<list>` only builds the frozen libs of listed games, and the live lib only if a listed Switch game is not frozen.
 - The tags and worktrees are local only (smorecomp-src is never pushed). `../smorecomp-frozen/` is not a git repo; it is rebuilt from the tags with step 2.
 - Verifying a freeze: `unzip -l` the APK for `lib/arm64-v8a/libsmo_main_<tag>.so`; the activity logs `Running main function SDL_main from library .../libsmo_main_<tag>.so`.
+
+2026-12-28: shared-v34 (tagged, ../smorecomp-frozen/shared-v34): in handheld mode (LARECOMP_HANDHELD=1, set by every Switch core) only the game's picture rectangle is presented (window crop, or nn::vi::SetLayerCrop), and the 30 fps cutscene hold applies to Tears of the Kingdom only. The same picture change is in botwrecomp-src and totkdroid-src. The unlisted games' smoke test has not been run.

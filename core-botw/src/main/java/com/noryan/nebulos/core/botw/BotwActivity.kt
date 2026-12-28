@@ -47,6 +47,8 @@ class BotwActivity : BOTWRecompAndroidActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installDriver()
         env("LARECOMP_NO_LAUNCHER", "1")
+        env("LARECOMP_HANDHELD", "1") // the game draws its own 720p handheld picture: pixel for pixel on the 1280-wide screen
+        env("LARECOMP_SCENE_UPSCALE", "0") // at 720p there is nothing to upscale; a half-size effect layer could get sharpened
         env("LARECOMP_NATIVE", "1")
         // Only the Nebulos virtual pad (vendor 0x5243 / product 0x0001) may become a gamepad: real controllers are consumed by
         // Nebulos's InputRouter. HIDAPI and the phone-sensor "joystick" are off so nothing double-triggers.
@@ -54,6 +56,7 @@ class BotwActivity : BOTWRecompAndroidActivity() {
         env("SDL_JOYSTICK_HIDAPI", "0")
         env("SDL_ACCELEROMETER_AS_JOYSTICK", "0")
         super.onCreate(savedInstanceState)
+        com.noryan.nebulos.recomp.TopPicture.apply(this)
         session = RecompSession(this, BotwCore.STATE_UNAVAILABLE_REASON)
         val h = NebulosCoreHost.install(this, session, System.SWITCH, UiOptions(title = intent.getStringExtra("nebulos.title") ?: BotwCore.GAME_TITLE, loadingTimeoutMs = 60 * 60_000L))
         hooks = h

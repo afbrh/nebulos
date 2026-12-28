@@ -583,9 +583,9 @@ private fun UpdateDialog(p: UpdatePrompt, onInstall: () -> Unit, onClose: () -> 
                 ?: "No newer version is on this device. Send one from Accreator.",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             if (offer) {
-                CoverButton("UPDATE", Modifier.focusRequester(focus), onInstall)
-                CoverButton("LATER", Modifier, onClose)
-            } else CoverButton("OK", Modifier.focusRequester(focus), onClose)
+                CoverButton("UPDATE", Modifier.focusRequester(focus), onClick = onInstall)
+                CoverButton("LATER", Modifier, onClick = onClose)
+            } else CoverButton("OK", Modifier.focusRequester(focus), onClick = onClose)
         }
     }
 }

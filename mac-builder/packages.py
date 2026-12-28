@@ -7,12 +7,32 @@ from pathlib import Path
 
 import prep_extra
 
-# id, the name on the card, which games belong (by the builder's own file name)
+# id, the name on the card
 COLLECTIONS = [
-    ("zelda", "Zelda", "the legend of zelda"),
-    ("metroid", "Metroid", "metroid"),
-    ("jak", "Jak and Daxter", "jak"),
+    ("zelda", "Zelda"),
+    ("oot-switch2", "Ocarina of Time (Switch 2)"),
+    ("metroid", "Metroid"),
+    ("metroid-prime", "Metroid Prime"),
+    ("jak", "Jak and Daxter"),
 ]
+
+# games that are in no package, removed 2026-12-26: the 3DS versions of Ocarina of Time and Majora's Mask, and the Game Boy Color Link's Awakening
+LEFT_OUT = ("the legend of zelda - ocarina of time 3d.", "the legend of zelda - majora's mask 3d.", "the legend of zelda - link's awakening dx.gbc")
+
+
+def collection_of(r):
+    """The one package a game belongs to (by its core and the builder's own file name), or None."""
+    name = r["file"].lower()
+    if name.startswith(LEFT_OUT):
+        return None
+    if r["core"] == "longshot":          # the Switch 2 Ocarina of Time is a package of its own (it is as big as the rest of a series)
+        return "oot-switch2"
+    if name.startswith(("metroid prime", "metroid - other m")):
+        return "metroid-prime"
+    for cid, prefix in (("zelda", "the legend of zelda"), ("metroid", "metroid"), ("jak", "jak")):
+        if name.startswith(prefix):
+            return cid
+    return None
 
 JAK_APK = Path(__file__).resolve().parent.parent / "app/build/outputs/apk/release/app-release.apk"
 
@@ -27,8 +47,7 @@ PREBUILT = {
 
 
 def members(collection, rows):
-    prefix = next(p for i, _, p in COLLECTIONS if i == collection)
-    return [r for r in rows if r["file"].lower().startswith(prefix)]
+    return [r for r in rows if collection_of(r) == collection]
 
 
 def slot(work, key):

@@ -21,7 +21,7 @@ prebuilt app, signs it with this Mac's key and copies everything to the device. 
 
     --package ID picks the app (default: the trial app com.noryan.nebulos.trial).
 """
-import argparse, hashlib, json, os, secrets, shutil, subprocess, sys, time, zipfile
+import argparse, hashlib, json, os, secrets, shlex, shutil, subprocess, sys, time, zipfile
 from pathlib import Path
 
 import games as registry
@@ -620,7 +620,7 @@ def cmd_extra_push(a):
             if free < size + (2 * 2**30 if size > 2**27 else 2**28):      # 2 GB of room for big copies, 256 MB for a library
                 die(f"{core}: {size / 2**30:.1f} GB to copy, {free / 2**30:.1f} GB free")
             t = time.time()
-            shell(a.serial, f"rm -rf '{remote}'", check=False)
+            shell(a.serial, f"rm -rf {shlex.quote(str(remote))}", check=False)
             make_folders(a.serial, remote, [""] + sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_dir()))
             if rel == "longshot-small":              # ~143,000 small files: one tar stream (adb push would take hours)
                 push_tar(a.serial, local, remote, os.environ.get("NEBULOS_LABEL") or "Ocarina of Time")
@@ -668,7 +668,7 @@ def cmd_remove(a):
         log(f"{a.core}: nothing to remove (its data is not kept by this tool)")
         return
     for pth in paths:
-        shell(a.serial, f"rm -rf '{pth}'", check=False)
+        shell(a.serial, f"rm -rf {shlex.quote(str(pth))}", check=False)
     log(f"removed {a.core} from the device ({len(paths)} folder(s)); saves untouched")
 
 

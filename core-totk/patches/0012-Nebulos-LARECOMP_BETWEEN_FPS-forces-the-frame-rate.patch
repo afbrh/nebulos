@@ -1,0 +1,18 @@
+Subject: [PATCH] Nebulos: LARECOMP_BETWEEN_FPS forces the in-between frame rate (40 fps on a screen switched to 120 Hz)
+
+diff --git a/runtime/nvn/vulkan/device.c b/runtime/nvn/vulkan/device.c
+index 64c8def..ff48afc 100644
+--- a/runtime/nvn/vulkan/device.c
++++ b/runtime/nvn/vulkan/device.c
+@@ -1919,6 +1919,11 @@ bool vk_adreno_7xx_8xx(const char *name) {
+ }
+ bool vk_inplace_reads_on(int setting) { return setting < 0 ? vk_adreno_7xx_8xx(g_vk.props.deviceName) : setting != 0; }
+ int vk_between_fps(void) {
++    // Nebulos: LARECOMP_BETWEEN_FPS names the rate. SDL keeps the screen's rate from when the surface was made, so a screen
++    // switched to 120 Hz after that still read as 60 (and 40 fps fell back to 30).
++    static int forced = -1;
++    if (forced < 0) forced = getenv("LARECOMP_BETWEEN_FPS") ? atoi(getenv("LARECOMP_BETWEEN_FPS")) : 0;
++    if (forced > 0) return forced;
+     static int fps = 45;
+     static uint64_t next;
+     uint64_t now = SDL_GetTicksNS();

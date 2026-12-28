@@ -134,6 +134,17 @@ private fun Modifier.button(focused: Boolean, indent: Boolean = false, on: Boole
         .border(BorderStroke(2.dp, if (focused || on) Color.Transparent else Plate), shape)
 }
 private val Plate0 = Color(0xFF0B0B0E)
+private val Gold = Color(0xFFFFC93C)
+
+/** A soft golden halo round a pill: the recommended choice. */
+private fun Modifier.goldGlow(): Modifier = drawBehind {
+    for (i in 6 downTo 1) {
+        val grow = i * 1.5f.dp.toPx()
+        drawRoundRect(Gold.copy(alpha = 0.34f / i), topLeft = Offset(-grow / 2, -grow / 2),
+            size = Size(size.width + grow, size.height + grow), cornerRadius = CornerRadius(8.dp.toPx() + grow / 2),
+            style = Stroke(grow))
+    }
+}
 private val Plate = Color(0xFF2A2A31)
 
 @Composable
@@ -204,6 +215,26 @@ private fun RowItem(model: MenuModel, row: MenuRowModel, focused: Boolean, click
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { model.setBrightnessStep(i) }
                             .padding(horizontal = 9.dp, vertical = 8.dp),
                             style = style(if (on) Color.White else Color(0xFF8A8A93), 12.sp), maxLines = 1)
+                    }
+                }
+            }
+        }
+        MenuRowModel.FullSpeed -> {
+            // OFF / ON: the side in use is outlined; the recommended side for this game glows gold.
+            val full = model.fullSpeed
+            val recommended = model.speed?.recommended
+            val pill = RoundedCornerShape(8.dp)
+            Row(click.button(focused).padding(horizontal = MenuStyle.RowPaddingHorizontal, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Full Speed", Modifier.weight(1f), style = style(Color(0xFFE6E6EA)), maxLines = 1)
+                Row(Modifier.background(Color(0xFF1B1B20), pill), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(false to "OFF", true to "ON").forEach { (value, text) ->
+                        val on = value == full
+                        val gold = value == recommended
+                        BasicText(text, Modifier.then(if (gold) Modifier.goldGlow() else Modifier)
+                            .border(BorderStroke(2.dp, if (on) Color.White else if (gold) Gold else Color.Transparent), pill)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { model.setFullSpeed(value) }
+                            .padding(horizontal = 9.dp, vertical = 8.dp),
+                            style = style(if (gold) Gold else if (on) Color.White else Color(0xFF8A8A93), 12.sp), maxLines = 1)
                     }
                 }
             }

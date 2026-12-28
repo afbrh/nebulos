@@ -156,6 +156,7 @@ object NebulosMenu {
         CoverGlow.load(activity)
         val model = MenuModel(session, system, mapping, hotkeys, gate)
         model.levels = DeviceLevels(activity)
+        model.speed = com.noryan.nebulos.api.GpuSpeed.attach(activity)
         val router = gate as? InputRouter
         val host = NebulosMenuHost(activity, model, router = router)
         router?.menuPadSink = PadSink { pad, pressed -> model.onPad(pad, pressed) }

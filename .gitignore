@@ -17,3 +17,7 @@ boxart-square/
 ios/*.xcodeproj/
 shared/build/
 ios/App/ShipData/
+
+# Local build output and staged libraries (hold game code)
+core-sly/staged/
+ios/build-device/

@@ -228,8 +228,20 @@ class InputRouter(
             r.event?.let { hotkeyListener.onHotkey(it) }
             if (r.swallow || ev.pad == Pad.HOME || ev.pad == Pad.BACK) continue
             if (!gameInputEnabled) { sink(ev.pad, ev.value); continue }
+            if (digital && opensEngineMenu(ev.pad, system)) continue
             inject(forFamily(system, ev.pad), ev.value)
         }
+    }
+
+    /**
+     * The player only gets the Nebulos menu. Several engines open a menu of their own on Select+Start (the second of the
+     * two is not sent), and the Game Boy ports also on a stick click, which their games never use.
+     */
+    private fun opensEngineMenu(pad: Pad, system: System): Boolean = when (pad) {
+        Pad.SELECT -> injected[Pad.START] != null
+        Pad.START -> injected[Pad.SELECT] != null
+        Pad.L3, Pad.R3 -> system == System.GB || system == System.GBC || system == System.GBA
+        else -> false
     }
 
     private fun inject(pad: Pad, value: Float) {

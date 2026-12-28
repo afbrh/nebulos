@@ -52,6 +52,8 @@ class EowActivity : SMORecompAndroidActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installDriver()
         env("LARECOMP_NO_LAUNCHER", "1")
+        env("LARECOMP_HANDHELD", "1") // the game draws its own 720p handheld picture: pixel for pixel on the 1280-wide screen
+        env("LARECOMP_SCENE_UPSCALE", "0") // at 720p there is nothing to upscale; a half-size effect layer could get sharpened
         env("LARECOMP_NATIVE", "1")
         // Echoes of Wisdom's main thread spin-waits (a hot `ldar` loop in the job system's latch wait) for jobs that its workers run on the same core: with the runtime's core-0 turn-taking
         // (kernel.c) the workers never get to run and the game stalls at its first frames. Off, every thread is truly parallel and the game runs.
@@ -64,6 +66,7 @@ class EowActivity : SMORecompAndroidActivity() {
         // Debugging aid: KEY=VALUE lines in <external files>/runtime-env-eow.txt become environment variables of the runtime (LARECOMP_WATCHDOG=20, LARECOMP_LOG_FILES=1...)
         runCatching { File(getExternalFilesDir(null), "runtime-env-eow.txt").takeIf { it.isFile }?.readLines()?.forEach { l -> l.split("=", limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() }?.let { env(it[0].trim(), it[1].trim()) } } }
         super.onCreate(savedInstanceState)
+        com.noryan.nebulos.recomp.TopPicture.apply(this)
         session = RecompSession(this, EowCore.STATE_UNAVAILABLE_REASON)
         val h = NebulosCoreHost.install(this, session, System.SWITCH, UiOptions(title = intent.getStringExtra("nebulos.title") ?: EowCore.GAME_TITLE, loadingTimeoutMs = 60 * 60_000L))
         hooks = h
@@ -85,8 +88,8 @@ class EowActivity : SMORecompAndroidActivity() {
             ) { f, text -> runOnUiThread { if (f.isNaN()) h?.setLoadingText(text) else h?.setLoadingProgress(f, text) } }
             RecompSaveData.hideOverlayOnce(this, prepared.dataRoot)
             aspectOriginalOnce(prepared.dataRoot)
+            RecompSaveData.pinSwitchSettings(prepared.dataRoot)
             com.noryan.nebulos.api.NoAccelerometer.stillController(prepared.dataRoot)
-            File(prepared.dataRoot, "aspect169").delete()   // always the 4:3 view: forget a 16:9 choice made when there was a menu row for it
             RecompSaveData.link(this, "eow", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)
             Log.i(TAG, "game ${prepared.displayVersion}, data root ${prepared.dataRoot}")

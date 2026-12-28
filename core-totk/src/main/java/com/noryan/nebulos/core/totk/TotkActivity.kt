@@ -49,6 +49,8 @@ class TotkActivity : TOTKRecompAndroidActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installDriver()
         env("LARECOMP_NO_LAUNCHER", "1")
+        env("LARECOMP_HANDHELD", "1") // the game draws its own 720p handheld picture: pixel for pixel on the 1280-wide screen
+        env("LARECOMP_SCENE_UPSCALE", "0") // at 720p there is nothing to upscale; a half-size effect layer could get sharpened
         env("LARECOMP_NATIVE", "1")
         // Only the Nebulos virtual pad (vendor 0x5243 / product 0x0001) may become a gamepad: real controllers are consumed by
         // Nebulos's InputRouter. HIDAPI and the phone-sensor "joystick" are off so nothing double-triggers.
@@ -56,12 +58,14 @@ class TotkActivity : TOTKRecompAndroidActivity() {
         env("SDL_JOYSTICK_HIDAPI", "0")
         env("SDL_ACCELEROMETER_AS_JOYSTICK", "0")
         super.onCreate(savedInstanceState)
+        com.noryan.nebulos.recomp.TopPicture.apply(this)
+        screenAt120Hz()
         session = RecompSession(this, TotkCore.STATE_UNAVAILABLE_REASON)
         val h = NebulosCoreHost.install(this, session, System.SWITCH, UiOptions(title = intent.getStringExtra("nebulos.title") ?: TotkCore.GAME_TITLE, loadingTimeoutMs = 60 * 60_000L))
         hooks = h
         session.onNotice = { h.notice(it) }
         h.setLoadingText("Starting Tears of the Kingdom")
-        h.setTargetFps(30)
+        h.setTargetFps(40)
         try { RecompPad.nativeStart() } catch (t: Throwable) { Log.e(TAG, "virtual pad: $t") }
     }
 
@@ -76,6 +80,7 @@ class TotkActivity : TOTKRecompAndroidActivity() {
             importStandaloneSave(prepared.dataRoot)
             RecompSaveData.hideOverlayOnce(this, prepared.dataRoot)
             RecompSaveData.link(this, "totk", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
+            defaultTo40Fps(prepared.dataRoot)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)
             Log.i(TAG, "game ${prepared.displayVersion}, data root ${prepared.dataRoot}")
         } catch (f: RecompGameFiles.Failure) {
@@ -107,6 +112,35 @@ class TotkActivity : TOTKRecompAndroidActivity() {
             File(getExternalFilesDir(null), "totk-import").deleteRecursively()
             Log.i(TAG, "imported the standalone app's save into $dst")
         }.onFailure { Log.e(TAG, "save import failed: $it") }
+    }
+
+    /** The runtime's 40 fps mode reads the screen's current rate and gives 30 on a 60 Hz screen, so ask for the fastest mode (120 Hz). */
+    private fun screenAt120Hz() {
+        runCatching {
+            @Suppress("DEPRECATION") val display = windowManager.defaultDisplay
+            val now = display.mode
+            val fastest = display.supportedModes
+                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+                .maxByOrNull { it.refreshRate } ?: return
+            window.attributes = window.attributes.also { it.preferredDisplayModeId = fastest.modeId }
+            if (fastest.refreshRate > 110f) env("LARECOMP_BETWEEN_FPS", "40")
+        }.onFailure { Log.e(TAG, "120 Hz request failed: $it") }
+    }
+
+    /**
+     * Frame rate 40 as the default (the runtime's mode "40 / 45": 40 on a 120 Hz screen). Written once (marker file) into the runtime's own
+     * settings file, so a later choice in the game's menu stays. Every other setting in the file is kept.
+     */
+    private fun defaultTo40Fps(dataRoot: File) {
+        runCatching {
+            val marker = File(dataRoot, ".fps40-default")
+            if (marker.exists()) return
+            val ini = File(dataRoot, "totkrecompandroid.ini")
+            val kept = if (ini.isFile) ini.readLines().filterNot { it.trimStart().startsWith("frame_rate") } else emptyList()
+            ini.writeText((kept + "frame_rate = 40").joinToString("\n", postfix = "\n"))
+            marker.writeText("1")
+            Log.i(TAG, "frame rate set to 40 by default")
+        }.onFailure { Log.e(TAG, "frame rate default failed: $it") }
     }
 
     private fun env(k: String, v: String) { runCatching { Os.setenv(k, v, true) }.onFailure { Log.e(TAG, "setenv $k failed: $it") } }

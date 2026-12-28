@@ -51,6 +51,8 @@ class SshdActivity : SMORecompAndroidActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installDriver()
         env("LARECOMP_NO_LAUNCHER", "1")
+        env("LARECOMP_HANDHELD", "1") // the game draws its own 720p handheld picture: pixel for pixel on the 1280-wide screen
+        env("LARECOMP_SCENE_UPSCALE", "0") // at 720p there is nothing to upscale; it sharpened a half-size effect layer
         env("LARECOMP_NATIVE", "1")
         // Only the Nebulos virtual pad (vendor 0x5243 / product 0x0001) may become a gamepad: real controllers are consumed by
         // Nebulos's InputRouter. HIDAPI and the phone-sensor "joystick" are off so nothing double-triggers.
@@ -60,6 +62,7 @@ class SshdActivity : SMORecompAndroidActivity() {
         // Debugging aid: KEY=VALUE lines in <external files>/runtime-env-sshd.txt become environment variables of the runtime (LARECOMP_WATCHDOG=20, LARECOMP_LOG_FILES=1...)
         runCatching { File(getExternalFilesDir(null), "runtime-env-sshd.txt").takeIf { it.isFile }?.readLines()?.forEach { l -> l.split("=", limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() }?.let { env(it[0].trim(), it[1].trim()) } } }
         super.onCreate(savedInstanceState)
+        com.noryan.nebulos.recomp.TopPicture.apply(this)
         session = RecompSession(this, SshdCore.STATE_UNAVAILABLE_REASON)
         val h = NebulosCoreHost.install(this, session, System.SWITCH, UiOptions(title = intent.getStringExtra("nebulos.title") ?: SshdCore.GAME_TITLE, loadingTimeoutMs = 60 * 60_000L))
         hooks = h
@@ -81,6 +84,7 @@ class SshdActivity : SMORecompAndroidActivity() {
             ) { f, text -> runOnUiThread { if (f.isNaN()) h?.setLoadingText(text) else h?.setLoadingProgress(f, text) } }
             RecompSaveData.hideOverlayOnce(this, prepared.dataRoot)
             aspectOriginalOnce(prepared.dataRoot)
+            RecompSaveData.pinSwitchSettings(prepared.dataRoot)
             com.noryan.nebulos.api.NoAccelerometer.stillController(prepared.dataRoot)
             RecompSaveData.link(this, "sshd", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)

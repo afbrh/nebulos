@@ -85,6 +85,28 @@ object RecompSaveData {
      * One-time: the performance overlay (Video > Show FPS) was on by default; a settings file saved while it was still the default keeps it on.
      * Turns `show_fps = 1` off in any runtime settings file under [dataRoot] (this game's own folder only: never another game's files) once (marker file), so the new default applies.
      */
+    /**
+     * The Switch runtime's own menu cannot be opened inside Nebulos, so its settings that matter are set here at every
+     * start: 60 fps (30 plays these games at half speed), no frame counter, no on-screen buttons (one of them opens that menu).
+     */
+    @JvmStatic
+    fun pinSwitchSettings(dataRoot: java.io.File) {
+        try {
+            val ini = java.io.File(dataRoot, "smorecompandroid.ini")
+            var t = if (ini.isFile) ini.readText() else ""
+            for ((key, value) in listOf("frame_rate" to "60", "show_fps" to "0", "touch_controls" to "0", "aspect" to "original")) {
+                val line = Regex("(?m)^$key\\s*=.*$")
+                t = if (line.containsMatchIn(t)) line.replace(t, "$key = $value") else "$key = $value\n$t"
+            }
+            dataRoot.mkdirs(); ini.writeText(t)
+            // the game's own 16:9 picture: this file turns the runtime's 4:3 changes off (camera, render size, layouts),
+            // and the two title screen zooms made for a 4:3 frame have their own switches
+            java.io.File(dataRoot, "aspect169").writeText("")
+            android.system.Os.setenv("LARECOMP_DREAD_NO_TITLE_ZOOM", "1", true)
+            android.system.Os.setenv("LARECOMP_EOW_NO_TITLE_CROP", "1", true)
+        } catch (_: Throwable) {}
+    }
+
     @JvmStatic
     fun hideOverlayOnce(ctx: android.content.Context, dataRoot: java.io.File) {
         try {

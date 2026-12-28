@@ -1,0 +1,26 @@
+From e534354dc5f064f05cec77468d56c5dc3d5a8e2d Mon Sep 17 00:00:00 2001
+From: Ry <ry@Rys-MacBook-Pro.local>
+Date: Thu, 19 Nov 2026 16:18:30 -0600
+Subject: [PATCH] Performance overlay off by default
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ runtime/settings.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/runtime/settings.c b/runtime/settings.c
+index a1d3cf7..86fcc63 100644
+--- a/runtime/settings.c
++++ b/runtime/settings.c
+@@ -34,7 +34,7 @@ Settings g_settings = {
+     .lsfg_mult = 2,
+     .lsfg_flow = 75,
+ #ifdef __ANDROID__
+-    .show_fps = true,  // (the performance overlay, ui/perf_overlay.mm: on until turned off in the menu)
++    .show_fps = false,  // (local: off by default; turn on in Video > Show FPS)
+     .touch_controls = true,
+     .overlay_pos = {-1, -1},
+     .overlay_scale = 75,
+-- 
+2.54.0 (Apple Git-157)
+
