@@ -1,5 +1,7 @@
 package com.noryan.nebulos.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -96,17 +98,29 @@ fun CoverButtons(
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
             // The first button is the one that continues: RESUME with a save state, else START.
-            if (resume) CoverButton("RESUME", Modifier.focusRequester(launchFocus), onResume)
-            CoverButton("START", if (resume) Modifier else Modifier.focusRequester(launchFocus), onStart)
+            var sel by remember(id) { mutableStateOf(0) }
+            com.noryan.nebulos.shared.MenuPad.Handler { b ->
+                when (b) {
+                    com.noryan.nebulos.shared.MenuButton.UP, com.noryan.nebulos.shared.MenuButton.DOWN -> if (resume) sel = 1 - sel
+                    com.noryan.nebulos.shared.MenuButton.A -> if (resume && sel == 0) onResume() else onStart()
+                    com.noryan.nebulos.shared.MenuButton.B -> onClose()
+                    else -> {}
+                }
+                true      // nothing behind the buttons moves while they are up
+            }
+            val pad = com.noryan.nebulos.shared.MenuPad.used
+            if (resume) CoverButton("RESUME", Modifier.focusRequester(launchFocus), pad && sel == 0, onResume)
+            CoverButton("START", if (resume) Modifier else Modifier.focusRequester(launchFocus), pad && (!resume || sel == 1), onStart)
         }
     }
 }
 
 /** A button on a game's cover: black with white text; the focused one has the selected game's glowing border, in the same colours. */
 @Composable
-fun CoverButton(text: String, modifier: Modifier, onClick: () -> Unit) {
+fun CoverButton(text: String, modifier: Modifier, chosen: Boolean = false, onClick: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val focused by src.collectIsFocusedAsState()
+    val hasFocus by src.collectIsFocusedAsState()
+    val focused = chosen || (hasFocus && !com.noryan.nebulos.shared.MenuPad.used)
     val shape = RoundedCornerShape(8.dp)
     Box(
         modifier.fillMaxWidth()
@@ -143,6 +157,29 @@ fun SegmentedRow(label: String, options: List<String>, selected: Int, onSelect: 
                     .padding(horizontal = 18.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.titleSmall, color = if (on || focused) Color.White else Color(0xFF8A8A93), maxLines = 1)
             }
+        }
+    }
+}
+
+/**
+ * A Settings row that does something: its name on the left, a button on the right, as the Nova's ANDROID SETTINGS / OPEN row. The button is as wide
+ * as an OFF / ON selector (laid out unseen underneath), so it lines up with the toggles. Only the button glows; the whole row is touchable.
+ */
+@Composable
+fun ButtonRow(label: String, action: String, modifier: Modifier = Modifier, chosen: Boolean = false, onClick: () -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hasFocus by src.collectIsFocusedAsState()
+    val focused = hasFocus || chosen
+    val pill = RoundedCornerShape(8.dp)
+    Row(modifier.fillMaxWidth().clickable(interactionSource = src, indication = null, onClick = onClick)
+        .heightIn(min = SettingRowHeight).padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Box(Modifier.coverGlow(focused, reach = 8.dp).background(Color(0xFF1B1B20), pill).border(androidx.compose.foundation.BorderStroke(2.dp, if (focused) Color.Transparent else Color(0xFF2A2A31)), pill),
+            contentAlignment = Alignment.Center) {
+            Row(Modifier.alpha(0f).clearAndSetSemantics {}) {
+                listOf("OFF", "ON").forEach { Text(it, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1) }
+            }
+            Text(action, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1)
         }
     }
 }

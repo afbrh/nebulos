@@ -1,6 +1,6 @@
 // Nebulos: a generic NES core. NESRecomp's cycle-accurate machine (cpu6502, hw_*) running any cartridge on its interpreter alone: no per-game
 // generated code, the ROM is read at run time. Same shape as gbacore/nb_gba.h. Caller owns the screen, the sound and the clock.
-// Keys: A=1 B=2 Select=4 Start=8 Up=16 Down=32 Left=64 Right=128.
+// Keys, as the console shifts the pad out (cyc_set_controller): A=0x80 B=0x40 Select=0x20 Start=0x10 Up=0x08 Down=0x04 Left=0x02 Right=0x01.
 #pragma once
 #include <stdint.h>
 #ifdef __cplusplus

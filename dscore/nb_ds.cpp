@@ -1,5 +1,7 @@
 #include "nb_ds.h"
+#include "nb_gl.h"
 #include <atomic>
+#include <future>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -49,8 +51,19 @@ struct Session : ntr::Host {
     ph::Stick stick;
 #endif
 
+    int scale = 1;
+    void *gl = nullptr;
+
     bool on_frame(const ntr::Frame &f) override {
-        if (f.top && f.bottom) {
+        if (f.gl_texture && scale > 1) nb_gl_read(f.gl_texture, 256 * scale, 192 * scale, pic.data());
+        else if (f.top && f.bottom && scale > 1) {      // (the software renderer, should the GPU one fail: its picture made as large)
+            const int w = 256 * scale;
+            for (int y = 0; y < 384 * scale; y++) {
+                const uint32_t *from = (y / scale < 192 ? f.top : f.bottom) + 256 * ((y / scale) % 192);
+                for (int x = 0; x < w; x++) pic[size_t(y) * w + x] = from[x / scale];
+            }
+        }
+        else if (f.top && f.bottom && scale == 1) {
             std::memcpy(pic.data(), f.top, 256 * 192 * 4);
             std::memcpy(pic.data() + 256 * 192, f.bottom, 256 * 192 * 4);
         }
@@ -98,6 +111,7 @@ struct Session : ntr::Host {
 };
 Session *S;
 std::string g_err;
+int g_scale = 1;
 
 bool slurp(const char *path, std::vector<uint8_t> &out) {
     FILE *f = std::fopen(path, "rb");
@@ -111,12 +125,15 @@ bool slurp(const char *path, std::vector<uint8_t> &out) {
 }
 
 const char *NBD(error)(void) { return g_err.c_str(); }
-int NBD(width)(void) { return 256; }
-int NBD(height)(void) { return 384; }
+void NBD(set_scale)(int s) { g_scale = s < 1 ? 1 : s > 8 ? 8 : s; }
+int NBD(scale)(void) { return S ? S->scale : 1; }
+int NBD(width)(void) { return 256 * NBD(scale)(); }
+int NBD(height)(void) { return 384 * NBD(scale)(); }
 double NBD(fps)(void) { return 59.8261; }
 
 int NBD(open)(const char *rom_path, const char *save_path) {
     g_err.clear();
+    ntr::set_lid_closed(false);
     std::vector<uint8_t> rom;
     if (!slurp(rom_path, rom)) { g_err = "cannot read the ROM"; return -1; }
     const ntr::KnownRom *known = ntr::find_known_rom(ntr::sha1(rom));
@@ -143,8 +160,25 @@ int NBD(open)(const char *rom_path, const char *save_path) {
     ntr::RuntimeOptions opt;
     if (!S->save_path.empty()) slurp(S->save_path.c_str(), opt.save_data);
     opt.language = 1;
+    if (g_scale > 1) {
+        S->gl = nb_gl_create();
+    }
+    const bool want_gl = S->gl != nullptr;
+    if (want_gl) { S->scale = g_scale; S->pic.assign(size_t(256) * 384 * g_scale * g_scale, 0); }
     S->rt = ntr::Runtime::create(std::move(rom), code, *S, std::move(opt));
-    S->thread = std::thread([] { S->rt->run(); std::lock_guard<std::mutex> l(S->m); S->done = true; S->cv.notify_all(); });
+    std::promise<bool> ready;
+    std::future<bool> ok = ready.get_future();
+    ntr::VideoSettings video = opt.video;
+    video.renderer = ntr::Renderer::OpenGL;
+    video.scale = g_scale;
+    S->thread = std::thread([&ready, video] {
+        const bool gl_ok = !S->gl || nb_gl_make_current(S->gl);
+        ready.set_value(gl_ok);
+        // (asked for here, once the context is current on the game's thread: the runtime changes renderer between frames)
+        if (gl_ok && S->gl) S->rt->set_video(video);
+        if (gl_ok) S->rt->run();
+        std::lock_guard<std::mutex> l(S->m); S->done = true; S->cv.notify_all(); });
+    if (!ok.get()) { g_err = "the graphics could not start"; NBD(close)(); return -1; }
     return 0;
 }
 
@@ -169,6 +203,7 @@ int NBD(audio)(int16_t *out, int max_frames) {
 }
 
 void NBD(mic)(int on) { ntr::set_mic_blow(on != 0); }
+void NBD(lid)(int closed) { ntr::set_lid_closed(closed != 0); }
 void NBD(stick)(int x, int y) { if (S) { S->sx = x; S->sy = y; } }
 
 int NBD(save_state)(const char *path) { if (!S) return -1; S->state_save_path = path; S->want_save = true; return 0; }
@@ -183,5 +218,7 @@ void NBD(close)(void) {
     if (!S) return;
     { std::lock_guard<std::mutex> l(S->m); S->quit = true; S->cv.notify_all(); }
     if (S->thread.joinable()) S->thread.join();
+    void *gl = S->gl;
     delete S; S = nullptr;
+    if (gl) nb_gl_destroy(gl);
 }

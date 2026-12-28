@@ -229,9 +229,9 @@ internal object NesApi : SnesApi {
     override fun saveState(path: String) = nebulos.nes.nbn_save_state(path)
     override fun loadState(path: String) = nebulos.nes.nbn_load_state(path)
     override fun flushSave() = nebulos.nes.nbn_flush_save()
-    /** A=1 B=2 Select=4 Start=8 Up=16 Down=32 Left=64 Right=128. */
+    /** The cycle-accurate machine takes the pad as the console shifts it out: A B Select Start Up Down Left Right, most significant bit first (A=0x80 ... Right=0x01). */
     override fun pad(k: Int): UInt {
         fun b(key: Int, bit: Int) = if (k and key != 0) 1u shl bit else 0u
-        return b(GbKey.A, 0) or b(GbKey.B, 1) or b(GbKey.SELECT, 2) or b(GbKey.START, 3) or b(GbKey.UP, 4) or b(GbKey.DOWN, 5) or b(GbKey.LEFT, 6) or b(GbKey.RIGHT, 7)
+        return b(GbKey.A, 7) or b(GbKey.B, 6) or b(GbKey.SELECT, 5) or b(GbKey.START, 4) or b(GbKey.UP, 3) or b(GbKey.DOWN, 2) or b(GbKey.LEFT, 1) or b(GbKey.RIGHT, 0)
     }
 }

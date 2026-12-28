@@ -2,33 +2,40 @@
 package com.noryan.nebulos.shared
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
 import kotlinx.cinterop.*
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
-import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 import platform.AVFAudio.*
 
 /** One of the recompiled DS games behind dscore/nb_ds.h (each game's library has its own prefix). PERSONAL builds: the libraries hold game code. */
 interface DsApi {
     fun open(rom: String, save: String): Int
+    /** How many times the DS's resolution the 3D is drawn at: asked for before [open], in use after. */
+    fun setScale(scale: Int)
+    fun scale(): Int
     fun close()
     fun error(): String
     fun fps(): Double
     fun runFrame(keys: UInt, x: Int, y: Int): CPointer<UIntVar>?
     fun audio(out: CPointer<ShortVar>, max: Int): Int
     fun mic(on: Boolean)
+    fun lid(closed: Boolean)
     fun stick(x: Int, y: Int)
     fun saveState(path: String): Int
     fun loadState(path: String): Int
 }
 
+private const val DS_SCALE = 5
+
 /** A DS game: both screens stacked, the stylus is a finger on the lower half, sound through AVAudioEngine. */
-class IosDsSession(private val api: DsApi, rom: String, save: String, private val statePath: String, override val cornerRight: Boolean = false) : EmuSession {
-    init { check(api.open(rom, save) == 0) { api.error() } }
-    override val width = 256
-    override val height = 384
+class IosDsSession(private val api: DsApi, rom: String, save: String, private val statePath: String, override val stylusOnly: Boolean = false) : EmuSession {
+    init { api.setScale(platform.Foundation.NSProcessInfo.processInfo.environment["NB_DS_SCALE"]?.toString()?.toIntOrNull() ?: DS_SCALE); check(api.open(rom, save) == 0) { api.error() } }
+    override val pixelScale = api.scale()
+    override val width = 256 * pixelScale
+    override val height = 384 * pixelScale
     override val isGba = false
     override val dual = true
     override val analog = true
@@ -59,6 +66,7 @@ class IosDsSession(private val api: DsApi, rom: String, save: String, private va
 
     override fun touch(x: Int, y: Int, down: Boolean) { if (down) { tx = x; ty = y } else { tx = -1; ty = -1 } }
     override fun mic(on: Boolean) = api.mic(on)
+    override fun lid(closed: Boolean) = api.lid(closed)
 
     override fun runFrame(keys: Int) {
         if (closed) return
@@ -76,9 +84,15 @@ class IosDsSession(private val api: DsApi, rom: String, save: String, private va
         }
     }
 
+    private val shownBytes by lazy { ByteArray(width * height * 4) }
     override fun frame(): ImageBitmap {
-        val bytes = last!!.reinterpret<ByteVar>().readBytes(width * height * 4)
-        return Image.makeRaster(ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE), bytes, width * 4).toComposeImageBitmap()
+        // (a plain memory copy: readBytes goes byte by byte in this build, most of a second for a 5x picture)
+        val bytes = shownBytes
+        bytes.usePinned { platform.posix.memcpy(it.addressOf(0), last!!, bytes.size.convert()) }
+        val bitmap = Bitmap()
+        bitmap.allocPixels(ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE))
+        bitmap.installPixels(bytes)
+        return bitmap.asComposeImageBitmap()
     }
 
     override fun saveState() = api.saveState(statePath) == 0
@@ -95,12 +109,15 @@ class IosDsSession(private val api: DsApi, rom: String, save: String, private va
 
 internal object PhApi : DsApi {
     override fun open(rom: String, save: String) = nebulos.ph.nbph_open(rom, save)
+    override fun setScale(scale: Int) = nebulos.ph.nbph_set_scale(scale)
+    override fun scale() = nebulos.ph.nbph_scale()
     override fun close() = nebulos.ph.nbph_close()
     override fun error() = nebulos.ph.nbph_error()?.toKString() ?: ""
     override fun fps() = nebulos.ph.nbph_fps()
     override fun runFrame(keys: UInt, x: Int, y: Int) = nebulos.ph.nbph_run_frame(keys, x, y)
     override fun audio(out: CPointer<ShortVar>, max: Int) = nebulos.ph.nbph_audio(out, max)
     override fun mic(on: Boolean) = nebulos.ph.nbph_mic(if (on) 1 else 0)
+    override fun lid(closed: Boolean) = nebulos.ph.nbph_lid(if (closed) 1 else 0)
     override fun stick(x: Int, y: Int) = nebulos.ph.nbph_stick(x, y)
     override fun saveState(path: String) = nebulos.ph.nbph_save_state(path)
     override fun loadState(path: String) = nebulos.ph.nbph_load_state(path)
@@ -108,12 +125,15 @@ internal object PhApi : DsApi {
 
 internal object StApi : DsApi {
     override fun open(rom: String, save: String) = nebulos.st.nbst_open(rom, save)
+    override fun setScale(scale: Int) = nebulos.st.nbst_set_scale(scale)
+    override fun scale() = nebulos.st.nbst_scale()
     override fun close() = nebulos.st.nbst_close()
     override fun error() = nebulos.st.nbst_error()?.toKString() ?: ""
     override fun fps() = nebulos.st.nbst_fps()
     override fun runFrame(keys: UInt, x: Int, y: Int) = nebulos.st.nbst_run_frame(keys, x, y)
     override fun audio(out: CPointer<ShortVar>, max: Int) = nebulos.st.nbst_audio(out, max)
     override fun mic(on: Boolean) = nebulos.st.nbst_mic(if (on) 1 else 0)
+    override fun lid(closed: Boolean) = nebulos.st.nbst_lid(if (closed) 1 else 0)
     override fun stick(x: Int, y: Int) = nebulos.st.nbst_stick(x, y)
     override fun saveState(path: String) = nebulos.st.nbst_save_state(path)
     override fun loadState(path: String) = nebulos.st.nbst_load_state(path)

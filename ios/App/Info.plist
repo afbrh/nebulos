@@ -13,5 +13,9 @@
 <key>UIFileSharingEnabled</key><true/>
 <key>LSSupportsOpeningDocumentsInPlace</key><true/>
 <key>UIRequiresFullScreen</key><true/>
+<!-- the screen never turns with the accelerometer: the app allows one orientation at a time (AppDelegate.mask) -->
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>UIInterfaceOrientation</key><string>UIInterfaceOrientationLandscapeLeft</string>
 <key>UIUserInterfaceStyle</key><string>Dark</string>
 </dict></plist>

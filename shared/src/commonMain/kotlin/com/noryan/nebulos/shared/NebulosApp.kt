@@ -17,11 +17,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
+import com.noryan.nebulos.api.ui.CoverGlow
+import com.noryan.nebulos.ui.ButtonRow
 import com.noryan.nebulos.ui.CoverButtons
 import com.noryan.nebulos.ui.SettingsFrame
 import com.noryan.nebulos.ui.SegmentedRow
 import com.noryan.nebulos.ui.Note
-import com.noryan.nebulos.ui.components.FocusLine
 import com.noryan.nebulos.ui.theme.NebulosTheme
 
 /**
@@ -33,7 +34,7 @@ import com.noryan.nebulos.ui.theme.NebulosTheme
 fun NebulosApp(
     games: List<ShelfGame> = sampleGames(), art: ShelfArt = NoShelfArt,
     canResume: (ShelfGame) -> Boolean = { false }, onLaunch: (ShelfGame, Boolean) -> Unit = { _, _ -> },
-    version: String = "0.1", gameScreen: (@Composable (ShelfGame, Boolean, () -> Unit) -> Unit)? = null, autoStart: String? = null, settingsRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {},
+    version: String = "0.1", /** The iPhone's plain grid of covers instead of the timeline. */ grid: Boolean = false, /** An iPhone: Settings behind the caret at the top, whichever home screen shows. */ phone: Boolean = grid, /** A controller's held [GbKey] bits, where it does not arrive as key events (the iPhone). */ menuKeys: (() -> Int)? = null, gameScreen: (@Composable (ShelfGame, Boolean, () -> Unit) -> Unit)? = null, autoStart: String? = null, /** The timeline is played by finger (no controller). */ touch: Boolean = false, settingsRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {},
 ) {
     NebulosTheme {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -46,25 +47,36 @@ fun NebulosApp(
             var last by remember { mutableStateOf<Long?>(null) }
             var settingsOpen by remember { mutableStateOf(false) }
             var running by remember { mutableStateOf<Pair<ShelfGame, Boolean>?>(null) }
-            Box(Modifier.fillMaxSize().onPreviewKeyEvent { e -> if (e.key == Key.ButtonStart && !settingsOpen) { if (e.type == KeyEventType.KeyUp) settingsOpen = true; true } else false }) {
+            // coverglow: every selection glows in the edge colours of the last selected game's cover (as on the Nova)
+            LaunchedEffect(last, art) { games.firstOrNull { it.id == last }?.let { g -> CoverGlow.update(edgeColors(art.cover(g))) } }
+            val statusBar = LocalStatusBar.current
+            LaunchedEffect(settingsOpen) { statusBar(settingsOpen) }     // (the iPhone shows its status bar while Settings is open)
+            // The controller drives the menus, never while a game is running. B, X and START open Settings, as on the Nova.
+            if (menuKeys != null) LaunchedEffect(running == null) { if (running == null) MenuPad.poll(menuKeys) }
+            MenuPad.Handler { b -> if (!phone && (b == MenuButton.START || b == MenuButton.B || b == MenuButton.X)) { settingsOpen = true; true } else false }
+            Box(Modifier.fillMaxSize().onPreviewKeyEvent { e -> if (e.key == Key.ButtonStart && !settingsOpen && !phone) { if (e.type == KeyEventType.KeyUp) settingsOpen = true; true } else false }) {
             CompositionLocalProvider(LocalTileCoords provides tileCoords, LocalDepthIdleOnly provides true) {
-                TimelineView(specs, games, 0, art, focus, onFocused = { last = it.id }, onOpen = { g ->
+                if (grid) GameGrid(games, art, launchFor, onOpen = { g ->
                     last = g.id
                     if (launchFor == g.id) launchFor = null else { resume = canResume(g); launchFor = g.id }
-                })
+                }) else TimelineView(specs, games, 0, art, focus, onFocused = { last = it.id }, onOpen = { g ->
+                    last = g.id
+                    if (launchFor == g.id) launchFor = null else { resume = canResume(g); launchFor = g.id }
+                }, touch = touch)
             }
             }
             LaunchedEffect(launchFor) { if (launchFor == null) last?.let { id -> kotlinx.coroutines.delay(60); runCatching { focus[id]?.requestFocus() } } }
             val g = games.firstOrNull { it.id == launchFor }
             if (g != null) CoverButtons(g.id, tileCoords, resume, launchFocus, onClose = { launchFor = null },
                 onResume = { launchFor = null; onLaunch(g, true); if (gameScreen != null) running = g to true }, onStart = { launchFor = null; onLaunch(g, false); if (gameScreen != null) running = g to false })
-            if (!settingsOpen && g == null) Text("SETTINGS", Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)
+            // the SETTINGS label (the iPhone home screen has no settings)
+            if (!phone && !settingsOpen && g == null) { Text("SETTINGS", Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)
                 .clip(RoundedCornerShape(8.dp)).clickable { settingsOpen = true }.padding(horizontal = 12.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8A93))
+                style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8A93)) }
             // testing aid: the platform may name a game to start at once
             LaunchedEffect(autoStart) { if (autoStart != null) games.firstOrNull { it.title == autoStart }?.let { running = it to false } }
             running?.let { (rg, rs) -> if (gameScreen != null) key(rg.id) { gameScreen(rg, rs) { running = null } } }
-            if (settingsOpen) SettingsScreen(version, onClose = { settingsOpen = false }, settingsRows)
+            if (settingsOpen) SettingsScreen(version, onClose = { settingsOpen = false }, platformRows = settingsRows)
         }
     }
 }
@@ -81,13 +93,14 @@ fun sampleGames(): List<ShelfGame> {
 
 /** The Settings screen: the shared frame (rows, version at the bottom, the D-pad loop) over the star sky, with the rows the platform adds. B / Back closes it. */
 @Composable
-fun SettingsScreen(version: String, onClose: () -> Unit, platformRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+fun SettingsScreen(version: String, onClose: () -> Unit, topPad: androidx.compose.ui.unit.Dp = 0.dp, platformRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     val versionFocus = remember { FocusRequester() }
+    MenuPad.Handler { b -> if (b == MenuButton.A || b == MenuButton.B || b == MenuButton.START) onClose(); true }
     Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e -> if (e.key == Key.ButtonB || e.key == Key.Back) { if (e.type == KeyEventType.KeyUp) onClose(); true } else false }) {
         SpaceBackdrop(starScroll, 64.dp)
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = topPad)) {
             SettingsFrame(version, { Box(Modifier.size(64.dp)) }, versionFocus, onVersion = {}) { firstRow ->
-                item { Box(firstRow) { FocusLine("CLOSE SETTINGS") { onClose() } } }
+                item { ButtonRow("SETTINGS", "CLOSE", firstRow, chosen = MenuPad.used, onClick = onClose) }
                 platformRows()
             }
         }

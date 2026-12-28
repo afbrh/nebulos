@@ -23,6 +23,36 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    entitlements:
+      path: App/NebulosDuo.entitlements
+      properties:
+        com.apple.developer.kernel.extended-virtual-addressing: true
+        com.apple.developer.kernel.increased-memory-limit: true
+    postCompileScripts:
+      - name: Embed the Switch game libraries (device builds only)
+        script: |
+          # the three Switch frameworks (sshd-ios/app-dev, built for the device) and MoltenVK; the simulator build has no Switch games
+          # A Link Between Worlds (albw-ios/ios/build.sh dev|sim): device and simulator
+          DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"; mkdir -p "$DEST"
+          KIND=$([ "$PLATFORM_NAME" = "iphoneos" ] && echo dev || echo sim)
+          ALBW="$SRCROOT/../../albw-ios/ios/out-$KIND/N3dsAlbw.framework"
+          if [ -d "$ALBW" ]; then
+            rm -rf "$DEST/N3dsAlbw.framework"; cp -R "$ALBW" "$DEST/"
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$DEST/N3dsAlbw.framework/libmsr_aot.dylib" "$DEST/N3dsAlbw.framework"
+            if [ "$KIND" = sim ]; then
+              M="$SRCROOT/../../sshd-ios/deps/work/mvk/Package/Release/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64_x86_64-simulator/MoltenVK.framework"
+              rm -rf "$DEST/MoltenVK.framework"; cp -R "$M" "$DEST/"; codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$DEST/MoltenVK.framework"
+            fi
+          fi
+          if [ "$PLATFORM_NAME" = "iphoneos" ]; then
+            FW="$SRCROOT/../../sshd-ios/app-dev/build-fw/Build/Products/Release-iphoneos"
+            MVK="$SRCROOT/../../sshd-ios/deps/work/mvk/Package/Release/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64/MoltenVK.framework"
+            DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"; mkdir -p "$DEST"
+            for f in "$FW"/Switch*.framework "$FW"/WiiU*.framework "$MVK"; do
+              rm -rf "$DEST/$(basename "$f")"; cp -R "$f" "$DEST/"
+              codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DEST/$(basename "$f")"
+            done
+          fi
     preBuildScripts:
       - name: Build shared Kotlin framework
         script: |

@@ -135,21 +135,32 @@ fun ShipScreen(api: ShipApi, rom: String, home: String, onClose: () -> Unit) {
     LaunchedEffect(menu) { api.releaseAll(); api.paused(menu) }
     LaunchedEffect(state) { if (state == 3) { delay(5000); onClose() } }
 
+    val controller = controllerConnected()
+    LaunchedEffect(controller) { api.releaseAll() }   // (a touch button hidden under a finger never sees it lift)
+
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val w = minOf(maxWidth, maxHeight * 4f / 3f)
+        // by finger, sideways: against the top, ending on the same line as the Switch games' picture; with a controller, as large as the screen allows
+        val byFinger = !controller && maxWidth > maxHeight
+        val tall = with(androidx.compose.ui.platform.LocalDensity.current) { TV_TOUCH_HEIGHT.toDp() }
+        // with a controller, on the closed Duo: as large as it goes without reaching the camera in the lower right
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val byCamera = controller && maxWidth > maxHeight && with(density) { maxHeight.toPx() } <= COVER_SCREEN_HEIGHT
+        val room = if (byCamera) maxWidth - with(density) { (CAMERA_CLEAR * 2).toDp() } else maxWidth      // (centred: the same strip free on both sides)
+        val w = minOf(room, maxHeight * 4f / 3f, if (byFinger) tall * 4f / 3f else room)
+        val place = if (byFinger || byCamera) Alignment.TopCenter else Alignment.Center
         UIKitView(
             factory = { container },
-            modifier = Modifier.align(Alignment.Center).width(w).height(w * 3f / 4f),
+            modifier = Modifier.align(place).width(w).height(w * 3f / 4f),
             properties = UIKitInteropProperties(isInteractive = false, isNativeAccessibilityEnabled = false),
         )
-        // camera: a finger dragged over the picture is the right stick (free look); the farther from where it touched down, the faster
-        if (state == 2) Box(Modifier.align(Alignment.Center).width(w).height(w * 3f / 4f).pointerInput(Unit) {
+        // camera, as in the Switch games: a finger dragged anywhere on the right side of the screen (not on a button) is the right stick
+        if (state == 2) Box(Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.55f).pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = true)
-                val rad = 90.dp.toPx()
+                val rad = 70.dp.toPx()
                 val start = down.position
                 while (true) {
-                    val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break
+                    val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                     if (!ch.pressed) break
                     ch.consume()
                     val dx = ((ch.position.x - start.x) / rad).coerceIn(-1f, 1f); val dy = ((ch.position.y - start.y) / rad).coerceIn(-1f, 1f)
@@ -164,24 +175,18 @@ fun ShipScreen(api: ShipApi, rom: String, home: String, onClose: () -> Unit) {
                 if (state == 1) Box(Modifier.padding(top = 12.dp).width(240.dp).height(6.dp).background(Color(0x33FFFFFF))) { Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).background(Color.White)) }
             }
         }
-        if (state == 2) ShipPad(api)
-        Text("MENU", Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp).clip(RoundedCornerShape(8.dp))
-            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); if (waitForUpOrCancellation() != null) menu = true } }.padding(horizontal = 10.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8A93))
-        if (menu) Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
-            Column(Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(24.dp)) {
-                FocusLine("RESUME") { menu = false }
-                FocusLine("CLOSE GAME") { onClose() }
-            }
-        }
+        if (state == 2 && !controller) ShipPad(api, w * 3f / 4f)      // (the controls go under the picture)
+        GameMenu(menu, onDismiss = { menu = false }, options = emptyList(), onSave = null, onLoad = null, onCloseGame = onClose)
+        CameraRing { menu = !menu }      // (on top: it stays while the menu is open)
     }
 }
 
 private const val MAX = 32767
 
-/** On-screen N64 pad: stick left; A, B and the four C buttons right (buttons of the virtual pad, so the right stick stays free: a finger dragged over the picture is the camera); Z, L, R and Start. */
+/** On-screen N64 pad, all in the strip under the picture ([top] = the picture's height): Z, the stick, START, B and A, the four C buttons (buttons of the virtual pad,
+ *  so the right stick stays free for the camera) and R. No L and no D-pad (the user's choice). The camera is a drag on the right side of the screen. */
 @Composable
-private fun ShipPad(api: ShipApi) {
+private fun ShipPad(api: ShipApi, top: androidx.compose.ui.unit.Dp) {
     @Composable
     fun Btn(label: String, mod: Modifier, size: Int, tint: Color = Color.White, press: (Boolean) -> Unit) {
         var down by remember { mutableStateOf(false) }
@@ -190,43 +195,40 @@ private fun ShipPad(api: ShipApi) {
             contentAlignment = Alignment.Center) { Text(label, color = Color.White, fontSize = if (size < 40) 11.sp else 14.sp) }
     }
     val yellow = Color(0xFFFFD84A); val green = Color(0xFF58D07A); val blue = Color(0xFF6FA8FF)
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp)) {
-        // main stick (left) and camera stick (right): the pad's two sticks
-        PadStick(Modifier.align(Alignment.BottomStart), 150, api, 0, 1)
-        PadStick(Modifier.align(Alignment.BottomEnd), 110, api, 2, 3)
-        // A and B
-        Box(Modifier.align(Alignment.BottomCenter).padding(start = 40.dp).size(width = 150.dp, height = 110.dp)) {
-            Btn("A", Modifier.align(Alignment.BottomEnd).padding(bottom = 20.dp), 64, blue) { api.button(0, it) }
-            Btn("B", Modifier.align(Alignment.BottomStart).padding(bottom = 6.dp, start = 8.dp), 54, green) { api.button(1, it) }
-        }
-        // C buttons (the right stick of the pad): a diamond above A and B
-        Box(Modifier.align(Alignment.BottomEnd).padding(bottom = 140.dp, end = 10.dp).size(130.dp)) {
-            Btn("C^", Modifier.align(Alignment.TopCenter), 40, yellow) { api.button(4, it) }
-            Btn("Cv", Modifier.align(Alignment.BottomCenter), 40, yellow) { api.button(3, it) }
-            Btn("C<", Modifier.align(Alignment.CenterStart), 40, yellow) { api.button(2, it) }
-            Btn("C>", Modifier.align(Alignment.CenterEnd), 40, yellow) { api.button(8, it) }
-        }
-        // D-pad (the games put four more items on it): above the main stick
-        Box(Modifier.align(Alignment.BottomStart).padding(bottom = 170.dp, start = 24.dp).size(104.dp)) {
-            Btn("^", Modifier.align(Alignment.TopCenter), 34) { api.button(11, it) }
-            Btn("v", Modifier.align(Alignment.BottomCenter), 34) { api.button(12, it) }
-            Btn("<", Modifier.align(Alignment.CenterStart), 34) { api.button(13, it) }
-            Btn(">", Modifier.align(Alignment.CenterEnd), 34) { api.button(14, it) }
-        }
-        // shoulders: L and Z on the left, R on the right
-        Row(Modifier.align(Alignment.TopStart).padding(top = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Btn("L", Modifier, 48) { api.button(9, it) }
-            Btn("Z", Modifier, 48) { api.axis(4, if (it) MAX else -MAX - 1) }
-        }
-        Btn("R", Modifier.align(Alignment.TopEnd).padding(top = 48.dp), 48) { api.axis(5, if (it) MAX else -MAX - 1) }
-        var startDown by remember { mutableStateOf(false) }
-        Box(Modifier.align(Alignment.TopCenter).padding(top = 52.dp).width(88.dp).height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = if (startDown) 0.6f else 0.26f))
-            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); startDown = true; api.button(6, true); waitForUpOrCancellation(); startDown = false; api.button(6, false) } },
-            contentAlignment = Alignment.Center) { Text("START", color = Color.White, fontSize = 13.sp, maxLines = 1) }
+    @Composable
+    fun Pill(label: String, mod: Modifier, width: Int, press: (Boolean) -> Unit) {
+        var down by remember { mutableStateOf(false) }
+        Box(mod.width(width.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = if (down) 0.6f else 0.26f))
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); down = true; press(true); waitForUpOrCancellation(); down = false; press(false) } },
+            contentAlignment = Alignment.Center) { Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1) }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val strip = maxHeight - top                       // the black strip under the picture
+        val mid = top + strip / 2
+        val half = maxWidth / 2
+        fun at(x: androidx.compose.ui.unit.Dp, y: androidx.compose.ui.unit.Dp) = Modifier.align(Alignment.TopStart).offset(x, y)      // (x, y = top left corner)
+        val stick = 92
+        // Z and R where the Advance has L and R: beside the picture, their bottoms level with its bottom (the picture is 4:3 and centred)
+        val bar = (maxWidth - top * 4f / 3f) / 2
+        val gap = maxOf(4.dp, (bar - 72.dp) / 2)          // their space from the picture
+        Pill("Z", at((bar - 72.dp) / 2, top - 36.dp), 72) { api.axis(4, if (it) MAX else -MAX - 1) }
+        Pill("R", at(maxWidth - (bar + 72.dp) / 2, top - 36.dp), 72) { api.axis(5, if (it) MAX else -MAX - 1) }
+        Pill("START", at(half - 38.dp, maxHeight - 44.dp), 76) { api.button(6, it) }
+        // the stick: half way between the picture's side and START
+        PadStick(at((bar + half - 38.dp) / 2 - (stick / 2).dp, mid - (stick / 2).dp), stick, api, 0, 1)
+        // two offset rows of equal buttons, the lower one half a step to the right: B, C left, C up over A, C down, C right
+        val x = half + 46.dp; val step = 52.dp; val shift = 26.dp
+        val upper = mid - 45.dp; val lower = mid - 3.dp
+        Btn("B", at(x, upper), 48, green) { api.button(1, it) }
+        Btn("A", at(x + shift, lower), 48, blue) { api.button(0, it) }
+        Btn("C<", at(x + step, upper), 48, yellow) { api.button(2, it) }
+        Btn("Cv", at(x + step + shift, lower), 48, yellow) { api.button(3, it) }
+        Btn("C^", at(x + step * 2, upper), 48, yellow) { api.button(4, it) }
+        Btn("C>", at(x + step * 2 + shift, lower), 48, yellow) { api.button(8, it) }
     }
 }
 
-/** An analog stick on the touch pad: the knob follows the finger inside the ring; [ax] / [ay] are the SDL axes it drives (0/1 main stick, 2/3 camera). */
+/** An analog stick on the touch pad: the knob follows the finger inside the ring; [ax] / [ay] are the SDL axes it drives. */
 @Composable
 private fun PadStick(mod: Modifier, sizeDp: Int, api: ShipApi, ax: Int, ay: Int) {
     var knob by remember { mutableStateOf(Offset.Zero) }
@@ -248,6 +250,5 @@ private fun PadStick(mod: Modifier, sizeDp: Int, api: ShipApi, ax: Int, ay: Int)
             }
         }, contentAlignment = Alignment.Center) {
         Box(Modifier.offset { IntOffset(knob.x.toInt(), knob.y.toInt()) }.size((sizeDp * 0.37f).dp).clip(RoundedCornerShape(sizeDp.dp)).background(Color(0x88FFFFFF)))
-        if (ax == 2) Text("CAM", color = Color(0x66FFFFFF), fontSize = 10.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
     }
 }
