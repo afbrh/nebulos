@@ -9,7 +9,7 @@ input mapping, hotkeys and save-state slots.
 - **No game code ships.** The native library is the *device-recompile* build (`-DWWHD_DEVICE_RECOMP=ON`): on first launch it extracts
   the user's own `.wua` and translates the code on the device with LLVM (a few minutes, once) into a local cache. Never ship a
   prebuilt `libwwhd.so` or code cache that contains translated game code.
-- **Defaults:** Pro Controller mode, single display, paced 60 fps (game-side interpolation), motion controls off.
+- **Defaults:** Pro Controller mode, single display, paced 60 fps (game-side interpolation), motion controls off, the game's own 16:9 picture at the top of the screen.
 - **Build:** needs the upstream source at `../../wwhd-src` and an LLVM 20 Android arm64 static build at `../../wwhd-llvm/install`
   (upstream `tools/android/build-llvm.sh`). Both trees stay local, like the other native trees.
 - `org.wwhdrecomp.app.Native` must keep its exact name and methods (the library looks them up in `JNI_OnLoad`); the app's R8 rules

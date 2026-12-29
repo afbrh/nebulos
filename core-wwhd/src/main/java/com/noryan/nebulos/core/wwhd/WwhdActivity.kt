@@ -131,7 +131,7 @@ class WwhdActivity : Activity(), SurfaceHolder.Callback, Native.Host {
     /** The console language the game sees: the device's, if the game has it, else English. */
     private fun gameLanguage(): String = Locale.getDefault().language.takeIf { it in setOf("en", "fr", "de", "it", "es") } ?: "en"
 
-    /** Fixed defaults (Nebulos's menu has no settings surface): 60 fps by interpolation, the Pro Controller, no motion, no autosave states, the screen's own aspect ratio. */
+    /** Fixed defaults (Nebulos's menu has no settings surface): 60 fps by interpolation, the Pro Controller, no motion, no autosave states, the game's own 16:9. */
     private fun applyOptions() {
         runCatching {
             Native.setOption("pro_controller", 1)     // the game acts on a Wii U Pro Controller: one screen, no GamePad touch
@@ -140,7 +140,7 @@ class WwhdActivity : Activity(), SurfaceHolder.Callback, Native.Host {
             Native.setOption("core_mode", 3)           // the project's default CPU core placement
             Native.setOption("autosave_secs", 0)       // its 235 MB autosave states are replaced by the shared menu's state
             Native.setOption("tv_aspect", 0)
-            Native.setOption("render_aspect", 1)       // "match window": the game renders at the screen's own shape (4:3 on the Nova, 16:9 on the Thor)
+            Native.setOption("render_aspect", 0)       // the game's own 16:9, as the Switch games ([showGame] puts it at the top of a taller screen)
         }.onFailure { Log.e(TAG, "options failed", it) }
     }
 
@@ -149,7 +149,10 @@ class WwhdActivity : Activity(), SurfaceHolder.Callback, Native.Host {
         if (destroyed || surfaceView != null) return
         val sv = SurfaceView(this).apply { holder.setFormat(PixelFormat.RGBA_8888); holder.addCallback(this@WwhdActivity) }
         surfaceView = sv
-        root.addView(sv, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // the picture is 16:9: on a taller screen it takes the width and sits at the top, so all of the black is below it
+        val wide = root.width * 9 / 16
+        val height = if (wide in 1 until root.height) wide else ViewGroup.LayoutParams.MATCH_PARENT
+        root.addView(sv, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height, android.view.Gravity.TOP))
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {}

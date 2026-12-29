@@ -10,7 +10,6 @@ import java.io.File
 import com.smorecompandroid.SMORecompAndroidActivity
 import com.noryan.nebulos.api.NebulosCoreHost
 import com.noryan.nebulos.api.CoreSession
-import com.noryan.nebulos.api.ToggleOptionSupport
 import com.noryan.nebulos.api.System
 import com.noryan.nebulos.api.ui.UiOptions
 import com.noryan.nebulos.recomp.RecompGameFiles
@@ -28,7 +27,7 @@ class EowActivity : SMORecompAndroidActivity() {
     /** The native runtime: the one shared frozen runtime (frozen-runtimes.properties, FREEZING.md). */
     override fun getLibraries(): Array<String> = com.noryan.nebulos.core.smo.RuntimeLib.forGame("eow")
 
-    private lateinit var session: RecompSession
+    private lateinit var session: EowSession
     private var hooks: NebulosCoreHost.Hooks? = null
     /**
      * The GPU driver: SMO recomp loads the first driver in `<external files>/drivers` (a .so or an adrenotools zip) through adrenotools.
@@ -67,10 +66,11 @@ class EowActivity : SMORecompAndroidActivity() {
         runCatching { File(getExternalFilesDir(null), "runtime-env-eow.txt").takeIf { it.isFile }?.readLines()?.forEach { l -> l.split("=", limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() }?.let { env(it[0].trim(), it[1].trim()) } } }
         super.onCreate(savedInstanceState)
         com.noryan.nebulos.recomp.TopPicture.apply(this)
-        session = RecompSession(this, EowCore.STATE_UNAVAILABLE_REASON)
+        val recomp = RecompSession(this, EowCore.STATE_UNAVAILABLE_REASON)
+        session = EowSession(recomp) { fps -> runOnUiThread { hooks?.setTargetFps(fps) } }
         val h = NebulosCoreHost.install(this, session, System.SWITCH, UiOptions(title = intent.getStringExtra("nebulos.title") ?: EowCore.GAME_TITLE, loadingTimeoutMs = 60 * 60_000L))
         hooks = h
-        session.onNotice = { h.notice(it) }
+        recomp.onNotice = { h.notice(it) }
         h.setLoadingText("Starting Echoes of Wisdom")
         h.setTargetFps(60)
         // Debugging aid (runtime-env-eow.txt: NEBULOS_FORCE_READY=<ms>): drop the loading screen after that long whatever the picture looks like
@@ -92,6 +92,7 @@ class EowActivity : SMORecompAndroidActivity() {
             com.noryan.nebulos.api.NoAccelerometer.stillController(prepared.dataRoot)
             RecompSaveData.link(this, "eow", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)
+            session.dataRoot(prepared.dataRoot)
             Log.i(TAG, "game ${prepared.displayVersion}, data root ${prepared.dataRoot}")
         } catch (f: RecompGameFiles.Failure) {
             Log.e(TAG, "prepare failed: ${f.message}")

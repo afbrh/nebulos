@@ -30,8 +30,8 @@ sealed interface MenuRowModel {
     object ClearHotkey : MenuRowModel
     /** The screen brightness, when the host gives the menu [SystemLevels]: the same three levels as Settings. */
     object Brightness : MenuRowModel
-    /** The graphics chip's full speed, OFF / ON, when the host can set it ([com.noryan.nebulos.api.GpuSpeed]). */
-    object FullSpeed : MenuRowModel
+    /** The performance mode, Normal / Standard / High, when the host can set it ([com.noryan.nebulos.api.GpuSpeed]). */
+    object Performance : MenuRowModel
 }
 
 /** The screen brightness as a percentage (0..100), for the menu's Brightness row. The host (the activity) implements it. Volume is the device's own keys. */
@@ -90,7 +90,7 @@ class MenuModel(
     private var wasPausedByUs = false
     /** Set by the host: shows the Brightness row at the top of the menu. */
     var levels: SystemLevels? = null
-    /** Set by the host: shows the Full Speed row under Brightness. */
+    /** Set by the host: shows the Performance row under Brightness. */
     var speed: com.noryan.nebulos.api.GpuSpeed.Control? = null
     private var lastAxisNav = 0L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -102,7 +102,7 @@ class MenuModel(
             if (a == MenuAction.FAST_FORWARD && undoOk && hasStates) add(MenuRowModel.Undo)
             if (a == MenuAction.FAST_FORWARD && session !is com.noryan.nebulos.api.FastForwardSupport) continue
             if (a == MenuAction.CLOSE_GAME && levels != null) add(MenuRowModel.Brightness)
-            if (a == MenuAction.CLOSE_GAME && speed != null) add(MenuRowModel.FullSpeed)
+            if (a == MenuAction.CLOSE_GAME && speed != null) add(MenuRowModel.Performance)
             if (a == MenuAction.CLOSE_GAME && option != null) add(MenuRowModel.Option)
             if (a == MenuAction.CLOSE_GAME && toggle != null) add(MenuRowModel.Toggle)
             if (a == MenuAction.CLOSE_GAME && toggle2 != null) add(MenuRowModel.Toggle2)
@@ -125,7 +125,7 @@ class MenuModel(
         val list = rows
         val groups = mutableListOf<MutableList<Int>>()
         list.forEachIndexed { i, r ->
-            val starts = r == MenuRowModel.Brightness || r == MenuRowModel.FullSpeed || r == MenuRowModel.Option || r == MenuRowModel.Toggle || r == MenuRowModel.Toggle2 || r == MenuRowModel.Undo || r is MenuRowModel.Top
+            val starts = r == MenuRowModel.Brightness || r == MenuRowModel.Performance || r == MenuRowModel.Option || r == MenuRowModel.Toggle || r == MenuRowModel.Toggle2 || r == MenuRowModel.Undo || r is MenuRowModel.Top
             if (hasStates && i == 1) return@forEachIndexed   // Load State is drawn on Save State's line
             if (starts || groups.isEmpty()) groups += mutableListOf(i) else groups.last() += i
         }
@@ -133,7 +133,7 @@ class MenuModel(
             val r = list[g.first()]
             return when {
                 r == MenuRowModel.Brightness -> 0
-                r == MenuRowModel.FullSpeed -> 1
+                r == MenuRowModel.Performance -> 1
                 r is MenuRowModel.Top && r.action == MenuAction.CLOSE_GAME -> 3
                 else -> 2
             }
@@ -153,9 +153,16 @@ class MenuModel(
         revision++
     }
 
-    /** The Full Speed row's side; null without [speed]. */
-    val fullSpeed: Boolean? get() { @Suppress("UNUSED_EXPRESSION") revision; return speed?.full }
-    fun setFullSpeed(on: Boolean) { speed?.choose(on); revision++ }
+    /** The Performance row's mode; null without [speed]. */
+    val performanceMode: com.noryan.nebulos.api.GpuSpeed.Mode? get() { @Suppress("UNUSED_EXPRESSION") revision; return speed?.mode }
+    fun setPerformanceMode(mode: com.noryan.nebulos.api.GpuSpeed.Mode) { speed?.choose(mode); revision++ }
+
+    /** [by] steps along the modes; [wrap] goes round from High to Normal (selecting), else it stops at the ends. */
+    private fun stepPerformance(by: Int, wrap: Boolean) {
+        val all = com.noryan.nebulos.api.GpuSpeed.Mode.entries
+        val at = performanceMode?.ordinal ?: return
+        setPerformanceMode(all[if (wrap) (at + by + all.size) % all.size else (at + by).coerceIn(0, all.lastIndex)])
+    }
 
     private val option get() = (session as? com.noryan.nebulos.api.OptionCycleSupport)?.takeIf { it.optionAvailable }
     /** Row text for the optional setting, e.g. "Resolution: 2x"; null when the session has none. */
@@ -163,6 +170,9 @@ class MenuModel(
     private val toggle get() = (session as? com.noryan.nebulos.api.ToggleOptionSupport)?.takeIf { it.toggleAvailable }
     /** Row text for the optional on/off setting, e.g. "Integer Scale: On"; null when the session has none. */
     val toggleText: String? get() { @Suppress("UNUSED_EXPRESSION") revision; return toggle?.let { "${it.toggleLabel}: ${if (it.toggleValue()) "On" else "Off"}" } }
+    /** The optional row's label and value when the session asks for the OFF / ON switch; null: the text row. */
+    val toggleSwitch: Pair<String, Boolean>? get() { @Suppress("UNUSED_EXPRESSION") revision; return toggle?.takeIf { it.toggleIsSwitch }?.let { it.toggleLabel to it.toggleValue() } }
+    fun setToggle(on: Boolean) { if (toggle?.toggleValue() != on) activate(MenuRowModel.Toggle) }
     private val toggle2 get() = (session as? com.noryan.nebulos.api.SecondToggleOptionSupport)?.takeIf { it.secondToggleAvailable }
     val toggle2Text: String? get() { @Suppress("UNUSED_EXPRESSION") revision; return toggle2?.let { "${it.secondToggleLabel}: ${if (it.secondToggleValue()) "On" else "Off"}" } }
     private fun rowIndex(a: MenuAction) = rows.indexOfFirst { it is MenuRowModel.Top && it.action == a }.coerceAtLeast(0)
@@ -237,7 +247,7 @@ class MenuModel(
                 if (ok) status = "${it.optionLabel}: ${it.optionValue()}"
             }
             MenuRowModel.Toggle, MenuRowModel.Toggle2 -> activate(row)
-            MenuRowModel.FullSpeed -> setFullSpeed(forward)
+            MenuRowModel.Performance -> stepPerformance(if (forward) 1 else -1, wrap = false)
             MenuRowModel.Brightness -> brightnessStep?.let { setBrightnessStep(it + if (forward) 1 else -1) }
             else -> {}
         }
@@ -296,7 +306,7 @@ class MenuModel(
                 status = if (ok) toggle2Text.orEmpty() else "Could not change ${it.secondToggleLabel}"
             }
             MenuRowModel.Brightness -> brightnessStep?.let { setBrightnessStep((it + 1) % BRIGHTNESS_STEPS.size) }
-            MenuRowModel.FullSpeed -> fullSpeed?.let { setFullSpeed(!it) }
+            MenuRowModel.Performance -> stepPerformance(1, wrap = true)
             MenuRowModel.Reset -> { if (expanded == MenuAction.SET_HOTKEYS) hotkeys.resetToDefaults() else mapping.resetToDefaults(); revision++; status = "Reset to defaults" }
             MenuRowModel.ClearHotkey -> {}
         }

@@ -219,20 +219,21 @@ private fun RowItem(model: MenuModel, row: MenuRowModel, focused: Boolean, click
                 }
             }
         }
-        MenuRowModel.FullSpeed -> {
-            // OFF / ON: the side in use is outlined; the recommended side for this game glows gold.
-            val full = model.fullSpeed
+        MenuRowModel.Performance -> {
+            // Retroid's three modes: the one in use is outlined; the recommended one for this game glows gold.
+            val mode = model.performanceMode
             val recommended = model.speed?.recommended
             val pill = RoundedCornerShape(8.dp)
-            Row(click.button(focused).padding(horizontal = MenuStyle.RowPaddingHorizontal, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicText("Full Speed", Modifier.weight(1f), style = style(Color(0xFFE6E6EA)), maxLines = 1)
-                Row(Modifier.background(Color(0xFF1B1B20), pill), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(false to "OFF", true to "ON").forEach { (value, text) ->
-                        val on = value == full
+            Column(click.button(focused).padding(horizontal = MenuStyle.RowPaddingHorizontal, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicText("Performance", style = style(Color(0xFFE6E6EA)), maxLines = 1)
+                Row(Modifier.fillMaxWidth().background(Color(0xFF1B1B20), pill), horizontalArrangement = Arrangement.SpaceBetween) {
+                    com.noryan.nebulos.api.GpuSpeed.Mode.entries.forEach { value ->
+                        val on = value == mode
                         val gold = value == recommended
-                        BasicText(text, Modifier.then(if (gold) Modifier.goldGlow() else Modifier)
+                        BasicText(value.label, Modifier.then(if (gold) Modifier.goldGlow() else Modifier)
                             .border(BorderStroke(2.dp, if (on) Color.White else if (gold) Gold else Color.Transparent), pill)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { model.setFullSpeed(value) }
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { model.setPerformanceMode(value) }
                             .padding(horizontal = 9.dp, vertical = 8.dp),
                             style = style(if (gold) Gold else if (on) Color.White else Color(0xFF8A8A93), 12.sp), maxLines = 1)
                     }
@@ -241,7 +242,22 @@ private fun RowItem(model: MenuModel, row: MenuRowModel, focused: Boolean, click
         }
         MenuRowModel.Toggle -> {
             @Suppress("UNUSED_EXPRESSION") model.revision
-            Box(click.button(focused).padding(MenuStyle.RowPaddingHorizontal, 12.dp)) {
+            val switch = model.toggleSwitch
+            if (switch != null) {
+                val pill = RoundedCornerShape(8.dp)
+                Row(click.button(focused).padding(horizontal = MenuStyle.RowPaddingHorizontal, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(switch.first, Modifier.weight(1f), style = style(Color(0xFFE6E6EA)), maxLines = 1)
+                    Row(Modifier.background(Color(0xFF1B1B20), pill)) {
+                        listOf(false, true).forEach { value ->
+                            val on = value == switch.second
+                            BasicText(if (value) "ON" else "OFF", Modifier.border(BorderStroke(2.dp, if (on) Color.White else Color.Transparent), pill)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { model.setToggle(value) }
+                                .padding(horizontal = 9.dp, vertical = 8.dp),
+                                style = style(if (on) Color.White else Color(0xFF8A8A93), 12.sp), maxLines = 1)
+                        }
+                    }
+                }
+            } else Box(click.button(focused).padding(MenuStyle.RowPaddingHorizontal, 12.dp)) {
                 BasicText(model.toggleText.orEmpty(), Modifier.align(Alignment.CenterStart),
                     style = style(Color(0xFFE6E6EA)).copy(textAlign = TextAlign.Start), maxLines = 2)
             }

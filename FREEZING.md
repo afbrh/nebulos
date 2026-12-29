@@ -121,3 +121,5 @@ the same repository, so they are reachable by tag only: always tag before removi
 - Verifying a freeze: `unzip -l` the APK for `lib/arm64-v8a/libsmo_main_<tag>.so`; the activity logs `Running main function SDL_main from library .../libsmo_main_<tag>.so`.
 
 2026-12-28: shared-v34 (tagged, ../smorecomp-frozen/shared-v34): in handheld mode (LARECOMP_HANDHELD=1, set by every Switch core) only the game's picture rectangle is presented (window crop, or nn::vi::SetLayerCrop), and the 30 fps cutscene hold applies to Tears of the Kingdom only. The same picture change is in botwrecomp-src and totkdroid-src. The unlisted games' smoke test has not been run.
+
+2026-12-29: shared-v35 = shared-v34 + Echoes of Wisdom 40 fps lock (gated to game 106 and the data-root file `fps40`; the in-game menu row "40 FPS" OFF/ON writes it). Nova, full release build, Low mode: Castle Town walking 40.0 fps average (lowest 39.5), frames 25 ms apart, same walking distance as at 60. Boot check: sshd, las, dread launch and draw at 60 fps; smo, sm3dw, wonder, mp4 are not on the Nova: not checked.

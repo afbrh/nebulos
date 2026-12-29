@@ -75,6 +75,8 @@ interface ToggleOptionSupport {
     val toggleLabel: String
     /** False when this particular game or core has no such setting (the row is then not shown). */
     val toggleAvailable: Boolean get() = true
+    /** True: the row is drawn as the OFF / ON segmented switch instead of "Label: On". */
+    val toggleIsSwitch: Boolean get() = false
     fun toggleValue(): Boolean
     fun toggle(): Boolean
 }

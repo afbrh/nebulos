@@ -53,12 +53,13 @@ class TphdActivity : SDLActivity() {
         // A Pro Controller is offered beside the GamePad (the library feeds whichever the game reads): choosing it on the game's Controller
         // Selection screen puts the menus on the one screen. (The variable's presence is what counts.)
         env("WWHD_PRO_CONTROLLER", "1")
-        env("WWHD_ASPECT", "window")      // the screen's own shape (4:3 on the Nova)
+        env("WWHD_ASPECT", "original")    // the game's own 16:9, as the Switch games (TopPicture puts it at the top)
         env("WWHD_VIEW_BUTTON", "0")      // no touch button for the GamePad picture
         com.noryan.nebulos.api.save.SaveRoot.adopt(intent)
         saveDir = com.noryan.nebulos.api.save.SaveRoot.coreSubDir(this, "tphd", "save").absolutePath
         super.onCreate(savedInstanceState)
         immersive()
+        com.noryan.nebulos.recomp.TopPicture.apply(this)
         session = TphdSession(this, TphdCore.STATE_UNAVAILABLE_REASON)
         val h = NebulosCoreHost.install(this, session, System.WIIU, UiOptions(title = intent.getStringExtra("nebulos.title") ?: TphdCore.GAME_TITLE, loadingTimeoutMs = 30 * 60_000L))
         hooks = h

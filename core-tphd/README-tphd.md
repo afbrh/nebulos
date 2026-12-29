@@ -19,7 +19,7 @@ It is the only Twilight Princess core (the GameCube Dusklight core was removed o
 - First launch: the project's extractor unpacks title 000500001019e500_v81 from the `.wua` into `Nebulos-gamedata/000500001019e500_v81/game`
   on the card (about 4.6 GB).
 - Saves `_Nebulos/tphd-core/save`; settings and shader caches `Android/data/com.noryan.nebulos/files/tphd/config`; log: `adb logcat -s wwhd`.
-- Defaults: picture shaped to the screen, 60 fps by interpolation (the game logic stays at 30). Buttons by label (A is A).
+- Defaults: the game's own 16:9 picture at the top of the screen (2026-12-29; it was shaped to the screen), 60 fps by interpolation (the game logic stays at 30). Buttons by label (A is A).
 - Controller: on the first start choose **Wii U Pro Controller** on the game's Controller Selection screen (left stick right, A). One screen then;
   Start = items, D-pad up = map, D-pad down = Collection / Save / Options.
 - Never swap the engine's Pro Controller switch for a fixed choice: `WWHD_PRO_CONTROLLER` (set to anything, even "0") only offers it, the game
