@@ -63,8 +63,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     /** Saved selected tab (0 = GAMES or a collection id); UI resolves it through [CollectionRules.resolveTab]. */
     val selectedTab = MutableStateFlow(prefs.selectedTab)
-    /** The depth (tilt) effect on the covers: off, and there is no setting for it. */
-    val depthMode = MutableStateFlow(0)
     /** The Settings screen replaces the games area while true. */
     val settingsOpen = MutableStateFlow(false)
     /** The device's launcher apps list (X on the home screen). */

@@ -413,7 +413,6 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
     }
     // One timeline for each series that has games here, Zelda above Metroid.
     val specs = remember(games, tick) { TIMELINE_SPECS.filter { sp -> games.any { sp.owns(it.title) } }.ifEmpty { listOf(ZELDA_TIMELINE) } }
-    val depthMode = vm.depthMode.collectAsStateWithLifecycle().value
     val tileFocus = remember { HashMap<Long, FocusRequester>() }
     var lastTile by remember { mutableStateOf<Long?>(null) }
     // Every selection on every screen glows in the colours of the last selected game's cover.
@@ -435,13 +434,11 @@ private fun GameList(vm: MainViewModel, collectionId: Long?) {
         // Pull down (touch) to reload the game list; the spinner shows while the scan runs.
         androidx.compose.runtime.CompositionLocalProvider(LocalTileCoords provides tileCoords) {
             PullToRefreshBox(isRefreshing = scanning, onRefresh = { vm.rescan() }, modifier = Modifier.fillMaxSize()) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalDepthIdleOnly provides (depthMode == 0)) {
-                    val shelfArt = remember(games) { AndroidShelfArt(ctx, games) }
-                    val shelfGames = remember(games) { games.map { it.shelf() } }
-                    val byId = remember(games) { games.associateBy { it.id } }
-                    androidx.compose.runtime.CompositionLocalProvider(LocalJakMark provides { Image(painterResource(R.drawable.jak_j), null, Modifier.size(width = 36.dp, height = 28.dp)) }) {
-                        TimelineView(specs, shelfGames, tick, shelfArt, tileFocus, onFocused = { lastTile = it.id }, onOpen = { byId[it.id]?.let(::openGame) })
-                    }
+                val shelfArt = remember(games) { AndroidShelfArt(ctx, games) }
+                val shelfGames = remember(games) { games.map { it.shelf() } }
+                val byId = remember(games) { games.associateBy { it.id } }
+                androidx.compose.runtime.CompositionLocalProvider(LocalJakMark provides { Image(painterResource(R.drawable.jak_j), null, Modifier.size(width = 36.dp, height = 28.dp)) }) {
+                    TimelineView(specs, shelfGames, tick, shelfArt, tileFocus, onFocused = { lastTile = it.id }, onOpen = { byId[it.id]?.let(::openGame) })
                 }
             }
         }

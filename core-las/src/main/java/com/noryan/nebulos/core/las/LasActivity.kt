@@ -14,6 +14,7 @@ import com.noryan.nebulos.api.ui.UiOptions
 import com.noryan.nebulos.recomp.RecompGameFiles
 import com.noryan.nebulos.recomp.RecompSaveData
 import com.noryan.nebulos.recomp.RecompSession
+import com.noryan.nebulos.recomp.Fps40Session
 import com.noryan.recompsdl.RecompPad
 
 /**
@@ -26,7 +27,7 @@ class LasActivity : SMORecompAndroidActivity() {
     /** The native runtime: the one shared frozen runtime (frozen-runtimes.properties, FREEZING.md). */
     override fun getLibraries(): Array<String> = com.noryan.nebulos.core.smo.RuntimeLib.forGame("las")
 
-    private lateinit var session: RecompSession
+    private lateinit var session: Fps40Session
     private var hooks: NebulosCoreHost.Hooks? = null
 
     /**
@@ -63,10 +64,11 @@ class LasActivity : SMORecompAndroidActivity() {
         runCatching { File(getExternalFilesDir(null), "runtime-env-las.txt").takeIf { it.isFile }?.readLines()?.forEach { l -> l.split("=", limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() }?.let { env(it[0].trim(), it[1].trim()) } } }
         super.onCreate(savedInstanceState)
         com.noryan.nebulos.recomp.TopPicture.apply(this)
-        session = RecompSession(this, LasCore.STATE_UNAVAILABLE_REASON)
+        val recomp = RecompSession(this, LasCore.STATE_UNAVAILABLE_REASON, dpadIsStick = true)
+        session = Fps40Session(recomp) { fps -> runOnUiThread { hooks?.setTargetFps(fps) } }
         val h = NebulosCoreHost.install(this, session, System.SWITCH, UiOptions(title = intent.getStringExtra("nebulos.title") ?: LasCore.GAME_TITLE, loadingTimeoutMs = 60 * 60_000L))
         hooks = h
-        session.onNotice = { h.notice(it) }
+        recomp.onNotice = { h.notice(it) }
         h.setLoadingText("Starting Link's Awakening")
         h.setTargetFps(60)
         // Debugging aid (runtime-env-las.txt: NEBULOS_FORCE_READY=<ms>): drop the loading screen after that long whatever the picture looks like
@@ -88,6 +90,7 @@ class LasActivity : SMORecompAndroidActivity() {
             com.noryan.nebulos.api.NoAccelerometer.stillController(prepared.dataRoot)
             RecompSaveData.link(this, "las", prepared.dataRoot)   // the game's saves live in the _Nebulos folder (symlinked into the data root)
             env("LARECOMP_DATA_ROOT", prepared.dataRoot.absolutePath)
+            session.dataRoot(prepared.dataRoot)
             Log.i(TAG, "game ${prepared.displayVersion}, data root ${prepared.dataRoot}")
         } catch (f: RecompGameFiles.Failure) {
             Log.e(TAG, "prepare failed: ${f.message}")

@@ -331,7 +331,6 @@ private fun TimelineMap(specs: List<TimelineSpec>, shown: List<TimelineSpec>, ga
             if (runCatching { tileFocus[g.id]?.requestFocus() }.getOrNull() == true) return@LaunchedEffect
         }
     }
-    val tilt = remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }     // the covers never move with the device: the accelerometer is not read
     var selected by remember { mutableStateOf(found.indexOfFirst { l -> lastTimelineGame != null && l.any { it.id == lastTimelineGame } }.takeIf { it >= 0 } ?: found.indexOfFirst { it.isNotEmpty() }.coerceAtLeast(0)) }      // the focused place (index into places); starts on the game that was selected before
     // The selection moves only when Nebulos itself moves it. Android hands the focus to the leftmost cover on the screen when the home screen comes back
     // from a game, which used to select a game two places to the left: such focus is sent back to the selected cover (and the camera is centred again).
@@ -686,11 +685,11 @@ private fun TimelineMap(specs: List<TimelineSpec>, shown: List<TimelineSpec>, ga
                                 translationX = 10.dp.toPx() * q; translationY = -10.dp.toPx() * q
                                 alpha = 0.55f + 0.45f * slide.value
                             } else Modifier
-                            val layers = remember(g.id, tick) { shelfArt.depth(g) }      // the layered, zoomed covers
+                            val layers = remember(g.id, tick) { shelfArt.depth(g) }      // the layered covers
                             CoverTile(g, art, slideIn.then(swipe).then(flip).focusRequester(tileFocus.getOrPut(here[0].id) { FocusRequester() }), {
                                 if (i == selected || i == wanted[0]) { wanted[0] = -1; selected = i; lastTimelineGame = g.id; onFocused(g) }
                                 else { focusPlace(selected); wanted[0] = -1; recentre++ }
-                            }, { wanted[0] = -1; selected = i; lastTimelineGame = g.id; if (overview) overview = false else onOpen(g) }, layers, tilt, focusBorder = false, big = i == grown, closeness = if (byFinger) ({ closeness.value }) else null)
+                            }, { wanted[0] = -1; selected = i; lastTimelineGame = g.id; if (overview) overview = false else onOpen(g) }, layers, focusBorder = false)
                             if (here.size > 1) Column(Modifier.align(Alignment.CenterEnd).padding(end = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 here.indices.forEach { d -> Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (d == shown) Color.White else Color.White.copy(alpha = 0.35f))) }
                             }
@@ -741,19 +740,12 @@ private fun TimelineTapZone(onTap: () -> Unit) {
     Box(Modifier.pointerInput(Unit) { detectTapGestures { tap.value() } }.size(width = 88.dp, height = 64.dp))
 }
 
-const val DEPTH_BACK_SCALE = 1.50f     // the art layer is drawn this much larger than its tile (25 % spare edge on each side)
-const val DEPTH_BACK_SHIFT = 0.15f     // how far the art layer slides at full tilt, as a fraction of the tile (must stay under the 25 % spare edge)
-
-
-/** True in the Depth effect's "unselected" mode: the selected (focused) game shows its normal static card, the others float. */
-val LocalDepthIdleOnly = androidx.compose.runtime.staticCompositionLocalOf { false }
-
 /** The covers on screen by game id, filled by [CoverTile]: the START / RESUME buttons are placed over the opened one. */
 val LocalTileCoords = androidx.compose.runtime.staticCompositionLocalOf<HashMap<Long, LayoutCoordinates>?> { null }
 
 /** One cover (a square). Controller focus shows as the cover glow; A / tap opens the game's launch sheet. No art: the game's name on the tile. */
 @Composable
-fun CoverTile(g: ShelfGame, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit, layers: Pair<ImageBitmap, ImageBitmap>? = null, tilt: State<androidx.compose.ui.geometry.Offset>? = null, focusBorder: Boolean = true, big: Boolean? = null, closeness: (() -> Float)? = null) {
+fun CoverTile(g: ShelfGame, art: ImageBitmap?, modifier: Modifier, onFocused: () -> Unit, onOpen: () -> Unit, layers: Pair<ImageBitmap, ImageBitmap>? = null, focusBorder: Boolean = true) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocused() }
@@ -765,16 +757,9 @@ fun CoverTile(g: ShelfGame, art: ImageBitmap?, modifier: Modifier, onFocused: ()
             .clickable(interactionSource = src, indication = null, onClick = onOpen),
         contentAlignment = Alignment.Center,
     ) {
-        if (layers != null && tilt != null) {
-            // OFF mode: the selected game's art eases from the zoomed look to its flat card, at the same pace as the tile grows.
-            val still = (big ?: focused) && LocalDepthIdleOnly.current
-            val zoom by androidx.compose.animation.core.animateFloatAsState(if (still) 1f else DEPTH_BACK_SCALE, androidx.compose.animation.core.tween(GROW_MS, easing = FLOAT_EASING), label = "artZoom")
-            // The art sits behind the screen (drawn 8% larger so its edge never shows) and slides against the tilt; the logo layer stays fixed on the tile.
-            Image(layers.first, g.title, Modifier.fillMaxSize().graphicsLayer {
-                val z = if (closeness != null) DEPTH_BACK_SCALE + (1f - DEPTH_BACK_SCALE) * closeness() else zoom
-                scaleX = z; scaleY = z
-                translationX = -tilt.value.x * size.width * DEPTH_BACK_SHIFT; translationY = -tilt.value.y * size.height * DEPTH_BACK_SHIFT
-            }, contentScale = ContentScale.Fit)
+        // The background art and the logo are drawn at the tile's own size, selected or not, so both grow with the tile.
+        if (layers != null) {
+            Image(layers.first, g.title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             Image(layers.second, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else
         if (art != null) Image(art, g.title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)

@@ -94,7 +94,7 @@ object RecompSaveData {
         try {
             val ini = java.io.File(dataRoot, "smorecompandroid.ini")
             var t = if (ini.isFile) ini.readText() else ""
-            for ((key, value) in listOf("frame_rate" to "60", "show_fps" to "0", "touch_controls" to "0", "aspect" to "original")) {
+            for ((key, value) in listOf("frame_rate" to "60", "show_fps" to "0", "touch_controls" to "0", "aspect" to "original", "log_file" to "1")) {
                 val line = Regex("(?m)^$key\\s*=.*$")
                 t = if (line.containsMatchIn(t)) line.replace(t, "$key = $value") else "$key = $value\n$t"
             }

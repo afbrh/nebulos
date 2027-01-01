@@ -15,6 +15,7 @@ import com.noryan.nebulos.api.ui.UiOptions
 import com.noryan.nebulos.recomp.RecompGameFiles
 import com.noryan.nebulos.recomp.RecompSaveData
 import com.noryan.nebulos.recomp.RecompSession
+import com.noryan.nebulos.recomp.Fps40Session
 import com.noryan.recompsdl.RecompPad
 
 /**
@@ -27,7 +28,7 @@ class EowActivity : SMORecompAndroidActivity() {
     /** The native runtime: the one shared frozen runtime (frozen-runtimes.properties, FREEZING.md). */
     override fun getLibraries(): Array<String> = com.noryan.nebulos.core.smo.RuntimeLib.forGame("eow")
 
-    private lateinit var session: EowSession
+    private lateinit var session: Fps40Session
     private var hooks: NebulosCoreHost.Hooks? = null
     /**
      * The GPU driver: SMO recomp loads the first driver in `<external files>/drivers` (a .so or an adrenotools zip) through adrenotools.
@@ -67,7 +68,7 @@ class EowActivity : SMORecompAndroidActivity() {
         super.onCreate(savedInstanceState)
         com.noryan.nebulos.recomp.TopPicture.apply(this)
         val recomp = RecompSession(this, EowCore.STATE_UNAVAILABLE_REASON)
-        session = EowSession(recomp) { fps -> runOnUiThread { hooks?.setTargetFps(fps) } }
+        session = Fps40Session(recomp) { fps -> runOnUiThread { hooks?.setTargetFps(fps) } }
         val h = NebulosCoreHost.install(this, session, System.SWITCH, UiOptions(title = intent.getStringExtra("nebulos.title") ?: EowCore.GAME_TITLE, loadingTimeoutMs = 60 * 60_000L))
         hooks = h
         recomp.onNotice = { h.notice(it) }

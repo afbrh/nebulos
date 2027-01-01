@@ -1,17 +1,16 @@
-package com.noryan.nebulos.core.eow
+package com.noryan.nebulos.recomp
 
 import com.noryan.nebulos.api.CoreSession
 import com.noryan.nebulos.api.ToggleOptionSupport
 import com.noryan.nebulos.api.menu.StateSlotProvider
 import com.noryan.nebulos.api.menu.StateSupport
-import com.noryan.nebulos.recomp.RecompSession
 import java.io.File
 
 /**
- * The shared recomp session plus the "40 FPS" switch of Echoes of Wisdom. The switch is the file `fps40` in the game's data root: the runtime
- * looks at it once a second, so it acts while the game runs and stays for the next launch. Off: the game runs at 60.
+ * The shared recomp session plus the "40 FPS" switch (Echoes of Wisdom, Link's Awakening). The switch is the file `fps40` in the game's data
+ * root: the runtime looks at it once a second, so it acts while the game runs and stays for the next launch. Off: the game runs at 60.
  */
-class EowSession(private val recomp: RecompSession, private val onTarget: (Int) -> Unit) :
+class Fps40Session(private val recomp: RecompSession, private val onTarget: (Int) -> Unit) :
     CoreSession by recomp, StateSlotProvider by recomp, StateSupport by recomp, ToggleOptionSupport {
     @Volatile private var flag: File? = null
 

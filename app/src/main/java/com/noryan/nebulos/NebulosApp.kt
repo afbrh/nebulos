@@ -33,6 +33,19 @@ class NebulosApp : NebulosHiltApplication() {
         cleanLeftovers()
         runCatching { com.noryan.nebulos.system.SelfUpdate.cleanup(this) }
         writeStorageReport()
+        copyEngineLogs()
+    }
+
+    /** The Switch engine writes its log (and a crash's trace) into the game's private data, which adb cannot read: a copy goes to files/logs on each app start. */
+    fun copyEngineLogs() {
+        val out = getExternalFilesDir(null)?.let { java.io.File(it, "logs") } ?: return
+        Thread {
+            runCatching {
+                filesDir.walkTopDown().maxDepth(3).filter { it.isFile && it.name.startsWith("totkrecomp") && it.name.endsWith(".log") }.forEach {
+                    it.copyTo(java.io.File(out.apply { mkdirs() }, "${it.relativeTo(filesDir).path.replace('/', '-')}"), overwrite = true)
+                }
+            }
+        }.also { it.isDaemon = true; it.priority = Thread.MIN_PRIORITY }.start()
     }
 
     /** One-time (marker file) removal of space left behind by removed cores and old builds; adb cannot delete app-owned files, so the app does it. */

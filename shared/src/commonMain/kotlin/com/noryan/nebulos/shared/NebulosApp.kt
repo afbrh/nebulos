@@ -55,7 +55,7 @@ fun NebulosApp(
             if (menuKeys != null) LaunchedEffect(running == null) { if (running == null) MenuPad.poll(menuKeys) }
             MenuPad.Handler { b -> if (!phone && (b == MenuButton.START || b == MenuButton.B || b == MenuButton.X)) { settingsOpen = true; true } else false }
             Box(Modifier.fillMaxSize().onPreviewKeyEvent { e -> if (e.key == Key.ButtonStart && !settingsOpen && !phone) { if (e.type == KeyEventType.KeyUp) settingsOpen = true; true } else false }) {
-            CompositionLocalProvider(LocalTileCoords provides tileCoords, LocalDepthIdleOnly provides true) {
+            CompositionLocalProvider(LocalTileCoords provides tileCoords) {
                 if (grid) GameGrid(games, art, launchFor, onOpen = { g ->
                     last = g.id
                     if (launchFor == g.id) launchFor = null else { resume = canResume(g); launchFor = g.id }
