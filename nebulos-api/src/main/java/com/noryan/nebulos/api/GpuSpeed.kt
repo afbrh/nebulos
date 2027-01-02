@@ -20,10 +20,11 @@ object GpuSpeed {
     enum class Mode(val value: String, val label: String) { NORMAL("0", "LOW"), STANDARD("1", "STANDARD"), HIGH("2", "HIGH") }
 
     /** Games measured to need more than Normal, by activity class name. */
-    // Link's Awakening, Mabe Village, 2026-12-28: Normal 57-60 fps (average 58.8), Standard a steady 60.
-    // Held their own target rate in Normal, same day: Skyward Sword (Link's room) 60, Echoes of Wisdom (Suthorn Ruins)
+    // None now. Held their own target rate in Normal, 2026-12-28: Skyward Sword (Link's room) 60, Echoes of Wisdom (Suthorn Ruins)
     // 60, Dread (first room) 60, Breath of the Wild (Shrine of Resurrection) 30, Tears (Great Sky Island) 40.
-    private val NEEDS: Map<String, Mode> = mapOf("LasActivity" to Mode.STANDARD)
+    // Link's Awakening holds its 40 fps lock in Normal since 2027-01-01 (runtime shared-v38, Mabe Village). With 40 FPS off it
+    // does not hold 60 there (35-53), so a player who turns the lock off may want Standard.
+    private val NEEDS: Map<String, Mode> = emptyMap()
 
     private val loaded: Boolean by lazy {
         Build.MODEL == "Retroid Pocket Nova" && runCatching { java.lang.System.loadLibrary("nebulos_gpu") }.isSuccess
